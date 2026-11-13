@@ -44,6 +44,11 @@ session) before pressing Start: notes update every ~3 minutes while people
 talk, and the summary appears when you stop. Click a note to jump to the
 transcript line it came from.
 
+Other apps (dualityheart in the browser, scripts) control the app through
+the local API on `127.0.0.1:47913`: **Settings → Pair an app** shows a
+one-time code to enter in that app; **Disconnect** revokes it. See
+`packages/sdk` for the client.
+
 Sessions are saved as they happen in `sessions/` in the app's data folder
 (transcript, notes, summary); **History** reopens them.
 

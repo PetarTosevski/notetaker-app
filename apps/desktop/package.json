@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@notetaker/core": "workspace:*",
+    "@notetaker/local-api": "workspace:*",
     "@notetaker/protocol": "workspace:*",
     "@notetaker/stt-whisper": "workspace:*",
     "@notetaker/summarizer-claude": "workspace:*",

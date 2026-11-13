@@ -233,6 +233,37 @@ export const NotetakerCommand = z.discriminatedUnion("type", [
 ]);
 export type NotetakerCommand = z.infer<typeof NotetakerCommand>;
 
+// ----------------------------------------------------------------- local API
+
+/** Default port of the local API on 127.0.0.1. */
+export const LOCAL_API_PORT = 47913;
+
+/** POST /v1/pair: the code shown in the desktop app, and a name for the
+ *  client ("dualityheart", "my script"). */
+export const PairRequest = z.object({
+  code: z.string().regex(/^\d{6}$/, "6-digit code"),
+  name: z.string().trim().min(1).max(80),
+});
+export type PairRequest = z.infer<typeof PairRequest>;
+
+export const PairResponse = z.object({ clientId: Id, token: z.string().min(20).max(200) });
+export type PairResponse = z.infer<typeof PairResponse>;
+
+/** Body of every non-2xx local API response. */
+export const ApiError = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+export type ApiError = z.infer<typeof ApiError>;
+
+/** A paired client as the desktop UI lists it (never the token). */
+export const ApiClientView = z.object({
+  id: Id,
+  name: z.string(),
+  /** The web origin the client paired from; null for a non-browser client. */
+  origin: z.string().nullable(),
+  createdAt: EpochMs,
+  lastUsedAt: EpochMs.optional(),
+});
+export type ApiClientView = z.infer<typeof ApiClientView>;
+
 // ------------------------------------------------------------------ settings
 
 /** A Claude API key as typed by the user (never sent back out). */
@@ -243,6 +274,9 @@ export const SettingsCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("settings.get") }),
   z.object({ type: z.literal("settings.setClaudeKey"), key: ClaudeApiKey }),
   z.object({ type: z.literal("settings.clearClaudeKey") }),
+  /** A one-time code for pairing an app with the local API. */
+  z.object({ type: z.literal("settings.createPairingCode") }),
+  z.object({ type: z.literal("settings.revokeApiClient"), clientId: Id }),
 ]);
 export type SettingsCommand = z.infer<typeof SettingsCommand>;
 
@@ -253,5 +287,12 @@ export const SettingsView = z.object({
   /** false when the OS can't encrypt secrets (no keychain). */
   secretsAvailable: z.boolean(),
   profiles: z.array(z.object({ id: z.string().min(1).max(64), title: z.string() })),
+  localApi: z.object({
+    /** null when the API couldn't start (e.g. the port is taken). */
+    port: z.number().int().nullable(),
+    clients: z.array(ApiClientView),
+    /** Only in the reply to settings.createPairingCode. */
+    pairing: z.object({ code: z.string(), expiresAt: EpochMs }).optional(),
+  }),
 });
 export type SettingsView = z.infer<typeof SettingsView>;

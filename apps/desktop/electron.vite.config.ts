@@ -3,7 +3,7 @@ import { defineConfig } from "electron-vite";
 
 // Workspace packages export TypeScript source, so they are bundled rather
 // than loaded from node_modules at runtime.
-const workspace = ["@notetaker/core", "@notetaker/protocol", "@notetaker/stt-whisper", "@notetaker/summarizer-claude"];
+const workspace = ["@notetaker/core", "@notetaker/protocol", "@notetaker/stt-whisper", "@notetaker/summarizer-claude", "@notetaker/local-api"];
 
 export default defineConfig({
   main: {

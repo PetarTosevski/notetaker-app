@@ -13,8 +13,16 @@ function setup(available = true) {
   };
   let contents: string | undefined;
   const secrets = new SecretStore(encryptor, { read: async () => contents, write: async (c) => void (contents = c) });
-  const service = new SettingsService(secrets, new ProfileRegistry(builtInProfiles));
-  return { service, secrets };
+  const revoked: string[] = [];
+  let port: number | null = 47913;
+  const api = {
+    port: () => port,
+    createPairingCode: () => ({ code: "123456", expiresAt: 99 }),
+    list: async () => [{ id: "cli_1", name: "dualityheart", origin: "https://dualityheart.com", createdAt: 1 }],
+    revoke: async (id: string) => void revoked.push(id),
+  };
+  const service = new SettingsService(secrets, new ProfileRegistry(builtInProfiles), api);
+  return { service, secrets, revoked, stopApi: () => (port = null) };
 }
 
 describe("SettingsService", () => {
@@ -29,6 +37,7 @@ describe("SettingsService", () => {
           { id: "meeting", title: "Meeting" },
           { id: "ttrpg-session", title: "TTRPG session" },
         ],
+        localApi: { port: 47913, clients: [{ id: "cli_1", name: "dualityheart", origin: "https://dualityheart.com", createdAt: 1 }] },
       },
     });
     const set = await service.handle({ type: "settings.setClaudeKey", key: ` ${KEY} ` });
@@ -48,5 +57,16 @@ describe("SettingsService", () => {
   it("refuses to save a key when secrets can't be encrypted", async () => {
     const { service } = setup(false);
     expect(await service.handle({ type: "settings.setClaudeKey", key: KEY })).toMatchObject({ ok: false, code: "SECRETS_UNAVAILABLE" });
+  });
+
+  it("hands out a pairing code only on request, and revokes clients", async () => {
+    const { service, revoked, stopApi } = setup();
+    expect(await service.handle({ type: "settings.createPairingCode" })).toMatchObject({ ok: true, settings: { localApi: { pairing: { code: "123456" } } } });
+    const plain = await service.handle({ type: "settings.get" });
+    expect(plain.ok && plain.settings.localApi.pairing).toBeUndefined();
+    await service.handle({ type: "settings.revokeApiClient", clientId: "cli_1" });
+    expect(revoked).toEqual(["cli_1"]);
+    stopApi();
+    expect(await service.handle({ type: "settings.createPairingCode" })).toMatchObject({ ok: false, code: "API_NOT_FOUND" });
   });
 });

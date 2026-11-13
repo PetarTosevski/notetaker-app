@@ -48,6 +48,29 @@ export function App() {
 
   const sessionId = state.session?.id;
 
+  // A session started here or through the local API: open the mic for it.
+  const micStarting = useRef(false);
+  const liveRef = useRef(live);
+  liveRef.current = live;
+  useEffect(() => {
+    if (!live || mic.current || micStarting.current || !sessionId) return;
+    micStarting.current = true;
+    startMic((samples) => window.notetaker.pushAudio({ channel: "mic", sampleRate: CAPTURE_RATE, samples }))
+      .then((m) => {
+        // The session may have ended while the mic was opening.
+        if (liveRef.current) mic.current = m;
+        else void m.stop();
+      })
+      .catch(async (e: unknown) => {
+        console.warn("microphone failed to start", e);
+        setLocalError({ code: micErrorCode(e), fatal: true });
+        await window.notetaker.command({ type: "session.stop", sessionId });
+      })
+      .finally(() => {
+        micStarting.current = false;
+      });
+  }, [live, sessionId]);
+
   async function start() {
     setBusy(true);
     setLocalError(undefined);
@@ -59,16 +82,8 @@ export function App() {
         profile,
         languages: parseLanguages(languages),
       });
-      if (!result.ok) return setLocalError({ code: result.code, fatal: true });
-      try {
-        mic.current = await startMic((samples) =>
-          window.notetaker.pushAudio({ channel: "mic", sampleRate: CAPTURE_RATE, samples }),
-        );
-      } catch (e) {
-        console.warn("microphone failed to start", e);
-        setLocalError({ code: micErrorCode(e), fatal: true });
-        await window.notetaker.command({ type: "session.stop", sessionId: result.session.id });
-      }
+      // The mic starts when the session does (below), however it was started.
+      if (!result.ok) setLocalError({ code: result.code, fatal: true });
     } finally {
       setBusy(false);
     }

@@ -47,6 +47,14 @@ export const integrationMessages = {
   INTEGRATION_REJECTED: "An integration rejected an update.",
 } as const satisfies Record<string, string>;
 
+export const apiMessages = {
+  API_UNAUTHORIZED: "Missing or unknown token. Pair this app with the notetaker first.",
+  API_FORBIDDEN_ORIGIN: "This token can't be used from this website.",
+  API_NOT_FOUND: "No such endpoint.",
+  PAIRING_FAILED: "That pairing code is wrong or has expired.",
+  PAIRING_LOCKED: "Too many wrong pairing codes. Wait a minute and try again.",
+} as const satisfies Record<string, string>;
+
 export const settingsMessages = {
   SECRETS_UNAVAILABLE: "This computer can't store secrets securely, so the key wasn't saved.",
 } as const satisfies Record<string, string>;
@@ -55,7 +63,7 @@ export const inputMessages = {
   INPUT_INVALID: "The request wasn't valid.",
 } as const satisfies Record<string, string>;
 
-export const errorMessages = { ...sessionMessages, ...sttMessages, ...captureMessages, ...summaryMessages, ...settingsMessages, ...storeMessages, ...integrationMessages, ...inputMessages } as const;
+export const errorMessages = { ...sessionMessages, ...sttMessages, ...captureMessages, ...summaryMessages, ...settingsMessages, ...storeMessages, ...integrationMessages, ...apiMessages, ...inputMessages } as const;
 
 export type NotetakerErrorCode = keyof typeof errorMessages;
 

@@ -42,6 +42,8 @@ packages/core       framework-free engine: session state machine, ports, transcr
   src/testing       contract suites and fixtures, exported as @notetaker/core/testing
 packages/stt-whisper  SttEngine over whisper.cpp's whisper-server (segmenter, language rule, server process)
 packages/summarizer-claude  Summarizer over the Claude API (@anthropic-ai/sdk, structured outputs, prompt caching)
+packages/local-api   the local HTTP API (127.0.0.1, pairing tokens stored hashed, Origin allowlist, SSE events)
+packages/sdk         fetch client for the local API, for wrappers (browser or Node)
 packages/integrations/*   integrations (later)
 apps/desktop        Electron app: main = composition root + DesktopController, preload bridge, React renderer (mic capture)
 docs/best-practices.md    the rulebook

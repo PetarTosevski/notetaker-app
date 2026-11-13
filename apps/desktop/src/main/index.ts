@@ -9,10 +9,13 @@ import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, ipcMain, safeStorage, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
 import { WhisperEngine, WhisperServerClient, WhisperServerProcess } from "@notetaker/stt-whisper";
+import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
+import { LOCAL_API_PORT, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { IPC } from "../shared/bridge.js";
 import { DesktopController } from "./controller.js";
 import { FileOutboxStore } from "./file-outbox-store.js";
+import { jsonFile } from "./json-file.js";
 import { FileSessionStore } from "./file-session-store.js";
 import { SecretStore } from "./secrets.js";
 import { SettingsService } from "./settings.js";
@@ -22,6 +25,19 @@ let win: BrowserWindow | undefined;
 let server: WhisperServerProcess | undefined;
 
 const profiles = new ProfileRegistry(builtInProfiles);
+
+/** Every event goes to the window and to local-API subscribers. */
+const eventListeners = new Set<(event: NotetakerEvent) => void>();
+function broadcast(event: NotetakerEvent): void {
+  if (win && !win.isDestroyed()) win.webContents.send(IPC.event, event);
+  for (const listener of eventListeners) {
+    try {
+      listener(event);
+    } catch (e) {
+      console.warn("event listener failed", e);
+    }
+  }
+}
 
 /** Secrets live encrypted in <userData>/secrets.json (rule S1). Created
  *  lazily: userData and safeStorage are usable once the app is ready. */
@@ -51,7 +67,28 @@ function sessionStore(): FileSessionStore {
   return fileStore;
 }
 
-const settings = { handle: (raw: unknown) => new SettingsService(secrets(), profiles).handle(raw) };
+/** Paired local-API clients: token hashes in api-clients.json (rule S2). */
+let apiClients: ApiClientRegistry | undefined;
+function clients(): ApiClientRegistry {
+  apiClients ??= new ApiClientRegistry(
+    jsonFile(join(app.getPath("userData"), "api-clients.json"), ApiClientsFile, (m) => console.warn(m)),
+    systemClock,
+    randomIds,
+  );
+  return apiClients;
+}
+let apiServer: LocalApiServer | undefined;
+let apiPort: number | null = null;
+
+const settings = {
+  handle: (raw: unknown) =>
+    new SettingsService(secrets(), profiles, {
+      port: () => apiPort,
+      createPairingCode: () => clients().createPairingCode(),
+      list: () => clients().list(),
+      revoke: (id) => clients().revoke(id),
+    }).handle(raw),
+};
 
 /** Installed integrations (dualityheart comes with mnt-kzr). */
 const installedIntegrations: Integration[] = [];
@@ -62,7 +99,7 @@ const integrations = new IntegrationHost({
   clock: systemClock,
   emit: (event) => {
     console.warn(`integration: ${event.type === "error" ? event.code : event.type}`);
-    if (win && !win.isDestroyed()) win.webContents.send(IPC.event, event);
+    broadcast(event);
   },
   outbox: {
     add: (rows) => outbox().add(rows),
@@ -92,9 +129,7 @@ const controller = new DesktopController({
   },
   clock: systemClock,
   ids: randomIds,
-  emit: (event) => {
-    if (win && !win.isDestroyed()) win.webContents.send(IPC.event, event);
-  },
+  emit: broadcast,
   makeEngine: async () => {
     const install = locateWhisper({
       dir: join(app.getPath("userData"), "whisper"),
@@ -171,13 +206,38 @@ void app.whenReady().then(() => {
   win = createWindow();
   // Deliver whatever the last run left in the outbox.
   void integrations.pump();
+  void startLocalApi();
 });
+
+/** The local API (rule 10): 127.0.0.1 only, pairing token, Origin allowlist. */
+async function startLocalApi(): Promise<void> {
+  const server = new LocalApiServer({
+    host: {
+      command: (raw) => controller.command(raw),
+      query: (raw) => controller.query(raw),
+      subscribe: (listener) => {
+        eventListeners.add(listener);
+        return () => eventListeners.delete(listener);
+      },
+    },
+    clients: clients(),
+    port: LOCAL_API_PORT,
+    log: (m) => console.warn(m),
+  });
+  try {
+    apiPort = await server.listen();
+    apiServer = server;
+  } catch (e) {
+    console.warn(`local-api: not started (${e instanceof Error ? e.message : String(e)})`);
+  }
+}
 
 let quitting = false;
 app.on("before-quit", (e) => {
   if (quitting) return;
   quitting = true;
   e.preventDefault();
+  void apiServer?.close();
   void controller
     .shutdown()
     .catch((err: unknown) => console.error("shutdown failed", err))

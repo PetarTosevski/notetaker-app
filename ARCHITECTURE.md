@@ -149,6 +149,21 @@ Two complementary surfaces, both defined in `packages/protocol`:
    Secured by a **pairing token** plus an **Origin allowlist**. Without those,
    any website open in the browser could switch the mic on.
 
+   Built (2026-11-13, `packages/local-api` + `packages/sdk`): HTTP on
+   `127.0.0.1:47913`. The desktop user presses *Pair an app* and reads a
+   6-digit code (valid 2 min, one use; 5 wrong codes lock pairing for a
+   minute) to the other app, which POSTs it to `/v1/pair` and gets a token.
+   Only the token's SHA-256 is stored (`api-clients.json`), bound to the
+   Origin it paired from; the set of paired origins is the CORS allowlist
+   (with Chrome's Private Network Access header), and a browser token is
+   refused from any other origin or without one. Every request must carry
+   `Host: 127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding). Clients
+   are listed and revoked in Settings. Endpoints: `GET /v1/status`,
+   `GET /v1/sessions`, `GET /v1/sessions/:id`, `POST /v1/commands`
+   (NotetakerCommand), `GET /v1/events` (SSE, read with fetch so the token
+   stays in a header). A session started through the API opens the mic in
+   the app window, the same as pressing Start.
+
 ## dualityheart wrapper (integrations/dualityheart)
 
 - **Profile `ttrpg-session`:** notes organized as scenes, NPCs met, locations,
