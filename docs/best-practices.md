@@ -120,7 +120,7 @@ Why: a bug shown as "Something went wrong" is a bug nobody fixes (dualityheart C
 
 ## T. Tooling and dependencies
 
-**T1. `pnpm check` = lint + typecheck + tests, green before any task is called done** (both projects). · Enforced by: definition of done; a pre-commit hook is a follow-up bead.
+**T1. `pnpm check` = lint + typecheck + tests, green before any task is called done** (both projects). · Enforced by: definition of done; the pre-commit hook (`scripts/pre-commit.sh`, installed by `pnpm install`) runs ESLint on staged files and the typecheck. Skip once with `git commit --no-verify`.
 
 **T2. New lint rules land as warnings and become errors once clean** (dualityheart CH4).
 
