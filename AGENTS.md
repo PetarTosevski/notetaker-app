@@ -1,27 +1,75 @@
-# Agent Instructions
+# AGENTS.md
 
-This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
+The authoritative instructions for agents and humans in this repository.
+`CLAUDE.md` points here. Only the user's explicit current instructions
+override these rules.
 
-> **Architecture in one line:** Issues live in a local Dolt database
-> (`.beads/dolt/`); cross-machine sync uses `bd dolt push/pull` (a
-> git-compatible protocol), stored under `refs/dolt/data` on your git
-> remote — separate from `refs/heads/*` where your code lives.
-> `.beads/issues.jsonl` is a passive export, not the wire protocol.
->
-> See [sync-concepts](https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md)
-> for the one-screen overview and anti-patterns (don't treat JSONL as the
-> source of truth; don't `bd import` during normal operation; don't
-> reach for third-party Dolt hosting before trying the default).
+## Project
 
-## Quick Reference
+A desktop notetaker that listens live to in-person and video-call meetings,
+writes a running transcript, keeps rolling notes and writes a summary at the
+end. Other applications plug in through integrations; the first is
+dualityheart.com (`/home/petar/daggerheart-campaign-manager`). Design and
+decisions: `ARCHITECTURE.md`.
+
+## Binding rules
+
+Top rules, verbatim from `docs/best-practices.md`. The full rulebook there
+(architecture/SOLID, code, errors, data, security, testing, tooling and
+workflow, each with its reason and enforcement) is binding too.
+
+1. `packages/protocol` depends on zod only; `packages/core` never imports Electron, React or Node-only UI code. Hosts (desktop app, integrations) depend on core, never the other way round.
+2. Core depends on interfaces (`SttEngine`, `Clock`, `IdGenerator`, later `Summarizer`, `AudioStore`, `Integration`), passed in by a composition root. No `Date.now()`, no global singletons in core.
+3. New engines, profiles and integrations are added as new modules implementing an interface, never by adding a `switch` or `if (engine === ...)` to core.
+4. Every `SttEngine` passes `describeSttEngineContract`; every `Integration` will pass its contract suite. One suite per interface, shared by all implementations.
+5. Expected failures throw `NotetakerError` with a code from `packages/core/src/errors.ts` (one `as const` object per domain). Programming errors are never wrapped. Tests and UI check the code, never the message text.
+6. Validate every input that crosses a process or network boundary with the zod schemas in `packages/protocol`: local-API commands, IPC from the renderer, data from integrations, files read from disk.
+7. Persisted data (session files, outbox rows, settings) carries `schemaVersion`; readers dispatch on it. Change a shape by widen → migrate → narrow.
+8. Transcripts are append-only. Corrections are new events, never silent edits; derived views (notes, summaries) are recomputed from the record.
+9. Secrets (Claude API key, Microsoft tokens, pairing tokens) live in the Electron main process, stored with `safeStorage`; never in the renderer, logs or events. Store only a hash of a token you hand out.
+10. The local API listens on `127.0.0.1` only and requires a pairing token plus an Origin allowlist. Remote integrations get scoped, revocable tokens.
+11. Delivery to integrations goes through a durable outbox with idempotency keys, so a retry never duplicates notes on the other side.
+12. Strict TypeScript plus the typed lint rules (`no-floating-promises`, `no-misused-promises`, `switch-exhaustiveness-check`). Lint and typecheck errors block a change.
+13. Run `pnpm check` (lint, typecheck, tests) before calling any task done; coverage thresholds are only raised.
+14. Dependencies: pinned exact versions published ≥ 2 weeks ago (`minimumReleaseAge`); ask before adding a dependency, service or framework.
+15. Work in tracer bullets tracked in beads: each issue is a thin end-to-end slice with acceptance criteria, and it is done only when they pass.
+
+## Layout
+
+```
+packages/protocol   zod schemas: the contract (events, commands, sessions, notes)
+packages/core       framework-free engine: session state machine, ports, transcript store
+  src/testing       contract suites and fixtures, exported as @notetaker/core/testing
+packages/integrations/*   integrations (later)
+apps/desktop        Electron app (later)
+docs/best-practices.md    the rulebook
+```
+
+## Build & Test
 
 ```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work atomically
-bd close <id>         # Complete work
-bd dolt push          # Push beads data to remote
+pnpm install
+pnpm check            # lint + typecheck + tests: run before calling anything done
+pnpm lint             # eslint (typed rules + layer boundaries)
+pnpm typecheck        # tsc per package
+pnpm test             # vitest
+pnpm test:coverage    # with thresholds (only ever raised)
 ```
+
+## Definition of done
+
+- The beads issue's acceptance criteria pass.
+- `pnpm check` is green; coverage thresholds hold.
+- New behaviour has tests; new ports have a contract suite.
+- `ARCHITECTURE.md`, this file and `docs/best-practices.md` match what was built.
+
+## Project rules
+
+- **Task tracking:** `bd` (beads) for all tasks, `bd remember` for persistent knowledge. No markdown TODO lists.
+- **Commits:** commit after every finished change (`pnpm check` green), without asking, one focused commit per change (W5, user decision 2026-11-13). The author is petar (the existing git config). Never add a `Co-Authored-By` trailer; the `commit-msg` hook rejects it (W4).
+- **Pushing:** never push (git or `bd dolt push`) unless the user asks.
+- These override the conservative commit default in the beads block below.
+- **Dependencies:** ask before adding one; exact versions at least two weeks old.
 
 ## Non-Interactive Shell Commands
 

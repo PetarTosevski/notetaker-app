@@ -1,0 +1,164 @@
+/**
+ * The stable contract between the notetaker engine, its UI and every
+ * integration. Integrations depend only on this package, so changes here
+ * must stay backwards compatible within a PROTOCOL_VERSION.
+ */
+import { z } from "zod";
+
+export const PROTOCOL_VERSION = 1;
+
+// ---------------------------------------------------------------- primitives
+
+export const Id = z.string().min(1).max(128);
+/** Milliseconds since the session started (audio timeline, excludes pauses). */
+export const OffsetMs = z.number().int().nonnegative();
+/** Wall-clock time, ms since the Unix epoch. */
+export const EpochMs = z.number().int().nonnegative();
+
+/** Where the audio came from: the laptop mic (people in the room) or the
+ *  system output (remote people on a video call). */
+export const Channel = z.enum(["mic", "system"]);
+export type Channel = z.infer<typeof Channel>;
+
+export const SessionStatus = z.enum([
+  "idle",
+  "recording",
+  "paused",
+  "finalizing",
+  "done",
+  "failed",
+]);
+export type SessionStatus = z.infer<typeof SessionStatus>;
+
+// ------------------------------------------------------------------- session
+
+export const Session = z.object({
+  id: Id,
+  title: z.string().max(200),
+  /** Groups sessions, e.g. a client project or a campaign. */
+  workspaceId: Id.optional(),
+  /** Summary profile, e.g. "meeting" or "ttrpg-session". */
+  profile: z.string().min(1).max(64),
+  status: SessionStatus,
+  channels: z.array(Channel).min(1),
+  sttEngine: z.string().min(1).max(64),
+  createdAt: EpochMs,
+  startedAt: EpochMs.optional(),
+  endedAt: EpochMs.optional(),
+});
+export type Session = z.infer<typeof Session>;
+
+// ---------------------------------------------------------------- transcript
+
+export const TranscriptSegment = z
+  .object({
+    id: Id,
+    sessionId: Id,
+    /** Monotonic order of final segments within a session (0, 1, 2, ...). */
+    seq: z.number().int().nonnegative(),
+    channel: Channel,
+    /** Speaker label from diarization, e.g. "Speaker 1" or a mapped name. */
+    speaker: z.string().max(100).optional(),
+    text: z.string(),
+    startMs: OffsetMs,
+    endMs: OffsetMs,
+    confidence: z.number().min(0).max(1).optional(),
+  })
+  .refine((s) => s.endMs >= s.startMs, {
+    message: "endMs must be >= startMs",
+    path: ["endMs"],
+  });
+export type TranscriptSegment = z.infer<typeof TranscriptSegment>;
+
+/** In-progress text for a channel. Replaced by the next partial and dropped
+ *  once a final segment covers it. Never persisted. */
+export const PartialTranscript = z.object({
+  sessionId: Id,
+  channel: Channel,
+  speaker: z.string().max(100).optional(),
+  text: z.string(),
+  startMs: OffsetMs,
+});
+export type PartialTranscript = z.infer<typeof PartialTranscript>;
+
+// --------------------------------------------------------------------- notes
+
+export const NoteItem = z.object({
+  text: z.string().min(1),
+  /** Transcript segment ids that back this item, for click-to-source. */
+  sourceSegmentIds: z.array(Id).default([]),
+});
+export type NoteItem = z.infer<typeof NoteItem>;
+
+/** A titled group of note items. Keys come from the summary profile
+ *  (e.g. "decisions", "action-items", "npcs", "loot"). */
+export const NoteSection = z.object({
+  key: z.string().min(1).max(64),
+  title: z.string().min(1).max(120),
+  items: z.array(NoteItem),
+});
+export type NoteSection = z.infer<typeof NoteSection>;
+
+/** Rolling notes during a live session. Each update is a full replacement
+ *  of the previous version, so consumers can stay stateless. */
+export const NotesUpdate = z.object({
+  sessionId: Id,
+  version: z.number().int().positive(),
+  /** Notes cover all final segments with seq <= this value. */
+  coversThroughSeq: z.number().int().nonnegative(),
+  sections: z.array(NoteSection),
+  createdAt: EpochMs,
+});
+export type NotesUpdate = z.infer<typeof NotesUpdate>;
+
+export const Summary = z.object({
+  sessionId: Id,
+  /** Short prose overview of the whole session. */
+  overview: z.string(),
+  sections: z.array(NoteSection),
+  createdAt: EpochMs,
+});
+export type Summary = z.infer<typeof Summary>;
+
+// -------------------------------------------------------------------- events
+
+const eventBase = { sessionId: Id, at: EpochMs };
+
+export const NotetakerEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("session.started"), ...eventBase, session: Session }),
+  z.object({ type: z.literal("session.paused"), ...eventBase }),
+  z.object({ type: z.literal("session.resumed"), ...eventBase }),
+  z.object({ type: z.literal("session.finalizing"), ...eventBase }),
+  z.object({ type: z.literal("session.ended"), ...eventBase, session: Session }),
+  z.object({ type: z.literal("segment.partial"), ...eventBase, partial: PartialTranscript }),
+  z.object({ type: z.literal("segment.final"), ...eventBase, segment: TranscriptSegment }),
+  z.object({ type: z.literal("notes.updated"), ...eventBase, notes: NotesUpdate }),
+  z.object({ type: z.literal("summary.ready"), ...eventBase, summary: Summary }),
+  z.object({
+    type: z.literal("error"),
+    ...eventBase,
+    code: z.string().min(1).max(64),
+    message: z.string(),
+    /** true = the session cannot continue and moved to "failed". */
+    fatal: z.boolean(),
+  }),
+]);
+export type NotetakerEvent = z.infer<typeof NotetakerEvent>;
+export type NotetakerEventType = NotetakerEvent["type"];
+
+// ------------------------------------------------------------------ commands
+
+/** Commands an integration or UI can send to the app (local API). */
+export const NotetakerCommand = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("session.start"),
+    title: z.string().max(200).default("Untitled session"),
+    workspaceId: Id.optional(),
+    profile: z.string().min(1).max(64).default("meeting"),
+    channels: z.array(Channel).min(1).default(["mic"]),
+  }),
+  z.object({ type: z.literal("session.pause"), sessionId: Id }),
+  z.object({ type: z.literal("session.resume"), sessionId: Id }),
+  z.object({ type: z.literal("session.stop"), sessionId: Id }),
+]);
+export type NotetakerCommand = z.infer<typeof NotetakerCommand>;

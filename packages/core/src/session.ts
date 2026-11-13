@@ -1,0 +1,227 @@
+import type {
+  Channel,
+  NotetakerEvent,
+  Session,
+  SessionStatus,
+} from "@notetaker/protocol";
+import { NotetakerError } from "./errors.js";
+import type { Clock, IdGenerator } from "./ports.js";
+import type { AudioFrame, SttEngine, SttResult, SttStream } from "./stt.js";
+import { TranscriptStore } from "./transcript-store.js";
+
+export interface SessionOptions {
+  title: string;
+  profile: string;
+  channels: Channel[];
+  workspaceId?: string;
+  sampleRate?: number;
+  language?: string;
+}
+
+export interface SessionDeps {
+  engine: SttEngine;
+  clock: Clock;
+  ids: IdGenerator;
+}
+
+export type EventListener = (event: NotetakerEvent) => void;
+
+/** Allowed status changes. Anything else throws SESSION_BAD_TRANSITION. */
+const TRANSITIONS: Record<SessionStatus, readonly SessionStatus[]> = {
+  idle: ["recording", "failed"],
+  recording: ["paused", "finalizing", "failed"],
+  paused: ["recording", "finalizing", "failed"],
+  finalizing: ["done", "failed"],
+  done: [],
+  failed: [],
+};
+
+export const DEFAULT_SAMPLE_RATE = 16_000;
+
+/**
+ * One recording session: owns the status machine, feeds audio to the speech
+ * engine and turns its results into protocol events. It does not summarize,
+ * store audio or talk to integrations; those subscribe to its events.
+ */
+export class RecordingSession {
+  readonly id: string;
+  readonly transcript = new TranscriptStore();
+  private status: SessionStatus = "idle";
+  private stream: SttStream | undefined;
+  private readonly listeners = new Set<EventListener>();
+  private readonly createdAt: number;
+  private startedAt: number | undefined;
+  private endedAt: number | undefined;
+
+  constructor(
+    private readonly options: SessionOptions,
+    private readonly deps: SessionDeps,
+  ) {
+    this.id = deps.ids.next("ses");
+    this.createdAt = deps.clock.now();
+  }
+
+  /** Subscribe to events; returns the unsubscribe function. */
+  subscribe(listener: EventListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  snapshot(): Session {
+    return {
+      id: this.id,
+      title: this.options.title,
+      profile: this.options.profile,
+      status: this.status,
+      channels: [...this.options.channels],
+      sttEngine: this.deps.engine.id,
+      createdAt: this.createdAt,
+      ...(this.options.workspaceId !== undefined && { workspaceId: this.options.workspaceId }),
+      ...(this.startedAt !== undefined && { startedAt: this.startedAt }),
+      ...(this.endedAt !== undefined && { endedAt: this.endedAt }),
+    };
+  }
+
+  async start(): Promise<void> {
+    this.assertCanMove("recording");
+    try {
+      this.stream = await this.deps.engine.open(
+        {
+          sampleRate: this.options.sampleRate ?? DEFAULT_SAMPLE_RATE,
+          channels: this.options.channels,
+          ...(this.options.language !== undefined && { language: this.options.language }),
+        },
+        {
+          onResult: (r) => this.handleResult(r),
+          onError: (e, fatal) => this.handleEngineError(e, fatal),
+        },
+      );
+    } catch (cause) {
+      this.fail("STT_OPEN_FAILED", cause);
+      throw new NotetakerError("STT_OPEN_FAILED", undefined, { cause });
+    }
+    this.startedAt = this.deps.clock.now();
+    this.moveTo("recording");
+    this.emit({ type: "session.started", session: this.snapshot() });
+  }
+
+  /** Audio while paused is dropped on purpose: paused means "don't listen". */
+  pushAudio(frame: AudioFrame): void {
+    if (this.status === "paused") return;
+    if (this.status !== "recording" || !this.stream) {
+      throw new NotetakerError("SESSION_NOT_RECORDING");
+    }
+    if (!this.options.channels.includes(frame.channel)) {
+      throw new NotetakerError("STT_BAD_CHANNEL");
+    }
+    this.stream.push(frame);
+  }
+
+  pause(): void {
+    this.moveTo("paused");
+    this.emit({ type: "session.paused" });
+  }
+
+  resume(): void {
+    this.assertCanMove("recording");
+    if (this.status !== "paused") throw new NotetakerError("SESSION_BAD_TRANSITION");
+    this.moveTo("recording");
+    this.emit({ type: "session.resumed" });
+  }
+
+  /** Flushes the engine so the last sentence is kept, then ends the session. */
+  async stop(): Promise<void> {
+    this.moveTo("finalizing");
+    this.emit({ type: "session.finalizing" });
+    const stream = this.stream;
+    this.stream = undefined;
+    try {
+      await stream?.flush();
+      await stream?.close();
+    } catch (cause) {
+      this.fail("STT_STREAM_FAILED", cause);
+      return;
+    }
+    this.transcript.clearPartials();
+    this.endedAt = this.deps.clock.now();
+    this.moveTo("done");
+    this.emit({ type: "session.ended", session: this.snapshot() });
+  }
+
+  get currentStatus(): SessionStatus {
+    return this.status;
+  }
+
+  // ------------------------------------------------------------- internals
+
+  private handleResult(r: SttResult): void {
+    if (this.status !== "recording" && this.status !== "finalizing") return;
+    const speaker = r.speaker !== undefined ? { speaker: r.speaker } : {};
+    if (!r.isFinal) {
+      const partial = { sessionId: this.id, channel: r.channel, text: r.text, startMs: r.startMs, ...speaker };
+      this.transcript.setPartial(partial);
+      this.emit({ type: "segment.partial", partial });
+      return;
+    }
+    const text = r.text.trim();
+    if (text === "") return;
+    const segment = {
+      id: this.deps.ids.next("seg"),
+      sessionId: this.id,
+      seq: this.transcript.nextSeq,
+      channel: r.channel,
+      text,
+      startMs: Math.max(0, Math.round(r.startMs)),
+      endMs: Math.max(0, Math.round(r.endMs)),
+      ...speaker,
+      ...(r.confidence !== undefined && { confidence: r.confidence }),
+    };
+    this.transcript.appendFinal(segment);
+    this.emit({ type: "segment.final", segment });
+  }
+
+  private handleEngineError(error: Error, fatal: boolean): void {
+    if (fatal) {
+      this.stream = undefined;
+      this.fail("STT_STREAM_FAILED", error);
+    } else {
+      this.emit({ type: "error", code: "STT_STREAM_FAILED", message: error.message, fatal: false });
+    }
+  }
+
+  private fail(code: "STT_OPEN_FAILED" | "STT_STREAM_FAILED", cause: unknown): void {
+    if (this.status === "done" || this.status === "failed") return;
+    this.status = "failed";
+    this.endedAt = this.deps.clock.now();
+    const message = cause instanceof Error ? cause.message : String(cause);
+    this.emit({ type: "error", code, message, fatal: true });
+  }
+
+  private assertCanMove(to: SessionStatus): void {
+    if (!TRANSITIONS[this.status].includes(to)) {
+      throw new NotetakerError("SESSION_BAD_TRANSITION");
+    }
+  }
+
+  private moveTo(to: SessionStatus): void {
+    this.assertCanMove(to);
+    this.status = to;
+  }
+
+  /** Adds sessionId and timestamp, then delivers to every listener. A
+   *  throwing listener must not break the session or the other listeners. */
+  private emit(event: DistributiveOmit<NotetakerEvent, "sessionId" | "at">): void {
+    const full: NotetakerEvent = { ...event, sessionId: this.id, at: this.deps.clock.now() };
+    for (const listener of this.listeners) {
+      try {
+        listener(full);
+      } catch (e) {
+        queueMicrotask(() => {
+          throw e;
+        });
+      }
+    }
+  }
+}
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

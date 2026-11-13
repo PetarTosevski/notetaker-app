@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+# Project hook (not managed by bd): enforce the commit-message rules.
+exec "$(git rev-parse --show-toplevel)/scripts/commit-msg.sh" "$@"

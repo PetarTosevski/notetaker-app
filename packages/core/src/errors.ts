@@ -1,0 +1,44 @@
+/**
+ * Error codes of the notetaker engine (rule E1 in docs/best-practices.md).
+ *
+ * One `as const` object per domain: code → default message. Callers, the UI
+ * and tests key on the code, never on the message text. Add a domain's codes
+ * to its own object and list it in `errorMessages`; nothing else changes.
+ *
+ * ```ts
+ * throw new NotetakerError("SESSION_BAD_TRANSITION");
+ * // tests: expect(errorCode(e)).toBe("SESSION_BAD_TRANSITION")
+ * ```
+ */
+export const sessionMessages = {
+  SESSION_BAD_TRANSITION: "That can't be done in the session's current state.",
+  SESSION_NOT_RECORDING: "The session isn't recording.",
+} as const satisfies Record<string, string>;
+
+export const sttMessages = {
+  STT_OPEN_FAILED: "The speech-to-text engine couldn't start.",
+  STT_STREAM_FAILED: "The speech-to-text engine stopped working.",
+  STT_BAD_CHANNEL: "Audio arrived for a channel the session doesn't record.",
+} as const satisfies Record<string, string>;
+
+export const errorMessages = { ...sessionMessages, ...sttMessages } as const;
+
+export type NotetakerErrorCode = keyof typeof errorMessages;
+
+/** An expected, user-facing failure. Programming errors (TypeError, failed
+ *  invariants) are never wrapped in this class: they surface as bugs. */
+export class NotetakerError extends Error {
+  override readonly name = "NotetakerError";
+  constructor(
+    readonly code: NotetakerErrorCode,
+    message: string = errorMessages[code],
+    options?: { cause?: unknown },
+  ) {
+    super(message, options);
+  }
+}
+
+/** The error's code, or undefined when it is not a NotetakerError. */
+export function errorCode(e: unknown): NotetakerErrorCode | undefined {
+  return e instanceof NotetakerError ? e.code : undefined;
+}

@@ -1,0 +1,51 @@
+import type { Channel } from "@notetaker/protocol";
+
+/** A block of mono 16-bit PCM audio from one channel. */
+export interface AudioFrame {
+  channel: Channel;
+  sampleRate: number;
+  samples: Int16Array;
+}
+
+/** One recognition result from an engine. Offsets are on the session's
+ *  audio timeline for that channel. */
+export interface SttResult {
+  channel: Channel;
+  text: string;
+  startMs: number;
+  endMs: number;
+  /** false = may still change (partial); true = settled. */
+  isFinal: boolean;
+  speaker?: string;
+  confidence?: number;
+}
+
+export interface SttCallbacks {
+  onResult(result: SttResult): void;
+  /** fatal = the stream is dead and the session cannot continue. */
+  onError(error: Error, fatal: boolean): void;
+}
+
+export interface SttStreamOptions {
+  sampleRate: number;
+  channels: Channel[];
+  language?: string;
+}
+
+/** A live recognition stream for one session. */
+export interface SttStream {
+  push(frame: AudioFrame): void;
+  /** Emit finals for anything still buffered, then resolve. */
+  flush(): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** A speech-to-text backend (local Whisper, Deepgram, ...). */
+export interface SttEngine {
+  readonly id: string;
+  open(options: SttStreamOptions, callbacks: SttCallbacks): Promise<SttStream>;
+}
+
+export function frameDurationMs(frame: AudioFrame): number {
+  return (frame.samples.length / frame.sampleRate) * 1000;
+}

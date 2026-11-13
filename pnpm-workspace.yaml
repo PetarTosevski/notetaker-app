@@ -1,0 +1,8 @@
+packages:
+  - packages/*
+  - packages/integrations/*
+  - apps/*
+
+# Supply-chain guard (rule T3): only install versions published at least two
+# weeks ago. Pick an older version rather than adding an exclusion.
+minimumReleaseAge: 20160

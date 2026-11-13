@@ -1,0 +1,200 @@
+import { describe, expect, it } from "vitest";
+import { NotetakerEvent, type NotetakerEventType } from "@notetaker/protocol";
+import {
+  errorCode,
+  FakeSttEngine,
+  ManualClock,
+  RecordingSession,
+  SequentialIds,
+  type FakeUtterance,
+  type SessionOptions,
+  type SttEngine,
+} from "../src/index.js";
+import { silence } from "../src/testing/index.js";
+
+const SCRIPT: FakeUtterance[] = [
+  { text: "Welcome back.", startMs: 100, endMs: 900, speaker: "GM" },
+  { text: "  I search the chest.  ", startMs: 1000, endMs: 1800, speaker: "Ana" },
+  { text: "You find a silver key.", startMs: 2000, endMs: 3000, speaker: "GM" },
+];
+
+function setup(engine: SttEngine = new FakeSttEngine(SCRIPT), opts: Partial<SessionOptions> = {}) {
+  const clock = new ManualClock(1_700_000_000_000);
+  const session = new RecordingSession(
+    { title: "Session 12", profile: "ttrpg-session", channels: ["mic"], ...opts },
+    { engine, clock, ids: new SequentialIds() },
+  );
+  const events: NotetakerEvent[] = [];
+  session.subscribe((e) => events.push(e));
+  const types = () => events.map((e) => e.type);
+  return { session, clock, events, types };
+}
+
+function feed(session: RecordingSession, ms: number) {
+  for (const f of silence(ms)) session.pushAudio(f);
+}
+
+describe("RecordingSession", () => {
+  it("runs idle → recording → finalizing → done and transcribes in order", async () => {
+    const { session, events, types } = setup();
+    expect(session.currentStatus).toBe("idle");
+
+    await session.start();
+    feed(session, 3000);
+    await session.stop();
+
+    expect(session.currentStatus).toBe("done");
+    expect(types()[0]).toBe("session.started");
+    expect(types().at(-2)).toBe("session.finalizing");
+    expect(types().at(-1)).toBe("session.ended");
+
+    const finals = session.transcript.all();
+    expect(finals.map((s) => [s.seq, s.speaker, s.text])).toEqual([
+      [0, "GM", "Welcome back."],
+      [1, "Ana", "I search the chest."], // trimmed
+      [2, "GM", "You find a silver key."],
+    ]);
+    // Every event matches the published protocol.
+    for (const e of events) expect(() => NotetakerEvent.parse(e)).not.toThrow();
+  });
+
+  it("emits a partial before the final of the same utterance", async () => {
+    const { session, types } = setup();
+    await session.start();
+    feed(session, 500);
+    expect(types()).toContain<NotetakerEventType>("segment.partial");
+    expect(types()).not.toContain<NotetakerEventType>("segment.final");
+    expect(session.transcript.currentPartials()).toHaveLength(1);
+  });
+
+  it("keeps the sentence in progress on stop (flush)", async () => {
+    const { session } = setup();
+    await session.start();
+    feed(session, 2500); // third utterance started, not finished
+    await session.stop();
+    expect(session.transcript.all().at(-1)?.text).toBe("You find a silver key.");
+    expect(session.transcript.currentPartials()).toEqual([]);
+  });
+
+  it("drops audio while paused and continues after resume", async () => {
+    const { session, types } = setup();
+    await session.start();
+    feed(session, 950);
+    session.pause();
+    feed(session, 5000); // ignored
+    expect(session.transcript.all()).toHaveLength(1);
+    session.resume();
+    feed(session, 900);
+    expect(session.transcript.all()).toHaveLength(2);
+    expect(types()).toEqual(expect.arrayContaining(["session.paused", "session.resumed"]));
+  });
+
+  it("rejects invalid transitions with a code", async () => {
+    const { session } = setup();
+    expect(errorCode(catchSync(() => session.pause()))).toBe("SESSION_BAD_TRANSITION");
+    expect(errorCode(catchSync(() => session.resume()))).toBe("SESSION_BAD_TRANSITION");
+    await session.start();
+    expect(errorCode(catchSync(() => session.resume()))).toBe("SESSION_BAD_TRANSITION");
+    expect(errorCode(await catchAsync(() => session.start()))).toBe("SESSION_BAD_TRANSITION");
+    await session.stop();
+    expect(errorCode(await catchAsync(() => session.stop()))).toBe("SESSION_BAD_TRANSITION");
+  });
+
+  it("refuses audio when not recording, and audio for a channel it doesn't record", async () => {
+    const { session } = setup();
+    expect(errorCode(catchSync(() => feed(session, 100)))).toBe("SESSION_NOT_RECORDING");
+    await session.start();
+    const sys = silence(100, { channel: "system" })[0]!;
+    expect(errorCode(catchSync(() => session.pushAudio(sys)))).toBe("STT_BAD_CHANNEL");
+  });
+
+  it("fails the session with STT_OPEN_FAILED when the engine can't start", async () => {
+    const broken: SttEngine = { id: "broken", open: () => Promise.reject(new Error("no model")) };
+    const { session, events } = setup(broken);
+    expect(errorCode(await catchAsync(() => session.start()))).toBe("STT_OPEN_FAILED");
+    expect(session.currentStatus).toBe("failed");
+    expect(events.at(-1)).toMatchObject({ type: "error", code: "STT_OPEN_FAILED", fatal: true });
+  });
+
+  it("fails on a fatal engine error and reports non-fatal ones without stopping", async () => {
+    let cb!: Parameters<SttEngine["open"]>[1];
+    const engine: SttEngine = {
+      id: "flaky",
+      open: async (_o, callbacks) => {
+        cb = callbacks;
+        return { push() {}, flush: async () => {}, close: async () => {} };
+      },
+    };
+    const { session, events } = setup(engine);
+    await session.start();
+    cb.onError(new Error("hiccup"), false);
+    expect(session.currentStatus).toBe("recording");
+    cb.onError(new Error("gone"), true);
+    expect(session.currentStatus).toBe("failed");
+    expect(events.filter((e) => e.type === "error").map((e) => e.type === "error" && e.fatal)).toEqual([false, true]);
+  });
+
+  it("stamps events with the injected clock and snapshot times", async () => {
+    const { session, clock, events } = setup();
+    await session.start();
+    clock.advance(60_000);
+    await session.stop();
+    const ended = events.at(-1);
+    expect(ended?.type).toBe("session.ended");
+    if (ended?.type !== "session.ended") return;
+    expect(ended.session.endedAt! - ended.session.startedAt!).toBe(60_000);
+    expect(ended.at).toBe(clock.now());
+  });
+
+  it("keeps delivering to other listeners when one throws", async () => {
+    const { session, events } = setup();
+    session.subscribe(() => {
+      throw new Error("bad listener");
+    });
+    const swallowed = captureUncaught();
+    await session.start();
+    await Promise.resolve();
+    expect(events).toHaveLength(1);
+    expect(swallowed.restore()).toHaveLength(1);
+  });
+
+  it("unsubscribes", async () => {
+    const { session } = setup();
+    const seen: string[] = [];
+    const off = session.subscribe((e) => seen.push(e.type));
+    off();
+    await session.start();
+    expect(seen).toEqual([]);
+  });
+});
+
+function catchSync(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (e) {
+    return e;
+  }
+  throw new Error("expected a throw");
+}
+
+async function catchAsync(fn: () => Promise<unknown>): Promise<unknown> {
+  try {
+    await fn();
+  } catch (e) {
+    return e;
+  }
+  throw new Error("expected a rejection");
+}
+
+/** Collects errors rethrown from microtasks (listener failures). */
+function captureUncaught() {
+  const errors: unknown[] = [];
+  const handler = (e: unknown) => errors.push(e);
+  process.on("uncaughtException", handler);
+  return {
+    restore() {
+      process.off("uncaughtException", handler);
+      return errors;
+    },
+  };
+}
