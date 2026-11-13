@@ -185,5 +185,30 @@ export const NotetakerCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("session.pause"), sessionId: Id }),
   z.object({ type: z.literal("session.resume"), sessionId: Id }),
   z.object({ type: z.literal("session.stop"), sessionId: Id }),
+  /** Try the final summary again after a summary error. */
+  z.object({ type: z.literal("summary.retry"), sessionId: Id }),
 ]);
 export type NotetakerCommand = z.infer<typeof NotetakerCommand>;
+
+// ------------------------------------------------------------------ settings
+
+/** A Claude API key as typed by the user (never sent back out). */
+export const ClaudeApiKey = z.string().trim().regex(/^sk-ant-[A-Za-z0-9_-]{20,200}$/, "Claude API key");
+
+/** Settings requests from the desktop UI to its main process (IPC). */
+export const SettingsCommand = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("settings.get") }),
+  z.object({ type: z.literal("settings.setClaudeKey"), key: ClaudeApiKey }),
+  z.object({ type: z.literal("settings.clearClaudeKey") }),
+]);
+export type SettingsCommand = z.infer<typeof SettingsCommand>;
+
+/** What the UI may know about settings: whether secrets are set, never
+ *  their values (rule S1). */
+export const SettingsView = z.object({
+  claudeKeySet: z.boolean(),
+  /** false when the OS can't encrypt secrets (no keychain). */
+  secretsAvailable: z.boolean(),
+  profiles: z.array(z.object({ id: z.string().min(1).max(64), title: z.string() })),
+});
+export type SettingsView = z.infer<typeof SettingsView>;

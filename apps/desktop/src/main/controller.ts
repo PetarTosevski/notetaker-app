@@ -3,9 +3,12 @@ import {
   DEFAULT_SAMPLE_RATE,
   NotetakerError,
   RecordingSession,
+  SessionNotes,
   type Clock,
   type IdGenerator,
+  type ProfileRegistry,
   type SttEngine,
+  type Summarizer,
 } from "@notetaker/core";
 import type { CommandResult } from "../shared/bridge.js";
 
@@ -15,6 +18,10 @@ export interface ControllerDeps {
   clock: Clock;
   ids: IdGenerator;
   emit(event: NotetakerEvent): void;
+  /** The notes backend, or undefined when notes are off (no API key). */
+  makeSummarizer(): Promise<Summarizer | undefined>;
+  profiles: ProfileRegistry;
+  notesIntervalMs?: number;
 }
 
 /**
@@ -23,6 +30,7 @@ export interface ControllerDeps {
  */
 export class DesktopController {
   private session: RecordingSession | undefined;
+  private notes: SessionNotes | undefined;
   private unsubscribe: (() => void) | undefined;
   private starting = false;
 
@@ -55,6 +63,16 @@ export class DesktopController {
     }
   }
 
+  /** Called by the host's timer: lets rolling notes run during silence. */
+  async tick(): Promise<void> {
+    await this.notes?.tick();
+  }
+
+  /** Resolves when no notes or summary pass is running. */
+  async settled(): Promise<void> {
+    await this.notes?.idle();
+  }
+
   /** Ends the running session (keeping its last sentence) before quitting. */
   async shutdown(): Promise<void> {
     const session = this.session;
@@ -77,6 +95,13 @@ export class DesktopController {
       case "session.stop":
         await this.find(cmd.sessionId).stop();
         break;
+      case "summary.retry": {
+        this.find(cmd.sessionId);
+        if (!this.notes) throw new NotetakerError("SUMMARY_UNAVAILABLE");
+        // The result arrives as a summary.ready or error event.
+        void this.notes.retrySummary();
+        break;
+      }
     }
     return this.find(cmd.sessionId).snapshot();
   }
@@ -85,6 +110,7 @@ export class DesktopController {
     if (this.starting || (this.session && (isLive(this.session) || this.session.currentStatus === "finalizing"))) {
       throw new NotetakerError("SESSION_ALREADY_ACTIVE");
     }
+    const profile = this.deps.profiles.get(cmd.profile);
     this.starting = true;
     try {
       const engine = await this.deps.makeEngine().catch((cause: unknown) => {
@@ -101,9 +127,23 @@ export class DesktopController {
         },
         { engine, clock: this.deps.clock, ids: this.deps.ids },
       );
+      const summarizer = await this.deps.makeSummarizer();
+      const notes =
+        summarizer &&
+        new SessionNotes(session.id, session.transcript, {
+          summarizer,
+          profile,
+          clock: this.deps.clock,
+          emit: (e) => this.deps.emit(e),
+          ...(this.deps.notesIntervalMs !== undefined && { intervalMs: this.deps.notesIntervalMs }),
+        });
       this.unsubscribe?.();
-      this.unsubscribe = session.subscribe((e) => this.deps.emit(e));
+      this.unsubscribe = session.subscribe((e) => {
+        this.deps.emit(e);
+        notes?.handle(e);
+      });
       this.session = session;
+      this.notes = notes;
       await session.start();
       return session.snapshot();
     } finally {

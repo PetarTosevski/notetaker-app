@@ -1,5 +1,8 @@
 import type { NotetakerErrorCode } from "@notetaker/core";
+import type { SettingsView } from "@notetaker/protocol";
 import { useEffect, useReducer, useRef, useState } from "react";
+import { NotesPanel } from "./NotesPanel.js";
+import { SettingsDialog } from "./SettingsDialog.js";
 import { errorCopy, micErrorCode } from "./errors.js";
 import { startMic, CAPTURE_RATE, type MicCapture } from "./audio/mic.js";
 import { formatOffset, initialTranscript, parseLanguages, reduceTranscript } from "./transcript-state.js";
@@ -10,6 +13,9 @@ export function App() {
   const [state, dispatch] = useReducer(reduceTranscript, initialTranscript);
   const [title, setTitle] = useState("");
   const [languages, setLanguages] = useState("");
+  const [profile, setProfile] = useState("meeting");
+  const [settings, setSettings] = useState<SettingsView>();
+  const [showSettings, setShowSettings] = useState(false);
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<LocalError>();
   const mic = useRef<MicCapture | undefined>(undefined);
@@ -18,6 +24,11 @@ export function App() {
   useEffect(() => {
     const off = window.notetaker.onEvent(dispatch);
     return () => off();
+  }, []);
+  useEffect(() => {
+    void window.notetaker.settings({ type: "settings.get" }).then((r) => {
+      if (r.ok) setSettings(r.settings);
+    });
   }, []);
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
@@ -43,6 +54,7 @@ export function App() {
         type: "session.start",
         title: title.trim() || "Untitled session",
         channels: ["mic"],
+        profile,
         languages: parseLanguages(languages),
       });
       if (!result.ok) return setLocalError({ code: result.code, fatal: true });
@@ -58,6 +70,13 @@ export function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function retrySummary() {
+    if (!sessionId) return;
+    setLocalError(undefined);
+    const result = await window.notetaker.command({ type: "summary.retry", sessionId });
+    if (!result.ok) setLocalError({ code: result.code, fatal: false });
   }
 
   async function send(type: "session.pause" | "session.resume" | "session.stop") {
@@ -78,6 +97,8 @@ export function App() {
 
   const error = localError ?? state.error;
   const partials = Object.values(state.partials);
+  const ended = state.status === "done" || state.status === "failed";
+  const canRetry = ended && !state.summary && state.error?.code === "SUMMARY_FAILED";
 
   return (
     <div className="app">
@@ -98,6 +119,13 @@ export function App() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
+            <select aria-label="Notes profile" value={profile} onChange={(e) => setProfile(e.target.value)}>
+              {(settings?.profiles ?? [{ id: "meeting", title: "Meeting" }]).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title}
+                </option>
+              ))}
+            </select>
             <input
               aria-label="Languages"
               className="langs"
@@ -125,7 +153,11 @@ export function App() {
             Stop
           </button>
         )}
+        <button aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}>
+          Settings
+        </button>
       </header>
+      {showSettings && <SettingsDialog settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} />}
 
       {error && (
         <div className={`banner ${error.fatal ? "fatal" : ""}`} role="alert">
@@ -136,12 +168,13 @@ export function App() {
         </div>
       )}
 
+      <div className="panes">
       <main className="transcript" aria-live="polite">
         {state.segments.length === 0 && partials.length === 0 && (
           <p className="empty">{live ? "Listening…" : "Press Start to transcribe your microphone."}</p>
         )}
         {state.segments.map((s) => (
-          <p key={s.id} className="line">
+          <p key={s.id} id={`line-${s.id}`} className="line">
             <time>{formatOffset(s.startMs)}</time>
             <span>{s.text}</span>
             {s.language && <span className="lang">{s.language}</span>}
@@ -155,6 +188,14 @@ export function App() {
         ))}
         <div ref={bottom} />
       </main>
+      <NotesPanel
+        state={state}
+        notesOn={settings?.claudeKeySet ?? false}
+        onOpenSettings={() => setShowSettings(true)}
+        onRetrySummary={() => void retrySummary()}
+        canRetry={canRetry}
+      />
+      </div>
     </div>
   );
 }

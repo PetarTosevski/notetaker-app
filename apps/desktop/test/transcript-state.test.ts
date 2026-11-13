@@ -94,3 +94,37 @@ describe("helpers", () => {
     expect(micErrorCode("weird")).toBe("MIC_FAILED");
   });
 });
+
+describe("notes and summary", () => {
+  const notes = (version: number) => ({
+    type: "notes.updated" as const,
+    ...base,
+    notes: { sessionId: "ses_1", version, coversThroughSeq: 0, createdAt: 0, sections: [{ key: "topics", title: "Topics", items: [{ text: `v${version}`, sourceSegmentIds: [] }] }] },
+  });
+
+  it("keeps the latest notes version and clears them on a new session", () => {
+    const s = fold([{ type: "session.started", ...base, session }, notes(2), notes(1)]);
+    expect(s.notes?.version).toBe(2);
+    expect(reduceTranscript(s, { type: "session.started", ...base, session }).notes).toBeUndefined();
+  });
+
+  it("stores the summary and clears a summary error it resolves", () => {
+    const s = fold([
+      { type: "session.started", ...base, session },
+      { type: "error", ...base, code: "SUMMARY_FAILED", message: "x", fatal: false },
+      { type: "summary.ready", ...base, summary: { sessionId: "ses_1", overview: "Done.", sections: [], createdAt: 0 } },
+    ]);
+    expect(s.summary?.overview).toBe("Done.");
+    expect(s.error).toBeUndefined();
+    const other = fold([
+      { type: "session.started", ...base, session },
+      { type: "error", ...base, code: "MIC_FAILED", message: "x", fatal: false },
+      { type: "summary.ready", ...base, summary: { sessionId: "ses_1", overview: "Done.", sections: [], createdAt: 0 } },
+    ]);
+    expect(other.error?.code).toBe("MIC_FAILED");
+  });
+
+  it("has copy for the summary codes", () => {
+    expect(errorCopy("SUMMARY_KEY_INVALID")).toMatch(/Settings/);
+  });
+});

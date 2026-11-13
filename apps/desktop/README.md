@@ -35,6 +35,19 @@ It needs:
 For development, `NOTETAKER_WHISPER_BIN` and `NOTETAKER_WHISPER_MODEL`
 point at a binary and model anywhere.
 
+## Notes and summaries (Claude)
+
+Open **Settings** and paste a Claude API key. It is encrypted with the OS
+keychain (Electron `safeStorage`) in `secrets.json` in the app's data folder
+and never reaches the window. Pick a notes profile (Meeting or TTRPG
+session) before pressing Start: notes update every ~3 minutes while people
+talk, and the summary appears when you stop. Click a note to jump to the
+transcript line it came from.
+
+Without a keychain (WSL, CI), unpackaged builds fall back to the
+`ANTHROPIC_API_KEY` environment variable. `ANTHROPIC_BASE_URL` points the
+SDK at a stand-in server for testing.
+
 ## Smoke test without a microphone
 
 Chromium's fake capture device plays a test tone, which exercises the whole

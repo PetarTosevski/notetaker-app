@@ -135,3 +135,10 @@ describe("prompt", () => {
     expect(text).toContain(meetingProfile.overviewHint);
   });
 });
+
+describe("createClaudeSummarizer", () => {
+  it("builds a summarizer for a key", async () => {
+    const { createClaudeSummarizer } = await import("../src/index.js");
+    expect(createClaudeSummarizer("sk-ant-test").id).toBe("claude");
+  });
+});

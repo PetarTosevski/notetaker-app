@@ -20,6 +20,7 @@ live in `docs/best-practices.md`, adapted from dualityheart and Matière Atelier
 | Timing | Live: transcript streams in real time, notes update during the meeting, final summary at the end |
 | Summaries | Claude API |
 | Audio storage | Upload to the user's OneDrive (Microsoft Graph), then delete the local copy |
+| Summarizer (2026-11-13) | `packages/summarizer-claude` on `@anthropic-ai/sdk` with structured outputs; `claude-opus-5-5`, effort `low` for rolling notes and `medium` for the final summary; server-side fallbacks `"default"`. Notes every 3 min while there is new speech; the summary on stop. API key in `safeStorage` (main only). |
 | Integrations | Both directions: the app **pushes** data out to other apps, and other apps can **control/read** the app through a local API. Built generically so any app can have a wrapper. |
 
 ## Layout (pnpm monorepo)
@@ -77,7 +78,13 @@ sys ─┘                                   │
 
 The summarizer works incrementally: each pass sends the previous notes plus
 only the new transcript, which keeps cost and latency flat over a 4-hour
-session. Prompt caching covers the fixed profile prompt.
+session. Prompt caching covers the fixed profile prompt. `SessionNotes`
+(core) subscribes to the session's events and drives the `Summarizer` port;
+a failed pass is a non-fatal `SUMMARY_FAILED` error and is retried on the
+next interval, and the final summary can be retried from the UI. The model
+cites transcript lines by short per-request refs (S1, S2, ...) that the
+adapter maps back to segment ids, so the UI can jump from a note to its
+source.
 
 ## Audio storage (OneDrive)
 

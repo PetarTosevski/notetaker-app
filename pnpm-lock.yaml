@@ -41,6 +41,9 @@ importers:
       '@notetaker/stt-whisper':
         specifier: workspace:*
         version: link:../../packages/stt-whisper
+      '@notetaker/summarizer-claude':
+        specifier: workspace:*
+        version: link:../../packages/summarizer-claude
       react:
         specifier: 19.3.1
         version: 19.3.1

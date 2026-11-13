@@ -1,10 +1,13 @@
-import type { Channel, NotetakerEvent, PartialTranscript, Session, TranscriptSegment } from "@notetaker/protocol";
+import type { Channel, NotesUpdate, NotetakerEvent, PartialTranscript, Session, Summary, TranscriptSegment } from "@notetaker/protocol";
 
 export interface TranscriptState {
   session: Session | undefined;
   status: Session["status"] | "idle";
   segments: TranscriptSegment[];
   partials: Partial<Record<Channel, PartialTranscript>>;
+  /** Latest rolling notes (each update replaces the previous one). */
+  notes: NotesUpdate | undefined;
+  summary: Summary | undefined;
   /** The last error, if any, by code (UI copy keys on the code: rule E3). */
   error: { code: string; fatal: boolean } | undefined;
 }
@@ -14,6 +17,8 @@ export const initialTranscript: TranscriptState = {
   status: "idle",
   segments: [],
   partials: {},
+  notes: undefined,
+  summary: undefined,
   error: undefined,
 };
 
@@ -45,8 +50,11 @@ export function reduceTranscript(state: TranscriptState, event: NotetakerEvent):
         ...(event.fatal && { status: "failed" as const, partials: {} }),
       };
     case "notes.updated":
+      // Updates can't arrive out of order over IPC, but never go backwards.
+      if (state.notes && event.notes.version <= state.notes.version) return state;
+      return { ...state, notes: event.notes };
     case "summary.ready":
-      return state;
+      return { ...state, summary: event.summary, error: state.error?.code.startsWith("SUMMARY_") ? undefined : state.error };
   }
 }
 

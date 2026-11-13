@@ -115,3 +115,9 @@ export class ClaudeSummarizer implements Summarizer {
     }));
   }
 }
+
+/** Builds the summarizer for an API key (the composition root's entry point;
+ *  the key stays in the main process). */
+export function createClaudeSummarizer(apiKey: string, options: ClaudeSummarizerOptions = {}): ClaudeSummarizer {
+  return new ClaudeSummarizer(new Anthropic({ apiKey }), options);
+}

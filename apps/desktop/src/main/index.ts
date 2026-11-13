@@ -3,19 +3,54 @@
  * whisper-server and the controller, and owns the window and IPC.
  */
 import { existsSync } from "node:fs";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, ipcMain, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
-import { NotetakerError, randomIds, systemClock } from "@notetaker/core";
+import { app, BrowserWindow, ipcMain, safeStorage, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { builtInProfiles, NotetakerError, ProfileRegistry, randomIds, systemClock } from "@notetaker/core";
 import { WhisperEngine, WhisperServerClient, WhisperServerProcess } from "@notetaker/stt-whisper";
+import { createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { IPC } from "../shared/bridge.js";
 import { DesktopController } from "./controller.js";
+import { SecretStore } from "./secrets.js";
+import { SettingsService } from "./settings.js";
 import { locateWhisper } from "./whisper-install.js";
 
 let win: BrowserWindow | undefined;
 let server: WhisperServerProcess | undefined;
 
+const profiles = new ProfileRegistry(builtInProfiles);
+
+/** Secrets live encrypted in <userData>/secrets.json (rule S1). Created
+ *  lazily: userData and safeStorage are usable once the app is ready. */
+let secretStore: SecretStore | undefined;
+function secrets(): SecretStore {
+  secretStore ??= new SecretStore(
+    safeStorage,
+    {
+      read: async () => {
+        const file = join(app.getPath("userData"), "secrets.json");
+        return existsSync(file) ? readFile(file, "utf8") : undefined;
+      },
+      write: async (contents) => {
+        const file = join(app.getPath("userData"), "secrets.json");
+        await writeFile(`${file}.tmp`, contents, { mode: 0o600 });
+        await rename(`${file}.tmp`, file);
+      },
+    },
+    (message) => console.warn(message),
+    app.isPackaged ? undefined : process.env.ANTHROPIC_API_KEY,
+  );
+  return secretStore;
+}
+const settings = { handle: (raw: unknown) => new SettingsService(secrets(), profiles).handle(raw) };
+
 const controller = new DesktopController({
+  profiles,
+  makeSummarizer: async () => {
+    const key = await secrets().claudeKey();
+    return key === undefined ? undefined : createClaudeSummarizer(key);
+  },
   clock: systemClock,
   ids: randomIds,
   emit: (event) => {
@@ -51,6 +86,14 @@ ipcMain.handle(IPC.command, async (e, raw: unknown) => {
 ipcMain.on(IPC.audio, (e, raw: unknown) => {
   if (fromOurWindow(e)) controller.audio(raw);
 });
+
+ipcMain.handle(IPC.settings, async (e, raw: unknown) => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  return settings.handle(raw);
+});
+
+// Rolling notes also run during long silences.
+setInterval(() => void controller.tick(), 15_000).unref();
 
 function createWindow(): BrowserWindow {
   const w = new BrowserWindow({

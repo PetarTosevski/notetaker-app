@@ -67,3 +67,19 @@ describe("protocol schemas", () => {
     expect(AudioChunk.safeParse({ ...ok, sampleRate: 1_000_000 }).success).toBe(false);
   });
 });
+
+describe("settings schemas", () => {
+  it("accepts a well-formed Claude key (trimmed) and rejects anything else", async () => {
+    const { ClaudeApiKey, SettingsCommand } = await import("../src/index.js");
+    const key = `sk-ant-api03-${"a".repeat(40)}`;
+    expect(ClaudeApiKey.parse(`  ${key} `)).toBe(key);
+    expect(ClaudeApiKey.safeParse("sk-proj-123").success).toBe(false);
+    expect(ClaudeApiKey.safeParse(`${key} rm -rf`).success).toBe(false);
+    expect(SettingsCommand.safeParse({ type: "settings.setClaudeKey", key }).success).toBe(true);
+    expect(SettingsCommand.safeParse({ type: "settings.dump" }).success).toBe(false);
+  });
+
+  it("parses a summary.retry command", () => {
+    expect(NotetakerCommand.parse({ type: "summary.retry", sessionId: "ses_1" })).toEqual({ type: "summary.retry", sessionId: "ses_1" });
+  });
+});

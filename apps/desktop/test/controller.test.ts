@@ -1,19 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { NotetakerEvent } from "@notetaker/protocol";
-import { FakeSttEngine, ManualClock, NotetakerError, SequentialIds, type SttEngine } from "@notetaker/core";
+import {
+  builtInProfiles,
+  FakeSttEngine,
+  FakeSummarizer,
+  ManualClock,
+  NotetakerError,
+  ProfileRegistry,
+  SequentialIds,
+  type SttEngine,
+  type Summarizer,
+} from "@notetaker/core";
 import { DesktopController } from "../src/main/controller.js";
 
-function setup(makeEngine?: () => Promise<SttEngine>) {
+function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer) {
   const events: NotetakerEvent[] = [];
+  const clock = new ManualClock(1_000);
   const controller = new DesktopController({
+    makeSummarizer: async () => summarizer,
+    profiles: new ProfileRegistry(builtInProfiles),
+    notesIntervalMs: 60_000,
     makeEngine:
       makeEngine ??
       (async () => new FakeSttEngine([{ text: "Hello from the mic.", startMs: 100, endMs: 900 }])),
-    clock: new ManualClock(1_000),
+    clock,
     ids: new SequentialIds(),
     emit: (e) => events.push(NotetakerEvent.parse(e)),
   });
-  return { controller, events };
+  return { controller, events, clock };
 }
 
 const chunk = (ms = 100) => ({ channel: "mic", sampleRate: 16_000, samples: new Int16Array(16 * ms) });
@@ -108,5 +122,49 @@ describe("DesktopController", () => {
     expect(events.map((e) => e.type)).toContain("segment.final");
     expect(events.at(-1)?.type).toBe("session.ended");
     await controller.shutdown(); // nothing running: no-op
+  });
+
+  it("rejects an unknown profile before starting the engine", async () => {
+    let engineStarted = false;
+    const { controller } = setup(async () => {
+      engineStarted = true;
+      return new FakeSttEngine([]);
+    });
+    expect(await controller.command({ type: "session.start", profile: "standup" })).toMatchObject({ ok: false, code: "SUMMARY_PROFILE_UNKNOWN" });
+    expect(engineStarted).toBe(false);
+  });
+
+  it("keeps rolling notes and writes a summary when a summarizer is set", async () => {
+    const summarizer = new FakeSummarizer();
+    const { controller, events, clock } = setup(undefined, summarizer);
+    const { id } = await started(controller);
+    for (let i = 0; i < 10; i++) controller.audio(chunk());
+    clock.advance(60_000);
+    await controller.tick();
+    expect(events.filter((e) => e.type === "notes.updated")).toHaveLength(1);
+
+    await controller.command({ type: "session.stop", sessionId: id });
+    await controller.settled();
+    expect(events.at(-1)).toMatchObject({ type: "summary.ready", summary: { overview: "1 note(s)." } });
+  });
+
+  it("retries a failed summary on command; without notes it says they're unavailable", async () => {
+    const summarizer = new FakeSummarizer();
+    const { controller, events } = setup(undefined, summarizer);
+    const { id } = await started(controller);
+    for (let i = 0; i < 10; i++) controller.audio(chunk());
+    summarizer.failNext();
+    await controller.command({ type: "session.stop", sessionId: id });
+    await controller.settled();
+    expect(events.at(-1)).toMatchObject({ type: "error", code: "SUMMARY_FAILED", fatal: false });
+
+    expect(await controller.command({ type: "summary.retry", sessionId: id })).toMatchObject({ ok: true });
+    await controller.settled();
+    expect(events.at(-1)?.type).toBe("summary.ready");
+
+    const off = setup();
+    const s = await started(off.controller);
+    expect(await off.controller.command({ type: "summary.retry", sessionId: s.id })).toMatchObject({ ok: false, code: "SUMMARY_UNAVAILABLE" });
+    await off.controller.tick(); // no notes: no-op
   });
 });
