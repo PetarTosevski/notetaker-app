@@ -30,11 +30,17 @@ export const captureMessages = {
   MIC_FAILED: "The microphone couldn't be opened.",
 } as const satisfies Record<string, string>;
 
+export const summaryMessages = {
+  SUMMARY_UNAVAILABLE: "Notes are off: no Claude API key is set.",
+  SUMMARY_FAILED: "The notes couldn't be updated. They'll be retried.",
+  SUMMARY_PROFILE_UNKNOWN: "That summary profile doesn't exist.",
+} as const satisfies Record<string, string>;
+
 export const inputMessages = {
   INPUT_INVALID: "The request wasn't valid.",
 } as const satisfies Record<string, string>;
 
-export const errorMessages = { ...sessionMessages, ...sttMessages, ...captureMessages, ...inputMessages } as const;
+export const errorMessages = { ...sessionMessages, ...sttMessages, ...captureMessages, ...summaryMessages, ...inputMessages } as const;
 
 export type NotetakerErrorCode = keyof typeof errorMessages;
 

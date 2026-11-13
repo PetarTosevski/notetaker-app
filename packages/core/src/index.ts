@@ -4,3 +4,7 @@ export * from "./stt.js";
 export * from "./fake-stt.js";
 export * from "./transcript-store.js";
 export * from "./session.js";
+export * from "./summarizer.js";
+export * from "./profiles.js";
+export * from "./fake-summarizer.js";
+export * from "./session-notes.js";
