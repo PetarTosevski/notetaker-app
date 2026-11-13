@@ -179,6 +179,27 @@ export const NotetakerQuery = z.discriminatedUnion("type", [
 ]);
 export type NotetakerQuery = z.infer<typeof NotetakerQuery>;
 
+// -------------------------------------------------------------- integrations
+
+/** What an integration receives. Every delivery carries an idempotency key
+ *  that stays the same across retries, so the receiving side can drop
+ *  duplicates (rule 11). */
+export const Delivery = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("session.start"), idempotencyKey: z.string().min(1).max(200), session: Session }),
+  z.object({
+    kind: z.literal("segments"),
+    idempotencyKey: z.string().min(1).max(200),
+    session: Session,
+    /** Consecutive final segments, in seq order. */
+    segments: z.array(TranscriptSegment).min(1),
+  }),
+  z.object({ kind: z.literal("notes"), idempotencyKey: z.string().min(1).max(200), session: Session, notes: NotesUpdate }),
+  z.object({ kind: z.literal("summary"), idempotencyKey: z.string().min(1).max(200), session: Session, summary: Summary }),
+  z.object({ kind: z.literal("session.end"), idempotencyKey: z.string().min(1).max(200), session: Session }),
+]);
+export type Delivery = z.infer<typeof Delivery>;
+export type DeliveryKind = Delivery["kind"];
+
 // --------------------------------------------------------------------- audio
 
 /** One block of 16-bit mono PCM from a capture window to the main process

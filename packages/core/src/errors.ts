@@ -41,6 +41,12 @@ export const storeMessages = {
   STORE_WRITE_FAILED: "Part of the session couldn't be saved to disk.",
 } as const satisfies Record<string, string>;
 
+export const integrationMessages = {
+  INTEGRATION_FAILED: "An integration couldn't receive an update. It will be retried.",
+  /** Thrown by an integration when retrying can't help (e.g. a revoked token). */
+  INTEGRATION_REJECTED: "An integration rejected an update.",
+} as const satisfies Record<string, string>;
+
 export const settingsMessages = {
   SECRETS_UNAVAILABLE: "This computer can't store secrets securely, so the key wasn't saved.",
 } as const satisfies Record<string, string>;
@@ -49,7 +55,7 @@ export const inputMessages = {
   INPUT_INVALID: "The request wasn't valid.",
 } as const satisfies Record<string, string>;
 
-export const errorMessages = { ...sessionMessages, ...sttMessages, ...captureMessages, ...summaryMessages, ...settingsMessages, ...storeMessages, ...inputMessages } as const;
+export const errorMessages = { ...sessionMessages, ...sttMessages, ...captureMessages, ...summaryMessages, ...settingsMessages, ...storeMessages, ...integrationMessages, ...inputMessages } as const;
 
 export type NotetakerErrorCode = keyof typeof errorMessages;
 

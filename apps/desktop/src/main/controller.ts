@@ -7,6 +7,7 @@ import {
   SessionRecorder,
   type Clock,
   type IdGenerator,
+  type IntegrationHost,
   type ProfileRegistry,
   type SessionStore,
   type SttEngine,
@@ -26,6 +27,8 @@ export interface ControllerDeps {
   notesIntervalMs?: number;
   /** Where sessions are kept (transcript, notes, summary). */
   store: SessionStore;
+  /** Pushes sessions to integrations through the outbox. */
+  integrations?: IntegrationHost;
 }
 
 /**
@@ -87,9 +90,11 @@ export class DesktopController {
     }
   }
 
-  /** Called by the host's timer: lets rolling notes run during silence. */
+  /** Called by the host's timer: rolling notes during silence, and
+   *  integration deliveries (including retries and leftovers from the last
+   *  run). */
   async tick(): Promise<void> {
-    await this.notes?.tick();
+    await Promise.all([this.notes?.tick(), this.deps.integrations?.pump()]);
   }
 
   /** Resolves when no notes or summary pass is running and every write
@@ -97,6 +102,7 @@ export class DesktopController {
   async settled(): Promise<void> {
     await this.notes?.idle();
     await this.recorder.flushed();
+    await this.deps.integrations?.flushed();
   }
 
   /** Ends the running session (keeping its last sentence) before quitting. */
@@ -104,6 +110,7 @@ export class DesktopController {
     const session = this.session;
     if (session && isLive(session)) await session.stop();
     await this.recorder.flushed();
+    await this.deps.integrations?.flushed();
     this.unsubscribe?.();
   }
 
@@ -166,6 +173,7 @@ export class DesktopController {
           emit: (e) => {
             this.deps.emit(e);
             this.recorder.handle(e);
+            this.deps.integrations?.handle(e);
           },
           ...(this.deps.notesIntervalMs !== undefined && { intervalMs: this.deps.notesIntervalMs }),
         });
@@ -173,6 +181,7 @@ export class DesktopController {
       this.unsubscribe = session.subscribe((e) => {
         this.deps.emit(e);
         this.recorder.handle(e);
+        this.deps.integrations?.handle(e);
         // A failed session's final status isn't in any event: store it.
         if (e.type === "error" && e.fatal) this.recorder.snapshot(session.snapshot());
         notes?.handle(e);

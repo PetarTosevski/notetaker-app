@@ -129,6 +129,21 @@ Two complementary surfaces, both defined in `packages/protocol`:
    Delivery uses a durable outbox (retry with backoff), so a network drop
    mid-session loses nothing.
 
+   Built (2026-11-13): `IntegrationHost` (core) turns session events into
+   `Delivery` rows (protocol) for each integration that `accepts(session)`
+   (private by default) and implements the hook. Segments go in batches
+   (20 segments or 5 s). Every row is written to the `OutboxStore` first
+   and carries an idempotency key that never changes across retries
+   (`<session>:start`, `<session>:segments:<first>-<last>`,
+   `<session>:notes:<version>`, `<session>:summary`, `<session>:end`).
+   Rows go out in order per integration, independently of other
+   integrations; a failure backs off (5 s doubling to 15 min, 30 attempts)
+   and holds that integration's later rows back. `INTEGRATION_REJECTED`
+   gives up at once. Dead rows are kept 30 days. The desktop app keeps the
+   outbox in `<userData>/outbox.json` (`schemaVersion`) and pumps it every
+   5 s and at startup. Every integration passes `describeIntegrationContract`,
+   which checks that a repeated delivery is applied once.
+
 2. **Local API (control/read).** HTTP + WebSocket on `127.0.0.1` only:
    start/stop/pause, list sessions, subscribe to live events.
    Secured by a **pairing token** plus an **Origin allowlist**. Without those,

@@ -4,7 +4,9 @@ import {
   builtInProfiles,
   FakeSttEngine,
   FakeSummarizer,
+  InMemoryOutboxStore,
   InMemorySessionStore,
+  IntegrationHost,
   ManualClock,
   NotetakerError,
   ProfileRegistry,
@@ -12,15 +14,19 @@ import {
   type SttEngine,
   type Summarizer,
 } from "@notetaker/core";
+import { FakeIntegration } from "@notetaker/core/testing";
 import { DesktopController } from "../src/main/controller.js";
 
 function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer) {
   const events: NotetakerEvent[] = [];
   const clock = new ManualClock(1_000);
   const store = new InMemorySessionStore();
+  const integration = new FakeIntegration();
+  const integrations = new IntegrationHost({ integrations: [integration], outbox: new InMemoryOutboxStore(), clock, emit: (e) => events.push(e) });
   const controller = new DesktopController({
     makeSummarizer: async () => summarizer,
     store,
+    integrations,
     profiles: new ProfileRegistry(builtInProfiles),
     notesIntervalMs: 60_000,
     makeEngine:
@@ -30,7 +36,7 @@ function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer) {
     ids: new SequentialIds(),
     emit: (e) => events.push(NotetakerEvent.parse(e)),
   });
-  return { controller, events, clock, store };
+  return { controller, events, clock, store, integration };
 }
 
 const chunk = (ms = 100) => ({ channel: "mic", sampleRate: 16_000, samples: new Int16Array(16 * ms) });
@@ -203,5 +209,15 @@ describe("DesktopController", () => {
     cb.onError(new Error("whisper crashed"), true);
     await controller.settled();
     expect((await store.get(id))?.session.status).toBe("failed");
+  });
+
+  it("pushes the session to integrations through the outbox", async () => {
+    const { controller, integration } = setup(undefined, new FakeSummarizer());
+    const { id } = await started(controller);
+    for (let i = 0; i < 10; i++) controller.audio(chunk());
+    await controller.command({ type: "session.stop", sessionId: id });
+    await controller.settled();
+    await controller.tick();
+    expect(integration.received.map((d) => d.kind)).toEqual(["session.start", "segments", "session.end", "summary"]);
   });
 });

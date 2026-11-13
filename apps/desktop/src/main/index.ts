@@ -7,11 +7,12 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, ipcMain, safeStorage, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
-import { builtInProfiles, NotetakerError, ProfileRegistry, randomIds, systemClock } from "@notetaker/core";
+import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
 import { WhisperEngine, WhisperServerClient, WhisperServerProcess } from "@notetaker/stt-whisper";
 import { createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { IPC } from "../shared/bridge.js";
 import { DesktopController } from "./controller.js";
+import { FileOutboxStore } from "./file-outbox-store.js";
 import { FileSessionStore } from "./file-session-store.js";
 import { SecretStore } from "./secrets.js";
 import { SettingsService } from "./settings.js";
@@ -52,8 +53,30 @@ function sessionStore(): FileSessionStore {
 
 const settings = { handle: (raw: unknown) => new SettingsService(secrets(), profiles).handle(raw) };
 
+/** Installed integrations (dualityheart comes with mnt-kzr). */
+const installedIntegrations: Integration[] = [];
+let outboxStore: FileOutboxStore | undefined;
+const outbox = () => (outboxStore ??= new FileOutboxStore(join(app.getPath("userData"), "outbox.json"), (m) => console.warn(m)));
+const integrations = new IntegrationHost({
+  integrations: installedIntegrations,
+  clock: systemClock,
+  emit: (event) => {
+    console.warn(`integration: ${event.type === "error" ? event.code : event.type}`);
+    if (win && !win.isDestroyed()) win.webContents.send(IPC.event, event);
+  },
+  outbox: {
+    add: (rows) => outbox().add(rows),
+    heads: () => outbox().heads(),
+    remove: (id) => outbox().remove(id),
+    update: (id, change) => outbox().update(id, change),
+    pruneDead: (before) => outbox().pruneDead(before),
+    pendingCounts: () => outbox().pendingCounts(),
+  },
+});
+
 const controller = new DesktopController({
   profiles,
+  integrations,
   // Created before app.ready, but only touched by commands after it.
   store: {
     putSession: (s) => sessionStore().putSession(s),
@@ -113,8 +136,8 @@ ipcMain.handle(IPC.settings, async (e, raw: unknown) => {
   return settings.handle(raw);
 });
 
-// Rolling notes also run during long silences.
-setInterval(() => void controller.tick(), 15_000).unref();
+// Rolling notes during long silences, and integration deliveries/retries.
+setInterval(() => void controller.tick(), 5_000).unref();
 
 function createWindow(): BrowserWindow {
   const w = new BrowserWindow({
@@ -146,6 +169,8 @@ void app.whenReady().then(() => {
     callback(wc === win?.webContents && audioOnly === true);
   });
   win = createWindow();
+  // Deliver whatever the last run left in the outbox.
+  void integrations.pump();
 });
 
 let quitting = false;

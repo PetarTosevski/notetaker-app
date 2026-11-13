@@ -15,6 +15,9 @@ const COPY: Partial<Record<NotetakerErrorCode, string>> = {
   SUMMARY_UNAVAILABLE: "Notes are off. Add a Claude API key in Settings to get notes and a summary.",
   SUMMARY_PROFILE_UNKNOWN: "That notes profile doesn't exist.",
   SECRETS_UNAVAILABLE: "This computer can't store the key securely, so it wasn't saved.",
+  STORE_WRITE_FAILED: "Part of this session couldn't be saved to disk. Check free space.",
+  INTEGRATION_FAILED: "An integration couldn't be reached. Updates are queued and will be retried.",
+  INTEGRATION_REJECTED: "An integration refused an update (its access may have been revoked).",
   INPUT_INVALID: "That wasn't accepted. Check what you entered.",
 };
 
