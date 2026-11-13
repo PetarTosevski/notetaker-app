@@ -86,6 +86,18 @@ cites transcript lines by short per-request refs (S1, S2, ...) that the
 adapter maps back to segment ids, so the UI can jump from a note to its
 source.
 
+## Session storage (local)
+
+`SessionRecorder` (core) writes a session's events to a `SessionStore` port
+as they happen. The desktop app's `FileSessionStore` keeps one folder per
+session under `<userData>/sessions/<id>/`: `session.json` (snapshot, latest
+notes and summary, `schemaVersion`, replaced atomically) and
+`segments.jsonl` (final segments, append-only). Reads are validated with
+the protocol schemas; a torn last line or a corrupt file is skipped with a
+warning. `NotetakerQuery` (`sessions.list`, `sessions.get`) serves the
+History view now and the local API later. A session stored as recording or
+paused was interrupted and opens as failed.
+
 ## Audio storage (OneDrive)
 
 - Sign in to Microsoft in the app (OAuth with PKCE, `Files.ReadWrite` scope,

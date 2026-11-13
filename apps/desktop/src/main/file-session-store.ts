@@ -1,0 +1,150 @@
+import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { z } from "zod";
+import { NotesUpdate, Session, Summary, TranscriptSegment, type SessionRecord } from "@notetaker/protocol";
+import type { SessionStore } from "@notetaker/core";
+
+/** session.json (rule D2: schemaVersion, readers dispatch on it). */
+const SessionFileV1 = z.object({
+  schemaVersion: z.literal(1),
+  session: Session,
+  notes: NotesUpdate.optional(),
+  summary: Summary.optional(),
+});
+const SessionFile = z.discriminatedUnion("schemaVersion", [SessionFileV1]);
+type SessionFile = z.infer<typeof SessionFile>;
+
+/** Ids become directory names, so only plain ids are accepted (an id from
+ *  the local API must not walk out of the sessions folder). */
+const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * Sessions on disk, one folder each:
+ *   <root>/<sessionId>/session.json    snapshot, notes, summary (replaced atomically)
+ *   <root>/<sessionId>/segments.jsonl  final segments, one per line (append-only, rule 8)
+ * Everything read back is validated with the protocol schemas (rule 6). A
+ * torn last line (crash mid-write) or a corrupt file is skipped with a
+ * warning instead of failing the whole list.
+ */
+export class FileSessionStore implements SessionStore {
+  constructor(
+    private readonly root: string,
+    private readonly warn: (message: string) => void = () => undefined,
+  ) {}
+
+  async putSession(session: Session): Promise<void> {
+    const current = await this.readSessionFile(session.id);
+    await mkdir(this.dir(session.id), { recursive: true });
+    await this.writeSessionFile({ ...(current ?? { schemaVersion: 1 }), schemaVersion: 1, session });
+  }
+
+  async appendSegment(segment: TranscriptSegment): Promise<void> {
+    await this.requireSessionFile(segment.sessionId);
+    await appendFile(join(this.dir(segment.sessionId), "segments.jsonl"), `${JSON.stringify(segment)}\n`, "utf8");
+  }
+
+  async putNotes(notes: NotesUpdate): Promise<void> {
+    const current = await this.requireSessionFile(notes.sessionId);
+    await this.writeSessionFile({ ...current, notes });
+  }
+
+  async putSummary(summary: Summary): Promise<void> {
+    const current = await this.requireSessionFile(summary.sessionId);
+    await this.writeSessionFile({ ...current, summary });
+  }
+
+  async list(limit: number): Promise<Session[]> {
+    let ids: string[];
+    try {
+      ids = (await readdir(this.root, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
+    } catch (e) {
+      if (isNotFound(e)) return [];
+      throw e;
+    }
+    const files = await Promise.all(ids.map((id) => this.readSessionFile(id)));
+    return files
+      .flatMap((f) => (f ? [f.session] : []))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, limit);
+  }
+
+  async get(sessionId: string): Promise<SessionRecord | undefined> {
+    const file = await this.readSessionFile(sessionId);
+    if (!file) return undefined;
+    return {
+      session: file.session,
+      segments: await this.readSegments(sessionId),
+      ...(file.notes && { notes: file.notes }),
+      ...(file.summary && { summary: file.summary }),
+    };
+  }
+
+  // ------------------------------------------------------------- internals
+
+  private dir(sessionId: string): string {
+    if (!SAFE_ID.test(sessionId)) throw new Error(`unsafe session id: ${JSON.stringify(sessionId)}`);
+    return join(this.root, sessionId);
+  }
+
+  private async requireSessionFile(sessionId: string): Promise<SessionFile> {
+    const file = await this.readSessionFile(sessionId);
+    if (!file) throw new Error(`session ${sessionId} was never stored`);
+    return file;
+  }
+
+  private async readSessionFile(sessionId: string): Promise<SessionFile | undefined> {
+    if (!SAFE_ID.test(sessionId)) return undefined;
+    let raw: string;
+    try {
+      raw = await readFile(join(this.dir(sessionId), "session.json"), "utf8");
+    } catch (e) {
+      if (isNotFound(e)) return undefined;
+      throw e;
+    }
+    try {
+      const parsed = SessionFile.safeParse(JSON.parse(raw));
+      if (parsed.success) return parsed.data;
+    } catch {
+      // not JSON: reported below
+    }
+    this.warn(`sessions: ${sessionId}/session.json is unreadable or has an unknown schemaVersion; skipping it`);
+    return undefined;
+  }
+
+  private async writeSessionFile(file: SessionFile): Promise<void> {
+    const path = join(this.dir(file.session.id), "session.json");
+    await writeFile(`${path}.tmp`, JSON.stringify(file), "utf8");
+    await rename(`${path}.tmp`, path);
+  }
+
+  private async readSegments(sessionId: string): Promise<TranscriptSegment[]> {
+    let raw: string;
+    try {
+      raw = await readFile(join(this.dir(sessionId), "segments.jsonl"), "utf8");
+    } catch (e) {
+      if (isNotFound(e)) return [];
+      throw e;
+    }
+    const segments: TranscriptSegment[] = [];
+    let skipped = 0;
+    for (const line of raw.split("\n")) {
+      if (line.trim() === "") continue;
+      try {
+        const parsed = TranscriptSegment.safeParse(JSON.parse(line));
+        if (parsed.success) {
+          segments.push(parsed.data);
+          continue;
+        }
+      } catch {
+        // torn or corrupt line
+      }
+      skipped += 1;
+    }
+    if (skipped > 0) this.warn(`sessions: skipped ${skipped} unreadable transcript line(s) in ${sessionId}`);
+    return segments.sort((a, b) => a.seq - b.seq);
+  }
+}
+
+function isNotFound(e: unknown): boolean {
+  return e instanceof Error && "code" in e && e.code === "ENOENT";
+}

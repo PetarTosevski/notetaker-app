@@ -1,4 +1,4 @@
-import type { Channel, NotesUpdate, NotetakerEvent, PartialTranscript, Session, Summary, TranscriptSegment } from "@notetaker/protocol";
+import type { Channel, NotesUpdate, NotetakerEvent, PartialTranscript, Session, SessionRecord, Summary, TranscriptSegment } from "@notetaker/protocol";
 
 export interface TranscriptState {
   session: Session | undefined;
@@ -22,8 +22,20 @@ export const initialTranscript: TranscriptState = {
   error: undefined,
 };
 
+/** A live event, or a stored session opened from history. */
+export type TranscriptAction = NotetakerEvent | { type: "record.loaded"; record: SessionRecord };
+
+/** A stored session that never reached done/failed was interrupted (the
+ *  app quit or crashed); it is shown as failed, never as live. */
+export function stateFromRecord(record: SessionRecord): TranscriptState {
+  const { session } = record;
+  const status = session.status === "done" ? "done" : "failed";
+  return { ...initialTranscript, session: { ...session, status }, status, segments: record.segments, notes: record.notes, summary: record.summary };
+}
+
 /** Folds the session's events into what the transcript view shows. */
-export function reduceTranscript(state: TranscriptState, event: NotetakerEvent): TranscriptState {
+export function reduceTranscript(state: TranscriptState, event: TranscriptAction): TranscriptState {
+  if (event.type === "record.loaded") return stateFromRecord(event.record);
   if (state.session && event.sessionId !== state.session.id && event.type !== "session.started") return state;
   switch (event.type) {
     case "session.started":

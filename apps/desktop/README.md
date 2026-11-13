@@ -44,6 +44,9 @@ session) before pressing Start: notes update every ~3 minutes while people
 talk, and the summary appears when you stop. Click a note to jump to the
 transcript line it came from.
 
+Sessions are saved as they happen in `sessions/` in the app's data folder
+(transcript, notes, summary); **History** reopens them.
+
 Without a keychain (WSL, CI), unpackaged builds fall back to the
 `ANTHROPIC_API_KEY` environment variable. `ANTHROPIC_BASE_URL` points the
 SDK at a stand-in server for testing.

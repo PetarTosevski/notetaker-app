@@ -128,3 +128,13 @@ describe("notes and summary", () => {
     expect(errorCopy("SUMMARY_KEY_INVALID")).toMatch(/Settings/);
   });
 });
+
+describe("opening a stored session", () => {
+  it("shows its transcript, notes and summary; an unfinished one is not live", async () => {
+    const { stateFromRecord } = await import("../src/renderer/transcript-state.js");
+    const segment = { id: "seg_1", sessionId: "ses_1", seq: 0, channel: "mic" as const, text: "Hi.", startMs: 0, endMs: 1 };
+    const s = reduceTranscript(initialTranscript, { type: "record.loaded", record: { session: { ...session, status: "done" }, segments: [segment] } });
+    expect(s).toMatchObject({ status: "done", segments: [segment], partials: {} });
+    expect(stateFromRecord({ session, segments: [] }).status).toBe("failed"); // stored as "recording": interrupted
+  });
+});

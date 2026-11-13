@@ -1,4 +1,4 @@
-import type { AudioChunk, NotetakerEvent, Session, SettingsView } from "@notetaker/protocol";
+import type { AudioChunk, NotetakerEvent, Session, SessionRecord, SettingsView } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
 
 /** IPC channel names between the renderer (via preload) and main. */
@@ -7,10 +7,16 @@ export const IPC = {
   audio: "notetaker:audio",
   event: "notetaker:event",
   settings: "notetaker:settings",
+  query: "notetaker:query",
 } as const;
 
 export type CommandResult =
   | { ok: true; session: Session }
+  | { ok: false; code: NotetakerErrorCode; message: string };
+
+export type QueryResult =
+  | { ok: true; sessions: Session[] }
+  | { ok: true; record: SessionRecord }
   | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type SettingsResult =
@@ -23,6 +29,8 @@ export interface NotetakerBridge {
   /** A NotetakerCommand (its input shape: defaults may be left out). */
   command(command: unknown): Promise<CommandResult>;
   pushAudio(chunk: AudioChunk): void;
+  /** A NotetakerQuery: stored sessions. */
+  query(query: unknown): Promise<QueryResult>;
   /** A SettingsCommand. Secrets go in; only whether they are set comes out. */
   settings(command: unknown): Promise<SettingsResult>;
   /** Returns the unsubscribe function. */

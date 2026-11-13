@@ -1,16 +1,18 @@
-import { AudioChunk, NotetakerCommand, type NotetakerEvent, type Session } from "@notetaker/protocol";
+import { AudioChunk, NotetakerCommand, NotetakerQuery, type NotetakerEvent, type Session } from "@notetaker/protocol";
 import {
   DEFAULT_SAMPLE_RATE,
   NotetakerError,
   RecordingSession,
   SessionNotes,
+  SessionRecorder,
   type Clock,
   type IdGenerator,
   type ProfileRegistry,
+  type SessionStore,
   type SttEngine,
   type Summarizer,
 } from "@notetaker/core";
-import type { CommandResult } from "../shared/bridge.js";
+import type { CommandResult, QueryResult } from "../shared/bridge.js";
 
 export interface ControllerDeps {
   /** Builds the speech engine, starting whatever it needs (whisper-server). */
@@ -22,6 +24,8 @@ export interface ControllerDeps {
   makeSummarizer(): Promise<Summarizer | undefined>;
   profiles: ProfileRegistry;
   notesIntervalMs?: number;
+  /** Where sessions are kept (transcript, notes, summary). */
+  store: SessionStore;
 }
 
 /**
@@ -33,8 +37,28 @@ export class DesktopController {
   private notes: SessionNotes | undefined;
   private unsubscribe: (() => void) | undefined;
   private starting = false;
+  private readonly recorder: SessionRecorder;
 
-  constructor(private readonly deps: ControllerDeps) {}
+  constructor(private readonly deps: ControllerDeps) {
+    this.recorder = new SessionRecorder({ store: deps.store, clock: deps.clock, emit: (e) => deps.emit(e) });
+  }
+
+  /** Read-only questions about stored sessions (rule 6: validated). */
+  async query(raw: unknown): Promise<QueryResult> {
+    const parsed = NotetakerQuery.safeParse(raw);
+    if (!parsed.success) return failure(new NotetakerError("INPUT_INVALID"));
+    const q = parsed.data;
+    switch (q.type) {
+      case "sessions.list":
+        return { ok: true, sessions: await this.deps.store.list(q.limit) };
+      case "sessions.get": {
+        // Let the session's queued writes land first, so the record is current.
+        await this.recorder.flushed();
+        const record = await this.deps.store.get(q.sessionId);
+        return record ? { ok: true, record } : failure(new NotetakerError("SESSION_NOT_FOUND"));
+      }
+    }
+  }
 
   async command(raw: unknown): Promise<CommandResult> {
     const parsed = NotetakerCommand.safeParse(raw);
@@ -68,15 +92,18 @@ export class DesktopController {
     await this.notes?.tick();
   }
 
-  /** Resolves when no notes or summary pass is running. */
+  /** Resolves when no notes or summary pass is running and every write
+   *  has landed. */
   async settled(): Promise<void> {
     await this.notes?.idle();
+    await this.recorder.flushed();
   }
 
   /** Ends the running session (keeping its last sentence) before quitting. */
   async shutdown(): Promise<void> {
     const session = this.session;
     if (session && isLive(session)) await session.stop();
+    await this.recorder.flushed();
     this.unsubscribe?.();
   }
 
@@ -88,9 +115,11 @@ export class DesktopController {
         return this.start(cmd);
       case "session.pause":
         this.find(cmd.sessionId).pause();
+        this.recorder.snapshot(this.find(cmd.sessionId).snapshot());
         break;
       case "session.resume":
         this.find(cmd.sessionId).resume();
+        this.recorder.snapshot(this.find(cmd.sessionId).snapshot());
         break;
       case "session.stop":
         await this.find(cmd.sessionId).stop();
@@ -134,12 +163,18 @@ export class DesktopController {
           summarizer,
           profile,
           clock: this.deps.clock,
-          emit: (e) => this.deps.emit(e),
+          emit: (e) => {
+            this.deps.emit(e);
+            this.recorder.handle(e);
+          },
           ...(this.deps.notesIntervalMs !== undefined && { intervalMs: this.deps.notesIntervalMs }),
         });
       this.unsubscribe?.();
       this.unsubscribe = session.subscribe((e) => {
         this.deps.emit(e);
+        this.recorder.handle(e);
+        // A failed session's final status isn't in any event: store it.
+        if (e.type === "error" && e.fatal) this.recorder.snapshot(session.snapshot());
         notes?.handle(e);
       });
       this.session = session;
@@ -161,6 +196,6 @@ function isLive(session: RecordingSession): boolean {
   return session.currentStatus === "recording" || session.currentStatus === "paused";
 }
 
-function failure(e: NotetakerError): CommandResult {
+function failure(e: NotetakerError): { ok: false; code: NotetakerError["code"]; message: string } {
   return { ok: false, code: e.code, message: e.message };
 }

@@ -1,6 +1,7 @@
 import type { NotetakerErrorCode } from "@notetaker/core";
 import type { SettingsView } from "@notetaker/protocol";
 import { useEffect, useReducer, useRef, useState } from "react";
+import { HistoryDialog } from "./HistoryDialog.js";
 import { NotesPanel } from "./NotesPanel.js";
 import { SettingsDialog } from "./SettingsDialog.js";
 import { errorCopy, micErrorCode } from "./errors.js";
@@ -16,6 +17,7 @@ export function App() {
   const [profile, setProfile] = useState("meeting");
   const [settings, setSettings] = useState<SettingsView>();
   const [showSettings, setShowSettings] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<LocalError>();
   const mic = useRef<MicCapture | undefined>(undefined);
@@ -153,10 +155,21 @@ export function App() {
             Stop
           </button>
         )}
+        {!live && state.status !== "finalizing" && <button onClick={() => setShowHistory(true)}>History</button>}
         <button aria-label="Settings" title="Settings" onClick={() => setShowSettings(true)}>
           Settings
         </button>
       </header>
+      {showHistory && (
+        <HistoryDialog
+          onOpen={(record) => {
+            setLocalError(undefined);
+            dispatch({ type: "record.loaded", record });
+            setShowHistory(false);
+          }}
+          onClose={() => setShowHistory(false)}
+        />
+      )}
       {showSettings && <SettingsDialog settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} />}
 
       {error && (

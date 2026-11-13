@@ -12,6 +12,7 @@ import { WhisperEngine, WhisperServerClient, WhisperServerProcess } from "@notet
 import { createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { IPC } from "../shared/bridge.js";
 import { DesktopController } from "./controller.js";
+import { FileSessionStore } from "./file-session-store.js";
 import { SecretStore } from "./secrets.js";
 import { SettingsService } from "./settings.js";
 import { locateWhisper } from "./whisper-install.js";
@@ -43,10 +44,25 @@ function secrets(): SecretStore {
   );
   return secretStore;
 }
+let fileStore: FileSessionStore | undefined;
+function sessionStore(): FileSessionStore {
+  fileStore ??= new FileSessionStore(join(app.getPath("userData"), "sessions"), (m) => console.warn(m));
+  return fileStore;
+}
+
 const settings = { handle: (raw: unknown) => new SettingsService(secrets(), profiles).handle(raw) };
 
 const controller = new DesktopController({
   profiles,
+  // Created before app.ready, but only touched by commands after it.
+  store: {
+    putSession: (s) => sessionStore().putSession(s),
+    appendSegment: (s) => sessionStore().appendSegment(s),
+    putNotes: (n) => sessionStore().putNotes(n),
+    putSummary: (s) => sessionStore().putSummary(s),
+    list: (n) => sessionStore().list(n),
+    get: (id) => sessionStore().get(id),
+  },
   makeSummarizer: async () => {
     const key = await secrets().claudeKey();
     return key === undefined ? undefined : createClaudeSummarizer(key);
@@ -85,6 +101,11 @@ ipcMain.handle(IPC.command, async (e, raw: unknown) => {
 
 ipcMain.on(IPC.audio, (e, raw: unknown) => {
   if (fromOurWindow(e)) controller.audio(raw);
+});
+
+ipcMain.handle(IPC.query, async (e, raw: unknown) => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  return controller.query(raw);
 });
 
 ipcMain.handle(IPC.settings, async (e, raw: unknown) => {

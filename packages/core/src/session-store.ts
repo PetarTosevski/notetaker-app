@@ -1,0 +1,120 @@
+import type { NotesUpdate, NotetakerEvent, Session, SessionRecord, Summary, TranscriptSegment } from "@notetaker/protocol";
+import type { Clock } from "./ports.js";
+
+/**
+ * Where sessions are kept (rule A3: a port; the desktop app stores files,
+ * tests use memory). Segments are append-only (rule 8); the session, notes
+ * and summary are replaced by their latest version. Implementations pass
+ * `describeSessionStoreContract`.
+ */
+export interface SessionStore {
+  /** Creates the session, or replaces its snapshot if it exists. */
+  putSession(session: Session): Promise<void>;
+  appendSegment(segment: TranscriptSegment): Promise<void>;
+  putNotes(notes: NotesUpdate): Promise<void>;
+  putSummary(summary: Summary): Promise<void>;
+  /** Newest first (by createdAt). */
+  list(limit: number): Promise<Session[]>;
+  get(sessionId: string): Promise<SessionRecord | undefined>;
+}
+
+/** A store in memory, for tests and hosts without a disk. */
+export class InMemorySessionStore implements SessionStore {
+  private readonly records = new Map<string, SessionRecord>();
+
+  async putSession(session: Session): Promise<void> {
+    const existing = this.records.get(session.id);
+    this.records.set(session.id, { ...(existing ?? { segments: [] }), session: structuredClone(session) });
+  }
+
+  async appendSegment(segment: TranscriptSegment): Promise<void> {
+    this.require(segment.sessionId).segments.push(structuredClone(segment));
+  }
+
+  async putNotes(notes: NotesUpdate): Promise<void> {
+    this.require(notes.sessionId).notes = structuredClone(notes);
+  }
+
+  async putSummary(summary: Summary): Promise<void> {
+    this.require(summary.sessionId).summary = structuredClone(summary);
+  }
+
+  async list(limit: number): Promise<Session[]> {
+    return [...this.records.values()]
+      .map((r) => structuredClone(r.session))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, limit);
+  }
+
+  async get(sessionId: string): Promise<SessionRecord | undefined> {
+    const record = this.records.get(sessionId);
+    return record && structuredClone(record);
+  }
+
+  private require(sessionId: string): SessionRecord {
+    const record = this.records.get(sessionId);
+    if (!record) throw new Error(`session ${sessionId} was never stored`);
+    return record;
+  }
+}
+
+export interface SessionRecorderDeps {
+  store: SessionStore;
+  clock: Clock;
+  /** Delivers a non-fatal STORE_WRITE_FAILED error event. */
+  emit(event: NotetakerEvent): void;
+}
+
+/**
+ * Writes a session's events to a SessionStore as they happen, in order
+ * (rule A2: the session doesn't store; this subscribes). A failed write is
+ * reported as a non-fatal STORE_WRITE_FAILED and recording continues. Hosts
+ * call `pause`/`resume` snapshots themselves since those events carry no
+ * session.
+ */
+export class SessionRecorder {
+  private queue: Promise<void> = Promise.resolve();
+
+  constructor(private readonly deps: SessionRecorderDeps) {}
+
+  handle(event: NotetakerEvent): void {
+    switch (event.type) {
+      case "session.started":
+      case "session.ended":
+        this.write(event.sessionId, (s) => s.putSession(event.session));
+        break;
+      case "segment.final":
+        this.write(event.sessionId, (s) => s.appendSegment(event.segment));
+        break;
+      case "notes.updated":
+        this.write(event.sessionId, (s) => s.putNotes(event.notes));
+        break;
+      case "summary.ready":
+        this.write(event.sessionId, (s) => s.putSummary(event.summary));
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Stores a snapshot outside the event flow (pause, resume, failure). */
+  snapshot(session: Session): void {
+    this.write(session.id, (s) => s.putSession(session));
+  }
+
+  /** Resolves when every queued write has finished. Never rejects. */
+  flushed(): Promise<void> {
+    return this.queue;
+  }
+
+  private write(sessionId: string, op: (store: SessionStore) => Promise<void>): void {
+    this.queue = this.queue.then(async () => {
+      try {
+        await op(this.deps.store);
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        this.deps.emit({ type: "error", sessionId, at: this.deps.clock.now(), code: "STORE_WRITE_FAILED", message, fatal: false });
+      }
+    });
+  }
+}

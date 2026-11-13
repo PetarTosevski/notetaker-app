@@ -8,3 +8,4 @@ export * from "./summarizer.js";
 export * from "./profiles.js";
 export * from "./fake-summarizer.js";
 export * from "./session-notes.js";
+export * from "./session-store.js";

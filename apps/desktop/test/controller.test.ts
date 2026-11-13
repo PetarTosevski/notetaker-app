@@ -4,6 +4,7 @@ import {
   builtInProfiles,
   FakeSttEngine,
   FakeSummarizer,
+  InMemorySessionStore,
   ManualClock,
   NotetakerError,
   ProfileRegistry,
@@ -16,8 +17,10 @@ import { DesktopController } from "../src/main/controller.js";
 function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer) {
   const events: NotetakerEvent[] = [];
   const clock = new ManualClock(1_000);
+  const store = new InMemorySessionStore();
   const controller = new DesktopController({
     makeSummarizer: async () => summarizer,
+    store,
     profiles: new ProfileRegistry(builtInProfiles),
     notesIntervalMs: 60_000,
     makeEngine:
@@ -27,7 +30,7 @@ function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer) {
     ids: new SequentialIds(),
     emit: (e) => events.push(NotetakerEvent.parse(e)),
   });
-  return { controller, events, clock };
+  return { controller, events, clock, store };
 }
 
 const chunk = (ms = 100) => ({ channel: "mic", sampleRate: 16_000, samples: new Int16Array(16 * ms) });
@@ -166,5 +169,39 @@ describe("DesktopController", () => {
     const s = await started(off.controller);
     expect(await off.controller.command({ type: "summary.retry", sessionId: s.id })).toMatchObject({ ok: false, code: "SUMMARY_UNAVAILABLE" });
     await off.controller.tick(); // no notes: no-op
+  });
+
+  it("stores every session and answers list/get queries", async () => {
+    const { controller, events } = setup(undefined, new FakeSummarizer());
+    const first = await started(controller);
+    for (let i = 0; i < 10; i++) controller.audio(chunk());
+    await controller.command({ type: "session.pause", sessionId: first.id });
+    expect(await controller.query({ type: "sessions.get", sessionId: first.id })).toMatchObject({ ok: true, record: { session: { status: "paused" } } });
+    await controller.command({ type: "session.resume", sessionId: first.id });
+    await controller.command({ type: "session.stop", sessionId: first.id });
+    await controller.settled();
+
+    const got = await controller.query({ type: "sessions.get", sessionId: first.id });
+    expect(got).toMatchObject({ ok: true, record: { session: { status: "done" }, segments: [{ text: "Hello from the mic." }], summary: { overview: "1 note(s)." } } });
+    expect(await controller.query({ type: "sessions.list" })).toMatchObject({ ok: true, sessions: [{ id: first.id }] });
+    expect(await controller.query({ type: "sessions.get", sessionId: "ses_missing" })).toMatchObject({ ok: false, code: "SESSION_NOT_FOUND" });
+    expect(await controller.query({ type: "sessions.drop" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    expect(events.some((e) => e.type === "error")).toBe(false);
+  });
+
+  it("stores a failed session's final status", async () => {
+    let cb!: Parameters<SttEngine["open"]>[1];
+    const engine: SttEngine = {
+      id: "flaky",
+      open: async (_o, callbacks) => {
+        cb = callbacks;
+        return { push() {}, flush: async () => {}, close: async () => {} };
+      },
+    };
+    const { controller, store } = setup(async () => engine);
+    const { id } = await started(controller);
+    cb.onError(new Error("whisper crashed"), true);
+    await controller.settled();
+    expect((await store.get(id))?.session.status).toBe("failed");
   });
 });

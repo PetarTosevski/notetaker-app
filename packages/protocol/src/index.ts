@@ -157,6 +157,28 @@ export const NotetakerEvent = z.discriminatedUnion("type", [
 export type NotetakerEvent = z.infer<typeof NotetakerEvent>;
 export type NotetakerEventType = NotetakerEvent["type"];
 
+// ------------------------------------------------------------------- storage
+
+/** Everything kept about one session: what a stored session file holds
+ *  and what a past-session view shows. The stored files carry
+ *  schemaVersion (rule D2); this is their current, validated shape. */
+export const SessionRecord = z.object({
+  session: Session,
+  /** Final segments in seq order (append-only). */
+  segments: z.array(TranscriptSegment),
+  notes: NotesUpdate.optional(),
+  summary: Summary.optional(),
+});
+export type SessionRecord = z.infer<typeof SessionRecord>;
+
+/** Read-only questions a UI or integration can ask (local API, IPC). */
+export const NotetakerQuery = z.discriminatedUnion("type", [
+  /** Newest first. */
+  z.object({ type: z.literal("sessions.list"), limit: z.number().int().min(1).max(500).default(100) }),
+  z.object({ type: z.literal("sessions.get"), sessionId: Id }),
+]);
+export type NotetakerQuery = z.infer<typeof NotetakerQuery>;
+
 // --------------------------------------------------------------------- audio
 
 /** One block of 16-bit mono PCM from a capture window to the main process
