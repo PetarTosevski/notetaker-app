@@ -157,6 +157,19 @@ export const NotetakerEvent = z.discriminatedUnion("type", [
 export type NotetakerEvent = z.infer<typeof NotetakerEvent>;
 export type NotetakerEventType = NotetakerEvent["type"];
 
+// --------------------------------------------------------------------- audio
+
+/** One block of 16-bit mono PCM from a capture window to the main process
+ *  (IPC). At most one second per chunk at 48 kHz. */
+export const AudioChunk = z.object({
+  channel: Channel,
+  sampleRate: z.number().int().min(8_000).max(48_000),
+  samples: z
+    .instanceof(Int16Array)
+    .refine((s) => s.length > 0 && s.length <= 48_000, { message: "1..48000 samples" }),
+});
+export type AudioChunk = z.infer<typeof AudioChunk>;
+
 // ------------------------------------------------------------------ commands
 
 /** Commands an integration or UI can send to the app (local API). */

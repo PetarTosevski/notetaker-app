@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NotesUpdate, NotetakerCommand, NotetakerEvent, TranscriptSegment } from "../src/index.js";
+import { AudioChunk, NotesUpdate, NotetakerCommand, NotetakerEvent, TranscriptSegment } from "../src/index.js";
 
 const segment = {
   id: "seg_1",
@@ -55,5 +55,15 @@ describe("protocol schemas", () => {
       channels: ["mic"],
       languages: [],
     });
+  });
+
+  it("accepts audio chunks of bounded size and rejects other payloads", () => {
+    const ok = { channel: "mic", sampleRate: 16_000, samples: new Int16Array(1600) };
+    expect(AudioChunk.safeParse(ok).success).toBe(true);
+    expect(AudioChunk.safeParse({ ...ok, samples: new Int16Array(0) }).success).toBe(false);
+    expect(AudioChunk.safeParse({ ...ok, samples: new Int16Array(48_001) }).success).toBe(false);
+    expect(AudioChunk.safeParse({ ...ok, samples: [1, 2, 3] }).success).toBe(false);
+    expect(AudioChunk.safeParse({ ...ok, channel: "speaker" }).success).toBe(false);
+    expect(AudioChunk.safeParse({ ...ok, sampleRate: 1_000_000 }).success).toBe(false);
   });
 });

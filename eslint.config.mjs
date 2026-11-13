@@ -3,7 +3,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["**/node_modules/**", "**/dist/**", "coverage/**", ".beads/**", ".omc/**", ".claude/**"] },
+  { ignores: ["**/node_modules/**", "**/dist/**", "**/out/**", "coverage/**", ".beads/**", ".omc/**", ".claude/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   {

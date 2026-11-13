@@ -1,0 +1,57 @@
+:root {
+  --bg: #111318;
+  --panel: #191c23;
+  --line: #262a33;
+  --text: #e6e8ee;
+  --muted: #8b91a0;
+  --accent: #6c8cff;
+  --rec: #ef4b4b;
+  --warn: #e0a43a;
+  color-scheme: dark;
+  font: 15px/1.55 system-ui, "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); }
+
+.app { display: flex; flex-direction: column; height: 100%; }
+
+.bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.spacer { flex: 1; }
+.idle-label { color: var(--muted); }
+
+.rec { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--rec); }
+.rec .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rec); animation: pulse 1.4s infinite; }
+.rec.paused { color: var(--warn); }
+.rec.paused .dot { background: var(--warn); animation: none; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+
+input {
+  background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 10px; font: inherit; min-width: 0;
+}
+input.langs { width: 230px; }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+button {
+  font: inherit; padding: 6px 14px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--line); background: #232733; color: var(--text);
+}
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.danger { background: var(--rec); border-color: var(--rec); color: #fff; }
+button.link { background: none; border: none; color: inherit; text-decoration: underline; padding: 0 0 0 12px; }
+
+.banner { padding: 8px 16px; background: #2b2414; color: #f3d9a4; border-bottom: 1px solid var(--line); }
+.banner.fatal { background: #2e1717; color: #f5b5b5; }
+
+.transcript { flex: 1; overflow-y: auto; padding: 16px; max-width: 900px; width: 100%; margin: 0 auto; }
+.empty { color: var(--muted); text-align: center; margin-top: 20vh; }
+.line { display: flex; gap: 12px; margin: 0 0 10px; }
+.line time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; width: 3.6em; }
+.line .lang { color: var(--muted); font-size: 12px; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; align-self: flex-start; }
+.line.partial span { color: var(--muted); font-style: italic; }

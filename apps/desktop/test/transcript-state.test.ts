@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import type { NotetakerEvent, Session } from "@notetaker/protocol";
+import { errorCopy, micErrorCode } from "../src/renderer/errors.js";
+import { formatOffset, initialTranscript, parseLanguages, reduceTranscript } from "../src/renderer/transcript-state.js";
+
+const session: Session = {
+  id: "ses_1",
+  title: "t",
+  profile: "meeting",
+  status: "recording",
+  channels: ["mic"],
+  sttEngine: "fake",
+  languages: [],
+  createdAt: 0,
+};
+const base = { sessionId: "ses_1", at: 0 };
+const fold = (events: NotetakerEvent[]) => events.reduce(reduceTranscript, initialTranscript);
+
+describe("reduceTranscript", () => {
+  it("shows partials until the final for the channel arrives", () => {
+    const s = fold([
+      { type: "session.started", ...base, session },
+      { type: "segment.partial", ...base, partial: { sessionId: "ses_1", channel: "mic", text: "hel", startMs: 0 } },
+    ]);
+    expect(s.partials.mic?.text).toBe("hel");
+    const done = reduceTranscript(s, {
+      type: "segment.final",
+      ...base,
+      segment: { id: "seg_1", sessionId: "ses_1", seq: 0, channel: "mic", text: "Hello.", startMs: 0, endMs: 500 },
+    });
+    expect(done.partials).toEqual({});
+    expect(done.segments.map((x) => x.text)).toEqual(["Hello."]);
+  });
+
+  it("tracks status through pause, resume, finalizing and end", () => {
+    const statuses = [
+      { type: "session.started", ...base, session },
+      { type: "session.paused", ...base },
+      { type: "session.resumed", ...base },
+      { type: "session.finalizing", ...base },
+      { type: "session.ended", ...base, session: { ...session, status: "done" } },
+      { type: "notes.updated", ...base, notes: { sessionId: "ses_1", version: 1, coversThroughSeq: 0, sections: [], createdAt: 0 } },
+    ] as NotetakerEvent[];
+    const seen: string[] = [];
+    statuses.reduce((s, e) => {
+      const next = reduceTranscript(s, e);
+      seen.push(next.status);
+      return next;
+    }, initialTranscript);
+    expect(seen).toEqual(["recording", "paused", "recording", "finalizing", "done", "done"]);
+  });
+
+  it("records errors; a fatal one fails the session", () => {
+    const s = fold([
+      { type: "session.started", ...base, session },
+      { type: "error", ...base, code: "STT_STREAM_FAILED", message: "x", fatal: false },
+    ]);
+    expect(s).toMatchObject({ status: "recording", error: { code: "STT_STREAM_FAILED", fatal: false } });
+    const f = reduceTranscript(s, { type: "error", ...base, code: "STT_STREAM_FAILED", message: "x", fatal: true });
+    expect(f.status).toBe("failed");
+  });
+
+  it("ignores events of another session, and resets on a new start", () => {
+    const s = fold([{ type: "session.started", ...base, session }]);
+    expect(reduceTranscript(s, { type: "session.paused", sessionId: "ses_2", at: 0 })).toBe(s);
+    const next = reduceTranscript(s, { type: "session.started", sessionId: "ses_2", at: 0, session: { ...session, id: "ses_2" } });
+    expect(next.session?.id).toBe("ses_2");
+  });
+});
+
+describe("helpers", () => {
+  it("formats offsets", () => {
+    expect(formatOffset(0)).toBe("00:00");
+    expect(formatOffset(65_400)).toBe("01:05");
+    expect(formatOffset(3_723_000)).toBe("01:02:03");
+  });
+
+  it("parses a language list", () => {
+    expect(parseLanguages("")).toEqual([]);
+    expect(parseLanguages(" mk, EN  en,de ")).toEqual(["mk", "en", "de"]);
+  });
+
+  it("has copy for every code the UI shows, and a fallback", () => {
+    expect(errorCopy("STT_ENGINE_MISSING")).toMatch(/whisper/i);
+    expect(errorCopy("STT_STREAM_FAILED", true)).not.toBe(errorCopy("STT_STREAM_FAILED"));
+    expect(errorCopy("WHATEVER")).toContain("WHATEVER");
+  });
+
+  it("maps microphone failures to codes", () => {
+    const err = (name: string) => Object.assign(new Error("x"), { name });
+    expect(micErrorCode(err("NotAllowedError"))).toBe("MIC_DENIED");
+    expect(micErrorCode(err("NotFoundError"))).toBe("MIC_NOT_FOUND");
+    expect(micErrorCode(err("NotReadableError"))).toBe("MIC_FAILED");
+    expect(micErrorCode("weird")).toBe("MIC_FAILED");
+  });
+});

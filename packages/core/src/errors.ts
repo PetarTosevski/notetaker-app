@@ -13,15 +13,28 @@
 export const sessionMessages = {
   SESSION_BAD_TRANSITION: "That can't be done in the session's current state.",
   SESSION_NOT_RECORDING: "The session isn't recording.",
+  SESSION_ALREADY_ACTIVE: "A session is already running.",
+  SESSION_NOT_FOUND: "That session doesn't exist.",
 } as const satisfies Record<string, string>;
 
 export const sttMessages = {
   STT_OPEN_FAILED: "The speech-to-text engine couldn't start.",
   STT_STREAM_FAILED: "The speech-to-text engine stopped working.",
   STT_BAD_CHANNEL: "Audio arrived for a channel the session doesn't record.",
+  STT_ENGINE_MISSING: "The speech-to-text engine isn't installed.",
 } as const satisfies Record<string, string>;
 
-export const errorMessages = { ...sessionMessages, ...sttMessages } as const;
+export const captureMessages = {
+  MIC_DENIED: "Microphone access was denied.",
+  MIC_NOT_FOUND: "No microphone was found.",
+  MIC_FAILED: "The microphone couldn't be opened.",
+} as const satisfies Record<string, string>;
+
+export const inputMessages = {
+  INPUT_INVALID: "The request wasn't valid.",
+} as const satisfies Record<string, string>;
+
+export const errorMessages = { ...sessionMessages, ...sttMessages, ...captureMessages, ...inputMessages } as const;
 
 export type NotetakerErrorCode = keyof typeof errorMessages;
 

@@ -44,7 +44,13 @@ apps/
 
 ## Audio capture (apps/desktop)
 
-- **Microphone:** `getUserMedia` in a hidden capture window.
+- **Microphone:** `getUserMedia` in the app window's renderer: an
+  AudioWorklet at 16 kHz, batched into 100 ms Int16 frames, sent over IPC
+  (`AudioChunk`, validated in main). Moves to a hidden capture window if
+  recording must survive the main window closing.
+- **Local Whisper:** main runs whisper.cpp's `whisper-server` on a free
+  `127.0.0.1` port and talks to it over HTTP (`packages/stt-whisper`); an
+  energy segmenter cuts audio into utterances at pauses.
 - **Video-call audio (other participants):** Electron system-audio loopback
   (`setDisplayMediaRequestHandler` with `audio: 'loopback'`) on Windows.
 - Mic and system audio are kept as **two channels**. That separates "people in
