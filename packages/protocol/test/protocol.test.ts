@@ -20,6 +20,11 @@ describe("protocol schemas", () => {
     expect(backwards.error?.issues[0]?.path).toEqual(["endMs"]);
   });
 
+  it("accepts language codes and rejects junk", () => {
+    expect(TranscriptSegment.safeParse({ ...segment, language: "mk" }).success).toBe(true);
+    expect(TranscriptSegment.safeParse({ ...segment, language: "Macedonian" }).success).toBe(false);
+  });
+
   it("rejects unknown channels", () => {
     expect(TranscriptSegment.safeParse({ ...segment, channel: "bluetooth" }).success).toBe(false);
   });
@@ -48,6 +53,7 @@ describe("protocol schemas", () => {
       title: "Untitled session",
       profile: "meeting",
       channels: ["mic"],
+      languages: [],
     });
   });
 });

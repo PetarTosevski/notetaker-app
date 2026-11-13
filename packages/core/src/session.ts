@@ -15,7 +15,8 @@ export interface SessionOptions {
   channels: Channel[];
   workspaceId?: string;
   sampleRate?: number;
-  language?: string;
+  /** [] = auto-detect, [x] = force x, several = auto-detect among them. */
+  languages?: string[];
 }
 
 export interface SessionDeps {
@@ -75,6 +76,7 @@ export class RecordingSession {
       status: this.status,
       channels: [...this.options.channels],
       sttEngine: this.deps.engine.id,
+      languages: [...(this.options.languages ?? [])],
       createdAt: this.createdAt,
       ...(this.options.workspaceId !== undefined && { workspaceId: this.options.workspaceId }),
       ...(this.startedAt !== undefined && { startedAt: this.startedAt }),
@@ -89,7 +91,7 @@ export class RecordingSession {
         {
           sampleRate: this.options.sampleRate ?? DEFAULT_SAMPLE_RATE,
           channels: this.options.channels,
-          ...(this.options.language !== undefined && { language: this.options.language }),
+          languages: this.options.languages ?? [],
         },
         {
           onResult: (r) => this.handleResult(r),
@@ -174,6 +176,7 @@ export class RecordingSession {
       startMs: Math.max(0, Math.round(r.startMs)),
       endMs: Math.max(0, Math.round(r.endMs)),
       ...speaker,
+      ...(r.language !== undefined && { language: r.language }),
       ...(r.confidence !== undefined && { confidence: r.confidence }),
     };
     this.transcript.appendFinal(segment);

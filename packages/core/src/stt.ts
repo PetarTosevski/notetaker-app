@@ -17,6 +17,8 @@ export interface SttResult {
   /** false = may still change (partial); true = settled. */
   isFinal: boolean;
   speaker?: string;
+  /** Language code the text was transcribed as, when known. */
+  language?: string;
   confidence?: number;
 }
 
@@ -29,7 +31,8 @@ export interface SttCallbacks {
 export interface SttStreamOptions {
   sampleRate: number;
   channels: Channel[];
-  language?: string;
+  /** Expected languages: [] = auto-detect, [x] = force x, several = auto-detect among them. */
+  languages: string[];
 }
 
 /** A live recognition stream for one session. */

@@ -19,12 +19,13 @@ export interface SttContractFixture {
   /** Frames containing at least one spoken sentence. */
   speech: AudioFrame[];
   sampleRate?: number;
+  languages?: string[];
 }
 
 async function run(fixture: SttContractFixture) {
   const engine = await fixture.makeEngine();
   const channels = [...new Set(fixture.speech.map((f) => f.channel))] as Channel[];
-  const options: SttStreamOptions = { sampleRate: fixture.sampleRate ?? 16_000, channels };
+  const options: SttStreamOptions = { sampleRate: fixture.sampleRate ?? 16_000, channels, languages: fixture.languages ?? [] };
   const results: SttResult[] = [];
   const errors: Error[] = [];
   const stream = await engine.open(options, {
@@ -78,7 +79,7 @@ export function describeSttEngineContract(name: string, fixture: SttContractFixt
       let after = 0;
       let closed = false;
       const stream = await engine.open(
-        { sampleRate: fixture.sampleRate ?? 16_000, channels },
+        { sampleRate: fixture.sampleRate ?? 16_000, channels, languages: fixture.languages ?? [] },
         { onResult: () => void (closed && after++), onError: () => void (closed && after++) },
       );
       await stream.close();

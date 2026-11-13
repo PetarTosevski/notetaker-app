@@ -158,6 +158,28 @@ describe("RecordingSession", () => {
     expect(swallowed.restore()).toHaveLength(1);
   });
 
+  it("passes languages to the engine and records them on the session and segments", async () => {
+    let seen: string[] | undefined;
+    const engine: SttEngine = {
+      id: "lang",
+      open: async (o, cb) => {
+        seen = o.languages;
+        return {
+          push: () => cb.onResult({ channel: "mic", text: "Здраво", startMs: 0, endMs: 100, isFinal: true, language: "mk" }),
+          flush: async () => {},
+          close: async () => {},
+        };
+      },
+    };
+    const { session, events } = setup(engine, { languages: ["mk", "en"] });
+    await session.start();
+    feed(session, 100);
+    expect(seen).toEqual(["mk", "en"]);
+    expect(session.snapshot().languages).toEqual(["mk", "en"]);
+    expect(session.transcript.all()[0]?.language).toBe("mk");
+    for (const e of events) expect(() => NotetakerEvent.parse(e)).not.toThrow();
+  });
+
   it("unsubscribes", async () => {
     const { session } = setup();
     const seen: string[] = [];

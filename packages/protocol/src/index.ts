@@ -20,6 +20,14 @@ export const EpochMs = z.number().int().nonnegative();
 export const Channel = z.enum(["mic", "system"]);
 export type Channel = z.infer<typeof Channel>;
 
+/** A Whisper language code ("en", "mk", "de", ...). */
+export const LanguageCode = z.string().regex(/^[a-z]{2,3}(-[a-z]+)?$/, "language code");
+export type LanguageCode = z.infer<typeof LanguageCode>;
+
+/** Languages the user expects in a session. Empty = auto-detect any
+ *  language; one = always that language; several = auto-detect among them. */
+export const SessionLanguages = z.array(LanguageCode).max(10);
+
 export const SessionStatus = z.enum([
   "idle",
   "recording",
@@ -42,6 +50,7 @@ export const Session = z.object({
   status: SessionStatus,
   channels: z.array(Channel).min(1),
   sttEngine: z.string().min(1).max(64),
+  languages: SessionLanguages.default([]),
   createdAt: EpochMs,
   startedAt: EpochMs.optional(),
   endedAt: EpochMs.optional(),
@@ -60,6 +69,8 @@ export const TranscriptSegment = z
     /** Speaker label from diarization, e.g. "Speaker 1" or a mapped name. */
     speaker: z.string().max(100).optional(),
     text: z.string(),
+    /** Language the segment was transcribed as, when the engine knows. */
+    language: LanguageCode.optional(),
     startMs: OffsetMs,
     endMs: OffsetMs,
     confidence: z.number().min(0).max(1).optional(),
@@ -156,6 +167,7 @@ export const NotetakerCommand = z.discriminatedUnion("type", [
     workspaceId: Id.optional(),
     profile: z.string().min(1).max(64).default("meeting"),
     channels: z.array(Channel).min(1).default(["mic"]),
+    languages: SessionLanguages.default([]),
   }),
   z.object({ type: z.literal("session.pause"), sessionId: Id }),
   z.object({ type: z.literal("session.resume"), sessionId: Id }),
