@@ -1,0 +1,165 @@
+# Meeting Notetaker: Architecture (draft)
+
+A desktop app that listens live to in-person and video-call meetings, writes a
+running transcript, keeps rolling notes during the meeting and produces a
+summary when it ends. Other applications plug in through **integrations**.
+The first one is dualityheart.com (the Daggerheart campaign manager).
+
+## Engineering rules
+
+Binding rules (SOLID layering, error codes, validation, security, testing, tooling)
+live in `docs/best-practices.md`, adapted from dualityheart and Matière Atelier.
+
+## Decisions so far
+
+| Topic | Decision |
+|---|---|
+| Form | Desktop app first |
+| Desktop stack | Electron + TypeScript (React UI) |
+| Speech-to-text | Swappable engines. **Local Whisper first** (free); cloud streaming (Deepgram / AssemblyAI) added later |
+| Timing | Live: transcript streams in real time, notes update during the meeting, final summary at the end |
+| Summaries | Claude API |
+| Audio storage | Upload to the user's OneDrive (Microsoft Graph), then delete the local copy |
+| Integrations | Both directions: the app **pushes** data out to other apps, and other apps can **control/read** the app through a local API. Built generically so any app can have a wrapper. |
+
+## Layout (pnpm monorepo)
+
+```
+packages/
+  protocol/      Zod schemas: the stable contract every integration relies on
+                 (Session, TranscriptSegment, NotesUpdate, Summary, commands, events)
+  core/          Framework-free engine (no Electron imports)
+                   session state machine (idle → recording → paused → finalizing → done)
+                   SttEngine interface + adapters (deepgram, assemblyai, whisper-local)
+                   transcript store (append-only segments, speaker labels, timestamps)
+                   summarizer (rolling notes every N minutes + final summary, via Claude)
+                   profiles (prompt templates: "meeting", "ttrpg-session", ...)
+                   integration host (loads Integration plugins, fans out events)
+  sdk/           Small TS client for the local API, used by wrappers running elsewhere
+  integrations/
+    dualityheart/  The dualityheart wrapper (sink + profile + pairing)
+apps/
+  desktop/       Electron: audio capture, UI, local API server, runs core in main process
+```
+
+## Audio capture (apps/desktop)
+
+- **Microphone:** `getUserMedia` in a hidden capture window.
+- **Video-call audio (other participants):** Electron system-audio loopback
+  (`setDisplayMediaRequestHandler` with `audio: 'loopback'`) on Windows.
+- Mic and system audio are kept as **two channels**. That separates "people in
+  the room" from "remote callers" before speaker diarization, and avoids
+  transcribing the same voice twice.
+- 16 kHz mono PCM frames are streamed to the active `SttEngine`.
+
+> WSL note: the app must run as a **Windows** program to reach the mic and
+> system audio reliably. Code can live in WSL, but `electron` runs and builds
+> on the Windows side.
+
+## Live pipeline
+
+```
+mic ─┐
+     ├─► SttEngine (stream) ─► TranscriptSegment events ─► transcript store
+sys ─┘                                   │
+                                         ├─► UI (live transcript)
+                                         ├─► integrations (live push)
+                                         └─► summarizer
+                                               every ~3 min: incremental notes (NotesUpdate)
+                                               on stop: final Summary
+```
+
+The summarizer works incrementally: each pass sends the previous notes plus
+only the new transcript, which keeps cost and latency flat over a 4-hour
+session. Prompt caching covers the fixed profile prompt.
+
+## Audio storage (OneDrive)
+
+- Sign in to Microsoft in the app (OAuth with PKCE, `Files.ReadWrite` scope,
+  token kept in the OS keychain through Electron `safeStorage`).
+- Audio is written locally in chunks (Opus/WebM) during recording. When the
+  session ends it goes to `OneDrive/Apps/MeetingNotetaker/<workspace>/<session>/`
+  through a resumable Graph upload session.
+- The local file is deleted **only after** OneDrive confirms the upload (size
+  and hash match). A failed upload stays queued and retries on the next launch.
+- Playback streams the file back from OneDrive.
+
+## Integration model
+
+Two complementary surfaces, both defined in `packages/protocol`:
+
+1. **Integration plugins (push).** In-process modules implementing:
+   ```ts
+   interface Integration {
+     id: string;
+     profile?: string;                 // e.g. "ttrpg-session"
+     // Every hook is optional (interface segregation): implement only what you use.
+     onSessionStart?(s: Session): Promise<void>;
+     onSegment?(seg: TranscriptSegment): Promise<void>;   // batched
+     onNotes?(n: NotesUpdate): Promise<void>;
+     onSummary?(sum: Summary): Promise<void>;
+     onSessionEnd?(s: Session): Promise<void>;
+   }
+   ```
+   Delivery uses a durable outbox (retry with backoff), so a network drop
+   mid-session loses nothing.
+
+2. **Local API (control/read).** HTTP + WebSocket on `127.0.0.1` only:
+   start/stop/pause, list sessions, subscribe to live events.
+   Secured by a **pairing token** plus an **Origin allowlist**. Without those,
+   any website open in the browser could switch the mic on.
+
+## dualityheart wrapper (integrations/dualityheart)
+
+- **Profile `ttrpg-session`:** notes organized as scenes, NPCs met, locations,
+  loot and items, combat outcomes, open plot threads, player decisions and
+  memorable quotes, alongside the verbatim transcript.
+- **Pairing:** the GM clicks "Connect notetaker" on a campaign session in
+  dualityheart and gets a short-lived, campaign-scoped token. The desktop app
+  stores it.
+- **Push:** the app streams segments, notes and the final summary to Convex
+  HTTP actions (`convex/http.ts`) that validate the token, so GM and players
+  see notes live on the site.
+- **Control:** a dualityheart UI component uses `sdk` against the local API to
+  start and stop recording from the campaign page on the GM's laptop.
+- Changes on the dualityheart side follow that repo's rules (Convex wrappers,
+  `permissionFor`, authz-matrix tests, tracer-bullet plans). The existing
+  `sessions`, `sessionRecords`, `sessionWrap` and `notes*` modules still need
+  reviewing to decide where the data lands.
+
+## Ideas adopted from Pamti (a colleague's app, pamti.codechem.io)
+
+Pamti is a web workspace that processes recordings after the meeting, not a
+live desktop notetaker. These parts of it are worth borrowing:
+
+- **Import a recording:** run an existing audio or video file through the
+  same pipeline (same engines, same summarizer), useful for sessions recorded
+  elsewhere.
+- **Synced playback:** clicking a transcript line plays that moment from the
+  audio stored on OneDrive.
+- **Workspaces:** group sessions by project or client. For dualityheart this
+  maps to campaign → session.
+- **Private by default, share selectively:** nothing leaves the laptop until a
+  session is linked to an integration.
+- **Exports and API keys:** Markdown/JSON export, plus the local API, which an
+  MCP server can sit on top of later.
+
+## Build order (tracer bullets)
+
+1. `protocol` + `core` skeleton with a fake STT engine and tests.
+2. Electron shell: capture mic → local Whisper → live transcript on screen.
+3. System-audio loopback + two-channel handling.
+4. Summarizer: rolling notes + final summary (Claude).
+5. OneDrive storage: sign-in, upload, verified local delete, playback.
+6. Local API + `sdk` (pairing token, Origin allowlist).
+7. Integration host + outbox.
+8. dualityheart integration (wrapper here + Convex endpoints there).
+9. Cloud STT engine (Deepgram or AssemblyAI).
+
+## Open questions
+
+- Which cloud STT to add later: Deepgram or AssemblyAI?
+- Should players consent to recording in the app (an indicator or announcement)?
+  Recording laws vary, and some places require everyone's consent.
+- Local Whisper needs a model size picked per laptop (`base`/`small` for live
+  use on CPU, larger with a GPU). We'll pick one after a benchmark on your machine.
