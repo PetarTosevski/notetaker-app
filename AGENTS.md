@@ -41,6 +41,7 @@ packages/protocol   zod schemas: the contract (events, commands, sessions, notes
 packages/core       framework-free engine: session state machine, ports, transcript store
   src/testing       contract suites and fixtures, exported as @notetaker/core/testing
 packages/stt-whisper  SttEngine over whisper.cpp's whisper-server (segmenter, language rule, server process)
+packages/summarizer-claude  Summarizer over the Claude API (@anthropic-ai/sdk, structured outputs, prompt caching)
 packages/integrations/*   integrations (later)
 apps/desktop        Electron app: main = composition root + DesktopController, preload bridge, React renderer (mic capture)
 docs/best-practices.md    the rulebook
