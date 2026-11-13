@@ -2,8 +2,11 @@ import type { NotetakerErrorCode } from "@notetaker/core";
 
 /** User-facing copy per error code (rule E3: the UI keys on the code). */
 const COPY: Partial<Record<NotetakerErrorCode, string>> = {
-  STT_ENGINE_MISSING:
-    "Whisper isn't installed. Put whisper-server and a ggml model (e.g. ggml-base.bin) in the app's whisper folder; see apps/desktop/README.md.",
+  STT_ENGINE_MISSING: "Speech recognition isn't installed yet. Download a model below or in Settings.",
+  WHISPER_DOWNLOAD_FAILED: "The download stopped. Press Download again to continue where it left off.",
+  WHISPER_DOWNLOAD_CORRUPT: "The download was damaged and was deleted. Press Download to try again.",
+  WHISPER_UNSUPPORTED_PLATFORM: "Whisper can't be downloaded automatically on this system.",
+  WHISPER_INSTALL_BUSY: "A download is already running.",
   STT_OPEN_FAILED: "Whisper couldn't start. Check that the model file is complete and not corrupted.",
   STT_STREAM_FAILED: "Transcription hit a problem. Recording continues; some words may be missing.",
   SESSION_ALREADY_ACTIVE: "A recording is already running.",

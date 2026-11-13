@@ -81,7 +81,7 @@ describe("helpers", () => {
   });
 
   it("has copy for every code the UI shows, and a fallback", () => {
-    expect(errorCopy("STT_ENGINE_MISSING")).toMatch(/whisper/i);
+    expect(errorCopy("STT_ENGINE_MISSING")).toMatch(/speech recognition/i);
     expect(errorCopy("STT_STREAM_FAILED", true)).not.toBe(errorCopy("STT_STREAM_FAILED"));
     expect(errorCopy("WHATEVER")).toContain("WHATEVER");
   });

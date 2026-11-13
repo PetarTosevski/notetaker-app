@@ -93,3 +93,11 @@ select {
 .clients { list-style: none; padding: 0; margin: 8px 0 0; }
 .clients li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
 .pairing .code { font-size: 20px; letter-spacing: 0.15em; font-variant-numeric: tabular-nums; }
+.setup { max-width: 560px; margin: 8vh auto 0; }
+.setup h2 { font-size: 18px; margin: 0 0 6px; }
+.whisper-panel fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.whisper-panel legend { color: var(--muted); font-size: 13px; padding: 0 4px; }
+.whisper-panel .option { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; cursor: pointer; }
+.progress-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.progress-row progress { flex: 1; min-width: 160px; accent-color: var(--accent); }
+.small { font-size: 12px; }

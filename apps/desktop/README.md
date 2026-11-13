@@ -14,7 +14,15 @@ WSL note): a WSL checkout has no capture device.
 
 ## Installing Whisper
 
-The app looks in its data folder for `whisper/`:
+On first run the app offers to download Whisper: pick a model (Base 148 MB,
+Small 488 MB, Large turbo 574 MB) and it fetches the whisper.cpp Windows
+build (b5454) and the model, each pinned by URL, size and SHA-256, with
+progress. A stopped download resumes where it left off; a damaged one is
+deleted. **Settings → Speech recognition** downloads other models later.
+On Linux and macOS only the model can be downloaded; build or install
+`whisper-server` yourself.
+
+To install by hand instead, the app looks in its data folder for `whisper/`:
 
 - Windows: `%APPDATA%\Notetaker\whisper\`
 - Linux: `~/.config/Notetaker/whisper/`

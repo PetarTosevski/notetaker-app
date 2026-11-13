@@ -2,7 +2,9 @@
  * Composition root of the desktop app (rule 2): wires the real clock, ids,
  * whisper-server and the controller, and owns the window and IPC.
  */
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { promisify } from "node:util";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +22,7 @@ import { FileSessionStore } from "./file-session-store.js";
 import { SecretStore } from "./secrets.js";
 import { SettingsService } from "./settings.js";
 import { locateWhisper } from "./whisper-install.js";
+import { WhisperSetup } from "./whisper-setup.js";
 
 let win: BrowserWindow | undefined;
 let server: WhisperServerProcess | undefined;
@@ -77,6 +80,28 @@ function clients(): ApiClientRegistry {
   );
   return apiClients;
 }
+/** First-run download of whisper-server and a model (mnt-u2c.1). */
+let whisperSetup: WhisperSetup | undefined;
+function whisper(): WhisperSetup {
+  whisperSetup ??= new WhisperSetup(
+    {
+      dir: join(app.getPath("userData"), "whisper"),
+      platform: process.platform,
+      env: process.env,
+      exists: existsSync,
+      // Windows 10+ ships bsdtar as tar.exe, which unpacks zip files.
+      extractZip: async (zip, into) => {
+        const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+        await promisify(execFile)(tar, ["-xf", zip, "-C", into], { windowsHide: true });
+      },
+    },
+    (status) => {
+      if (win && !win.isDestroyed()) win.webContents.send(IPC.whisperStatus, status);
+    },
+  );
+  return whisperSetup;
+}
+
 let apiServer: LocalApiServer | undefined;
 let apiPort: number | null = null;
 
@@ -159,6 +184,11 @@ ipcMain.handle(IPC.command, async (e, raw: unknown) => {
 
 ipcMain.on(IPC.audio, (e, raw: unknown) => {
   if (fromOurWindow(e)) controller.audio(raw);
+});
+
+ipcMain.handle(IPC.whisper, async (e, raw: unknown) => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  return whisper().handle(raw);
 });
 
 ipcMain.handle(IPC.query, async (e, raw: unknown) => {

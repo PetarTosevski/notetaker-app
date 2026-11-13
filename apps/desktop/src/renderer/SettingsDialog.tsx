@@ -1,16 +1,19 @@
-import type { SettingsView } from "@notetaker/protocol";
+import type { SettingsView, WhisperStatus } from "@notetaker/protocol";
 import { useEffect, useState } from "react";
 import { errorCopy } from "./errors.js";
+import { WhisperPanel } from "./WhisperPanel.js";
 
 interface Props {
   settings: SettingsView | undefined;
   onChange: (settings: SettingsView) => void;
   onClose: () => void;
+  whisper: WhisperStatus | undefined;
+  onWhisper: (status: WhisperStatus) => void;
 }
 
 /** The Claude API key goes to the main process and is never read back
  *  (rule S1); this dialog only learns whether one is set. */
-export function SettingsDialog({ settings, onChange, onClose }: Props) {
+export function SettingsDialog({ settings, onChange, onClose, whisper, onWhisper }: Props) {
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
@@ -63,6 +66,14 @@ export function SettingsDialog({ settings, onChange, onClose }: Props) {
           )}
         </form>
         {message && <p role="status">{message}</p>}
+
+        <h3>Speech recognition</h3>
+        {whisper && (
+          <>
+            <p className="muted">{whisper.ready ? `Using ${whisper.models[0] ?? "a custom model"}.` : "Not installed yet."}</p>
+            <WhisperPanel status={whisper} onStatus={onWhisper} />
+          </>
+        )}
 
         <h3>Connected apps</h3>
         {settings?.localApi.port == null ? (

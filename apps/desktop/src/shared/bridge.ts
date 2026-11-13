@@ -1,4 +1,4 @@
-import type { AudioChunk, NotetakerEvent, Session, SessionRecord, SettingsView } from "@notetaker/protocol";
+import type { AudioChunk, NotetakerEvent, Session, SessionRecord, SettingsView, WhisperStatus } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
 
 /** IPC channel names between the renderer (via preload) and main. */
@@ -8,6 +8,8 @@ export const IPC = {
   event: "notetaker:event",
   settings: "notetaker:settings",
   query: "notetaker:query",
+  whisper: "notetaker:whisper",
+  whisperStatus: "notetaker:whisper-status",
 } as const;
 
 export type CommandResult =
@@ -17,6 +19,10 @@ export type CommandResult =
 export type QueryResult =
   | { ok: true; sessions: Session[] }
   | { ok: true; record: SessionRecord }
+  | { ok: false; code: NotetakerErrorCode; message: string };
+
+export type WhisperResult =
+  | { ok: true; status: WhisperStatus }
   | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type SettingsResult =
@@ -33,6 +39,10 @@ export interface NotetakerBridge {
   query(query: unknown): Promise<QueryResult>;
   /** A SettingsCommand. Secrets go in; only whether they are set comes out. */
   settings(command: unknown): Promise<SettingsResult>;
+  /** A WhisperCommand: install status, download a model, cancel. */
+  whisper(command: unknown): Promise<WhisperResult>;
+  /** Install progress; returns the unsubscribe function. */
+  onWhisperStatus(listener: (status: WhisperStatus) => void): () => void;
   /** Returns the unsubscribe function. */
   onEvent(listener: (event: NotetakerEvent) => void): () => void;
 }

@@ -4,6 +4,7 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import { HistoryDialog } from "./HistoryDialog.js";
 import { NotesPanel } from "./NotesPanel.js";
 import { SettingsDialog } from "./SettingsDialog.js";
+import { useWhisperStatus, WhisperPanel } from "./WhisperPanel.js";
 import { errorCopy, micErrorCode } from "./errors.js";
 import { startMic, CAPTURE_RATE, type MicCapture } from "./audio/mic.js";
 import { formatOffset, initialTranscript, parseLanguages, reduceTranscript } from "./transcript-state.js";
@@ -18,6 +19,7 @@ export function App() {
   const [settings, setSettings] = useState<SettingsView>();
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [whisper, setWhisper] = useWhisperStatus();
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<LocalError>();
   const mic = useRef<MicCapture | undefined>(undefined);
@@ -185,7 +187,9 @@ export function App() {
           onClose={() => setShowHistory(false)}
         />
       )}
-      {showSettings && <SettingsDialog settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} />}
+      {showSettings && (
+        <SettingsDialog settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} whisper={whisper} onWhisper={setWhisper} />
+      )}
 
       {error && (
         <div className={`banner ${error.fatal ? "fatal" : ""}`} role="alert">
@@ -198,8 +202,15 @@ export function App() {
 
       <div className="panes">
       <main className="transcript" aria-live="polite">
-        {state.segments.length === 0 && partials.length === 0 && (
-          <p className="empty">{live ? "Listening…" : "Press Start to transcribe your microphone."}</p>
+        {!live && state.segments.length === 0 && whisper && !whisper.ready ? (
+          <div className="setup">
+            <h2>Set up speech recognition</h2>
+            <p className="muted">Transcription runs on this computer with Whisper. Pick a model to download once.</p>
+            <WhisperPanel status={whisper} onStatus={setWhisper} />
+          </div>
+        ) : (
+          state.segments.length === 0 &&
+          partials.length === 0 && <p className="empty">{live ? "Listening…" : "Press Start to transcribe your microphone."}</p>
         )}
         {state.segments.map((s) => (
           <p key={s.id} id={`line-${s.id}`} className="line">

@@ -200,6 +200,33 @@ export const Delivery = z.discriminatedUnion("kind", [
 export type Delivery = z.infer<typeof Delivery>;
 export type DeliveryKind = Delivery["kind"];
 
+// --------------------------------------------------------- whisper set-up
+
+/** Desktop UI requests about the local Whisper install (IPC). */
+export const WhisperCommand = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("whisper.status") }),
+  z.object({ type: z.literal("whisper.install"), model: z.enum(["base", "small", "large-v3-turbo-q5_0"]) }),
+  z.object({ type: z.literal("whisper.cancel") }),
+]);
+export type WhisperCommand = z.infer<typeof WhisperCommand>;
+
+export const WhisperStatus = z.object({
+  /** whisper-server and at least one model are present. */
+  ready: z.boolean(),
+  /** Model files present, best first. */
+  models: z.array(z.string()),
+  /** The app can download whisper-server for this system (Windows). */
+  canDownloadServer: z.boolean(),
+  serverInstalled: z.boolean(),
+  options: z.array(z.object({ id: z.string(), label: z.string(), sizeBytes: z.number().int(), installed: z.boolean() })),
+  installing: z
+    .object({ phase: z.enum(["binary", "model"]), receivedBytes: z.number(), totalBytes: z.number() })
+    .optional(),
+  /** Code of the last failed install, until the next attempt. */
+  lastError: z.string().optional(),
+});
+export type WhisperStatus = z.infer<typeof WhisperStatus>;
+
 // --------------------------------------------------------------------- audio
 
 /** One block of 16-bit mono PCM from a capture window to the main process
