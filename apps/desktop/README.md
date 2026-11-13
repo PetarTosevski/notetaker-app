@@ -64,6 +64,13 @@ Without a keychain (WSL, CI), unpackaged builds fall back to the
 `ANTHROPIC_API_KEY` environment variable. `ANTHROPIC_BASE_URL` points the
 SDK at a stand-in server for testing.
 
+## Call audio (Windows)
+
+Tick **Call audio** before Start to also transcribe what the computer plays
+(the other side of a Teams/Zoom/Meet call) as a separate channel, marked
+*call* in the transcript. Use headphones, or remote voices are picked up by
+the microphone too.
+
 ## Smoke test without a microphone
 
 Chromium's fake capture device plays a test tone, which exercises the whole

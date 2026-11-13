@@ -54,6 +54,13 @@ apps/
   energy segmenter cuts audio into utterances at pauses.
 - **Video-call audio (other participants):** Electron system-audio loopback
   (`setDisplayMediaRequestHandler` with `audio: 'loopback'`) on Windows.
+  Built (2026-11-13): the *Call audio* option starts the session with
+  channels `mic` + `system`; the renderer calls `getDisplayMedia`, main
+  answers only our window with a screen source plus loopback audio, the
+  renderer stops the screen track and streams the audio as channel
+  `system` through the same worklet. If it can't be captured the session
+  continues with the mic (`SYSTEM_AUDIO_FAILED`, non-fatal). Use headphones:
+  remote voices played on speakers would also reach the mic.
 - Mic and system audio are kept as **two channels**. That separates "people in
   the room" from "remote callers" before speaker diarization, and avoids
   transcribing the same voice twice.

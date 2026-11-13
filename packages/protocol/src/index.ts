@@ -313,6 +313,8 @@ export const SettingsView = z.object({
   claudeKeySet: z.boolean(),
   /** false when the OS can't encrypt secrets (no keychain). */
   secretsAvailable: z.boolean(),
+  /** The computer's sound (call audio) can be captured (Windows). */
+  systemAudio: z.boolean(),
   profiles: z.array(z.object({ id: z.string().min(1).max(64), title: z.string() })),
   localApi: z.object({
     /** null when the API couldn't start (e.g. the port is taken). */

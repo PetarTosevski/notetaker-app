@@ -16,6 +16,27 @@ export async function startMic(onFrame: (samples: Int16Array<ArrayBuffer>) => vo
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     video: false,
   });
+  return captureStream(stream, onFrame);
+}
+
+/**
+ * Records what the computer plays (the other side of a video call) as
+ * 16 kHz mono PCM. Main answers getDisplayMedia with Windows loopback
+ * audio; the screen track it has to include is stopped at once.
+ */
+export async function startSystemAudio(onFrame: (samples: Int16Array<ArrayBuffer>) => void): Promise<MicCapture> {
+  const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
+  for (const track of stream.getVideoTracks()) {
+    track.stop();
+    stream.removeTrack(track);
+  }
+  if (stream.getAudioTracks().length === 0) {
+    throw new DOMException("No system audio track", "NotFoundError");
+  }
+  return captureStream(stream, onFrame);
+}
+
+async function captureStream(stream: MediaStream, onFrame: (samples: Int16Array<ArrayBuffer>) => void): Promise<MicCapture> {
   const ctx = new AudioContext({ sampleRate: CAPTURE_RATE });
   try {
     await ctx.audioWorklet.addModule(new URL("capture-worklet.js", document.baseURI).href);
@@ -27,7 +48,7 @@ export async function startMic(onFrame: (samples: Int16Array<ArrayBuffer>) => vo
   const source = ctx.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(ctx, "pcm-capture");
   // Connected to the output through a muted gain so the graph keeps
-  // pulling the worklet, without playing the mic back.
+  // pulling the worklet, without playing the capture back.
   const mute = ctx.createGain();
   mute.gain.value = 0;
   source.connect(node).connect(mute).connect(ctx.destination);

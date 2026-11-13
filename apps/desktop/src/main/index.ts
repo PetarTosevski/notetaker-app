@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, ipcMain, safeStorage, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, desktopCapturer, ipcMain, safeStorage, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
 import { WhisperEngine, WhisperServerClient, WhisperServerProcess } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
@@ -25,6 +25,9 @@ import { locateWhisper } from "./whisper-install.js";
 import { WhisperSetup } from "./whisper-setup.js";
 
 let win: BrowserWindow | undefined;
+
+/** Electron captures system audio ("loopback") on Windows only. */
+const SYSTEM_AUDIO = process.platform === "win32";
 let server: WhisperServerProcess | undefined;
 
 const profiles = new ProfileRegistry(builtInProfiles);
@@ -112,7 +115,7 @@ const settings = {
       createPairingCode: () => clients().createPairingCode(),
       list: () => clients().list(),
       revoke: (id) => clients().revoke(id),
-    }).handle(raw),
+    }, SYSTEM_AUDIO).handle(raw),
 };
 
 /** Installed integrations (dualityheart comes with mnt-kzr). */
@@ -228,10 +231,19 @@ function createWindow(): BrowserWindow {
 }
 
 void app.whenReady().then(() => {
-  // Only the microphone, and only for our window.
+  // Only the microphone (and, through the handler below, system audio), and only for our window.
   electronSession.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     const audioOnly = permission === "media" && (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === "audio");
-    callback(wc === win?.webContents && audioOnly === true);
+    callback(wc === win?.webContents && (audioOnly === true || (SYSTEM_AUDIO && permission === "display-capture")));
+  });
+  // Call audio: getDisplayMedia answered with Windows loopback audio. A
+  // screen source is required by the API; the renderer stops that track.
+  electronSession.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    if (!SYSTEM_AUDIO || !win || request.frame !== win.webContents.mainFrame) return callback(null);
+    void desktopCapturer
+      .getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } })
+      .then((sources) => callback(sources[0] ? { video: sources[0], audio: "loopback" } : null))
+      .catch(() => callback(null));
   });
   win = createWindow();
   // Deliver whatever the last run left in the outbox.

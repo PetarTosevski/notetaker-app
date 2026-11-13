@@ -20,6 +20,7 @@ export class SettingsService {
     private readonly secrets: SecretStore,
     private readonly profiles: ProfileRegistry,
     private readonly api: LocalApiControl,
+    private readonly systemAudio = false,
   ) {}
 
   async handle(raw: unknown): Promise<SettingsResult> {
@@ -51,6 +52,7 @@ export class SettingsService {
     return {
       claudeKeySet: await this.secrets.hasClaudeKey(),
       secretsAvailable: await this.secrets.available(),
+      systemAudio: this.systemAudio,
       profiles: this.profiles.ids().map((id) => ({ id, title: this.profiles.get(id).title })),
       localApi: { port: this.api.port(), clients: await this.api.list(), ...(pairing && { pairing }) },
     };

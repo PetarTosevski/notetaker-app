@@ -32,6 +32,7 @@ export const captureMessages = {
   MIC_DENIED: "Microphone access was denied.",
   MIC_NOT_FOUND: "No microphone was found.",
   MIC_FAILED: "The microphone couldn't be opened.",
+  SYSTEM_AUDIO_FAILED: "The computer's sound (call audio) couldn't be captured.",
 } as const satisfies Record<string, string>;
 
 export const summaryMessages = {

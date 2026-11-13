@@ -13,6 +13,7 @@ const COPY: Partial<Record<NotetakerErrorCode, string>> = {
   MIC_DENIED: "Microphone access was denied. Allow it in Windows Settings → Privacy → Microphone.",
   MIC_NOT_FOUND: "No microphone was found. Plug one in or pick a default input device in Windows sound settings.",
   MIC_FAILED: "The microphone couldn't be opened.",
+  SYSTEM_AUDIO_FAILED: "Call audio couldn't be captured, so only the microphone is transcribed.",
   SUMMARY_FAILED: "The notes couldn't be updated just now. They'll be retried; the transcript is safe.",
   SUMMARY_KEY_INVALID: "Claude rejected the API key. Check it in Settings.",
   SUMMARY_UNAVAILABLE: "Notes are off. Add a Claude API key in Settings to get notes and a summary.",

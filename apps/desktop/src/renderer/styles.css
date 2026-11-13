@@ -101,3 +101,4 @@ select {
 .progress-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .progress-row progress { flex: 1; min-width: 160px; accent-color: var(--accent); }
 .small { font-size: 12px; }
+.check { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; }

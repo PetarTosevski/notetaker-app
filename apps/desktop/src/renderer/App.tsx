@@ -6,7 +6,7 @@ import { NotesPanel } from "./NotesPanel.js";
 import { SettingsDialog } from "./SettingsDialog.js";
 import { useWhisperStatus, WhisperPanel } from "./WhisperPanel.js";
 import { errorCopy, micErrorCode } from "./errors.js";
-import { startMic, CAPTURE_RATE, type MicCapture } from "./audio/mic.js";
+import { startMic, startSystemAudio, CAPTURE_RATE, type MicCapture } from "./audio/mic.js";
 import { formatOffset, initialTranscript, parseLanguages, reduceTranscript } from "./transcript-state.js";
 
 type LocalError = { code: NotetakerErrorCode; fatal: boolean } | undefined;
@@ -16,12 +16,14 @@ export function App() {
   const [title, setTitle] = useState("");
   const [languages, setLanguages] = useState("");
   const [profile, setProfile] = useState("meeting");
+  const [callAudio, setCallAudio] = useState(false);
   const [settings, setSettings] = useState<SettingsView>();
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [whisper, setWhisper] = useWhisperStatus();
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<LocalError>();
+  /** Open captures: the mic, plus call audio when the session records it. */
   const mic = useRef<MicCapture | undefined>(undefined);
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -57,21 +59,43 @@ export function App() {
   useEffect(() => {
     if (!live || mic.current || micStarting.current || !sessionId) return;
     micStarting.current = true;
-    startMic((samples) => window.notetaker.pushAudio({ channel: "mic", sampleRate: CAPTURE_RATE, samples }))
-      .then((m) => {
-        // The session may have ended while the mic was opening.
-        if (liveRef.current) mic.current = m;
-        else void m.stop();
-      })
-      .catch(async (e: unknown) => {
-        console.warn("microphone failed to start", e);
-        setLocalError({ code: micErrorCode(e), fatal: true });
-        await window.notetaker.command({ type: "session.stop", sessionId });
-      })
-      .finally(() => {
-        micStarting.current = false;
-      });
+    const wantsSystem = state.session?.channels.includes("system") ?? false;
+    void openCaptures(sessionId, wantsSystem).finally(() => {
+      micStarting.current = false;
+    });
+    // Opening depends only on the session; its channels don't change.
   }, [live, sessionId]);
+
+  /** The mic is required; call audio is best effort (the session goes on
+   *  with the mic alone if it can't be captured). */
+  async function openCaptures(id: string, wantsSystem: boolean) {
+    let micCapture: MicCapture;
+    try {
+      micCapture = await startMic((samples) => window.notetaker.pushAudio({ channel: "mic", sampleRate: CAPTURE_RATE, samples }));
+    } catch (e) {
+      console.warn("microphone failed to start", e);
+      setLocalError({ code: micErrorCode(e), fatal: true });
+      await window.notetaker.command({ type: "session.stop", sessionId: id });
+      return;
+    }
+    let system: MicCapture | undefined;
+    if (wantsSystem) {
+      try {
+        system = await startSystemAudio((samples) => window.notetaker.pushAudio({ channel: "system", sampleRate: CAPTURE_RATE, samples }));
+      } catch (e) {
+        console.warn("system audio failed to start", e);
+        setLocalError({ code: "SYSTEM_AUDIO_FAILED", fatal: false });
+      }
+    }
+    const both: MicCapture = {
+      stop: async () => {
+        await Promise.all([micCapture.stop(), system?.stop()]);
+      },
+    };
+    // The session may have ended while the devices were opening.
+    if (liveRef.current) mic.current = both;
+    else void both.stop();
+  }
 
   async function start() {
     setBusy(true);
@@ -80,7 +104,7 @@ export function App() {
       const result = await window.notetaker.command({
         type: "session.start",
         title: title.trim() || "Untitled session",
-        channels: ["mic"],
+        channels: callAudio ? ["mic", "system"] : ["mic"],
         profile,
         languages: parseLanguages(languages),
       });
@@ -145,6 +169,11 @@ export function App() {
                 </option>
               ))}
             </select>
+            {settings?.systemAudio && (
+              <label className="check" title="Also transcribe what the computer plays: the other side of a video call. Use headphones so voices aren't picked up twice.">
+                <input type="checkbox" checked={callAudio} onChange={(e) => setCallAudio(e.target.checked)} /> Call audio
+              </label>
+            )}
             <input
               aria-label="Languages"
               className="langs"
@@ -216,6 +245,7 @@ export function App() {
           <p key={s.id} id={`line-${s.id}`} className="line">
             <time>{formatOffset(s.startMs)}</time>
             <span>{s.text}</span>
+            {s.channel === "system" && <span className="lang">call</span>}
             {s.language && <span className="lang">{s.language}</span>}
           </p>
         ))}
