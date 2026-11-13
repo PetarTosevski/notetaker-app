@@ -1,5 +1,5 @@
 {
-  "name": "meeting-notetaker",
+  "name": "notetaker-app",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.14.0",
