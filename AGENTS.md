@@ -40,6 +40,7 @@ workflow, each with its reason and enforcement) is binding too.
 packages/protocol   zod schemas: the contract (events, commands, sessions, notes)
 packages/core       framework-free engine: session state machine, ports, transcript store
   src/testing       contract suites and fixtures, exported as @notetaker/core/testing
+packages/stt-whisper  SttEngine over whisper.cpp's whisper-server (segmenter, language rule, server process)
 packages/integrations/*   integrations (later)
 apps/desktop        Electron app (later)
 docs/best-practices.md    the rulebook

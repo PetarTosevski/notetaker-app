@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import { audioContextFor, cleanText, WhisperServerClient } from "../src/index.js";
+
+function server(status: number, body: unknown) {
+  const calls: { url: string; form: FormData }[] = [];
+  const fetch = (async (url: URL, init?: RequestInit) => {
+    calls.push({ url: url.href, form: init?.body as FormData });
+    return new Response(JSON.stringify(body), { status });
+  }) as typeof globalThis.fetch;
+  return { calls, fetch };
+}
+
+const req = { wav: new Uint8Array(44), durationMs: 4000, language: "auto" };
+
+describe("WhisperServerClient", () => {
+  it("posts the clip as verbose_json with a sized audio context", async () => {
+    const s = server(200, { text: " Hello there. ", language_probabilities: { en: 0.9, de: 0.1 } });
+    const client = new WhisperServerClient({ baseUrl: "http://127.0.0.1:1234", fetch: s.fetch });
+    const result = await client.transcribe({ ...req, prompt: "earlier words" });
+
+    expect(result).toEqual({ text: "Hello there.", language: "en", languageProbabilities: { en: 0.9, de: 0.1 } });
+    const { url, form } = s.calls[0]!;
+    expect(url).toBe("http://127.0.0.1:1234/inference");
+    expect(form.get("response_format")).toBe("verbose_json");
+    expect(form.get("language")).toBe("auto");
+    expect(form.get("audio_ctx")).toBe(String(audioContextFor(4000)));
+    expect(form.get("prompt")).toBe("earlier words");
+    expect(form.get("file")).toBeInstanceOf(Blob);
+  });
+
+  it("reports the requested language when one is forced", async () => {
+    const s = server(200, { text: "Здраво" });
+    const client = new WhisperServerClient({ baseUrl: "http://x", fetch: s.fetch });
+    const result = await client.transcribe({ ...req, language: "mk" });
+    expect(result.language).toBe("mk");
+    expect(s.calls[0]!.form.get("prompt")).toBeNull();
+  });
+
+  it("has no language when auto and the server sent no probabilities", async () => {
+    const client = new WhisperServerClient({ baseUrl: "http://x", fetch: server(200, { text: "hi" }).fetch });
+    expect((await client.transcribe(req)).language).toBeUndefined();
+  });
+
+  it("throws on HTTP errors and malformed bodies", async () => {
+    const down = new WhisperServerClient({ baseUrl: "http://x", fetch: server(500, {}).fetch });
+    await expect(down.transcribe(req)).rejects.toThrow();
+    const odd = new WhisperServerClient({ baseUrl: "http://x", fetch: server(200, { txt: 1 }).fetch });
+    await expect(odd.transcribe(req)).rejects.toThrow();
+  });
+});
+
+describe("audioContextFor", () => {
+  it("scales with the clip, in multiples of 64, within 256..1500", () => {
+    expect(audioContextFor(0)).toBe(256);
+    expect(audioContextFor(4000)).toBe(256);
+    expect(audioContextFor(10_000)).toBe(576);
+    expect(audioContextFor(10_000) % 64).toBe(0);
+    expect(audioContextFor(60_000)).toBe(1500);
+  });
+});
+
+describe("cleanText", () => {
+  it("removes Whisper's non-speech markers and squeezes whitespace", () => {
+    expect(cleanText(" [BLANK_AUDIO] ")).toBe("");
+    expect(cleanText("(music) Hello  *laughs*  world [Music]")).toBe("Hello world");
+  });
+});
