@@ -7,7 +7,27 @@ Whisper; the renderer records the microphone and shows the live transcript.
 pnpm --filter @notetaker/desktop dev     # hot-reloading dev app
 pnpm --filter @notetaker/desktop build   # bundle to out/
 pnpm --filter @notetaker/desktop start   # run the built app
+pnpm --filter @notetaker/desktop dist:win  # Windows installer (on Windows)
 ```
+
+## Windows installer
+
+`dist:win` bundles the app and builds `release/Notetaker-Setup-<version>.exe`
+with electron-builder (`electron-builder.yml`). Run it on Windows, from a
+Windows checkout: Windows Node can't build from a WSL path, and building
+from Linux needs Wine. The installer is per user (no admin rights, installs
+under `%LOCALAPPDATA%\Programs\Notetaker`, Start menu and desktop
+shortcuts). Uninstalling keeps sessions, settings and the Whisper model in
+`%APPDATA%\Notetaker`.
+
+It is not code-signed yet, so the first run shows SmartScreen's "Windows
+protected your PC": choose **More info → Run anyway**. Signing gets added
+through electron-builder's `CSC_LINK`/`CSC_KEY_PASSWORD` (or Azure Trusted
+Signing) environment variables, never committed.
+
+Main, preload and renderer are fully bundled, so the installer carries no
+`node_modules`. The icon is drawn by `pnpm --filter @notetaker/desktop icon`
+(`scripts/make-icon.ts` → `build/icon.png`).
 
 Run it as a Windows program for real microphone access (see `ARCHITECTURE.md`,
 WSL note): a WSL checkout has no capture device.

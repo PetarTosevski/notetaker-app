@@ -2,6 +2,8 @@
   "name": "@notetaker/desktop",
   "productName": "Notetaker",
   "version": "0.1.0",
+  "description": "Live meeting and TTRPG session notetaker: local Whisper transcription, notes and summaries by Claude.",
+  "author": "petar",
   "private": true,
   "type": "module",
   "main": "./out/main/index.js",
@@ -9,24 +11,25 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "start": "electron-vite preview",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "icon": "node scripts/make-icon.ts",
+    "dist:win": "electron-vite build && electron-builder --win --publish never"
   },
-  "dependencies": {
+  "devDependencies": {
     "@notetaker/core": "workspace:*",
     "@notetaker/local-api": "workspace:*",
     "@notetaker/protocol": "workspace:*",
     "@notetaker/stt-whisper": "workspace:*",
     "@notetaker/summarizer-claude": "workspace:*",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "zod": "4.6.7"
-  },
-  "devDependencies": {
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "electron": "45.2.0",
+    "electron-builder": "26.18.1",
     "electron-vite": "6.0.0",
-    "vite": "8.3.5"
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.3.5",
+    "zod": "4.6.7"
   }
 }

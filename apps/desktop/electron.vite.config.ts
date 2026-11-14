@@ -1,13 +1,12 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
 
-// Workspace packages export TypeScript source, so they are bundled rather
-// than loaded from node_modules at runtime.
-const workspace = ["@notetaker/core", "@notetaker/protocol", "@notetaker/stt-whisper", "@notetaker/summarizer-claude", "@notetaker/local-api"];
-
+// Everything main needs is bundled (only electron and Node built-ins stay
+// external), so the packaged app ships no node_modules: electron-builder
+// then never has to walk pnpm's symlinked install.
 export default defineConfig({
   main: {
-    build: { externalizeDeps: { exclude: workspace } },
+    build: { externalizeDeps: false },
   },
   preload: {
     // A sandboxed preload must be one CommonJS file (rule S1: sandbox: true).

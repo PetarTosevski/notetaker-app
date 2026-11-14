@@ -10,3 +10,5 @@ minimumReleaseAge: 20160
 # Install scripts are blocked unless listed. electron's downloads its binary.
 allowBuilds:
   electron: true
+  # Pulled in by electron-builder for Squirrel installers; we build NSIS.
+  electron-winstaller: false

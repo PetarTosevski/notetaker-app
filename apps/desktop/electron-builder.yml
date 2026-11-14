@@ -1,0 +1,33 @@
+# Windows installer (mnt-u2c.2). Build on Windows: pnpm --filter @notetaker/desktop dist:win
+appId: app.notetaker.desktop
+productName: Notetaker
+copyright: Copyright © 2026 petar
+directories:
+  output: release
+  buildResources: build
+# Main, preload and renderer are fully bundled by electron-vite, so the app
+# needs nothing from node_modules.
+files:
+  - out/**
+  - package.json
+  - "!**/*.map"
+asar: true
+npmRebuild: false
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+  # Unsigned for now: SmartScreen shows "unknown publisher" on first run.
+  # Signing is added through environment variables, never committed.
+nsis:
+  # Per-user install: no admin rights, installs under %LOCALAPPDATA%\Programs.
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Notetaker
+  # Sessions, settings, the Claude key and the Whisper model live in
+  # %APPDATA%\Notetaker and survive an uninstall.
+  deleteAppDataOnUninstall: false
+  artifactName: Notetaker-Setup-${version}.exe
