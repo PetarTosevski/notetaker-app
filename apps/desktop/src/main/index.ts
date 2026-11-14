@@ -8,13 +8,14 @@ import { promisify } from "node:util";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeTheme, safeStorage, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, safeStorage, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
 import { WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
 import { LOCAL_API_PORT, PreferencesFile, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { IPC } from "../shared/bridge.js";
+import { SHORTCUTS } from "../shared/shortcuts.js";
 import { DesktopController } from "./controller.js";
 import { FileOutboxStore } from "./file-outbox-store.js";
 import { jsonFile } from "./json-file.js";
@@ -99,6 +100,22 @@ let preferencesStore: Preferences | undefined;
 const preferences = () =>
   (preferencesStore ??= new Preferences(jsonFile(join(app.getPath("userData"), "preferences.json"), PreferencesFile, (m) => console.warn(m))));
 
+/** Shortcuts that work while the app is in the background: off unless
+ *  turned on in Settings, because they take the keys from every other app. */
+let shortcutsUnavailable: string[] = [];
+function applyBackgroundShortcuts(enabled: boolean): void {
+  globalShortcut.unregisterAll();
+  shortcutsUnavailable = [];
+  if (!enabled) return;
+  for (const s of SHORTCUTS) {
+    if (s.accelerator === undefined) continue;
+    const ok = globalShortcut.register(s.accelerator, () => {
+      if (win && !win.isDestroyed()) win.webContents.send(IPC.shortcut, s.action);
+    });
+    if (!ok) shortcutsUnavailable.push(s.keys);
+  }
+}
+
 /** First-run download of whisper-server and a model (mnt-u2c.1). */
 let whisperSetup: WhisperSetup | undefined;
 function whisper(): WhisperSetup {
@@ -136,6 +153,13 @@ const settings = {
       capture: { systemAudio: SYSTEM_AUDIO, micProcessing: MIC_PROCESSING },
       integrations: () => integrations.list(),
       deliveries: { list: () => integrations.deliveries(), retry: (id) => integrations.retryDead(id) },
+      backgroundShortcuts: {
+        get: async () => ({ enabled: (await preferences().load())?.backgroundShortcuts ?? false, unavailable: shortcutsUnavailable }),
+        set: async (enabled) => {
+          await preferences().update({ backgroundShortcuts: enabled });
+          applyBackgroundShortcuts(enabled);
+        },
+      },
       theme: {
         get: async () => (await preferences().load())?.theme ?? "system",
         set: async (theme) => {
@@ -283,8 +307,18 @@ function createWindow(): BrowserWindow {
 }
 
 void app.whenReady().then(async () => {
-  // The theme chosen in Settings; "system" follows Windows.
-  nativeTheme.themeSource = (await preferences().load().catch(() => undefined))?.theme ?? "system";
+  // Choices from Settings: theme ("system" follows Windows), background shortcuts.
+  const prefs = await preferences().load().catch(() => undefined);
+  nativeTheme.themeSource = prefs?.theme ?? "system";
+  applyBackgroundShortcuts(prefs?.backgroundShortcuts ?? false);
+  // No reload keys: Ctrl+R mid-session would drop the microphone, and the
+  // app's own shortcuts use Ctrl+Shift+R/P/S. Development keeps DevTools
+  // and a reload on F5.
+  Menu.setApplicationMenu(
+    app.isPackaged
+      ? null
+      : Menu.buildFromTemplate([{ label: "Develop", submenu: [{ role: "toggleDevTools" }, { role: "reload", accelerator: "F5" }] }]),
+  );
   // Only the microphone (and, through the handler below, system audio), and only for our window.
   electronSession.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     const audioOnly = permission === "media" && (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === "audio");
@@ -343,3 +377,4 @@ app.on("before-quit", (e) => {
 });
 
 app.on("window-all-closed", () => app.quit());
+app.on("will-quit", () => globalShortcut.unregisterAll());

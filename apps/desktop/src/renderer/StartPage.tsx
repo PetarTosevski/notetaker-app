@@ -1,5 +1,6 @@
 import type { Session, SettingsView } from "@notetaker/protocol";
 import { useEffect, useState } from "react";
+import { keysFor } from "../shared/shortcuts.js";
 import { durationMs, formatDuration, listSessions } from "./sessions.js";
 
 export interface StartForm {
@@ -125,8 +126,8 @@ export function StartPage({ form, onChange, onStart, busy, settings, onOpenSessi
           </fieldset>
 
           <div className="start-row">
-            <button type="submit" className="record big" disabled={busy}>
-              Start listening
+            <button type="submit" className="record big" disabled={busy} aria-keyshortcuts="Control+Shift+R">
+              Start listening <kbd>{keysFor("start")}</kbd>
             </button>
             <span className="muted">The mic turns on when you press Start, and the red bar stays visible while it is on.</span>
           </div>

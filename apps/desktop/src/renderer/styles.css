@@ -326,3 +326,7 @@ button.big { height: 56px; padding: 0 24px; border-radius: 12px; font-size: 18px
 .segmented { display: inline-flex; padding: 4px; gap: 2px; border-radius: 10px; background: var(--sunken); border: 1px solid var(--line); }
 .segmented button { height: 36px; border: none; background: transparent; color: var(--ink2); font-weight: 500; }
 .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
+.shortcuts { margin: 0; }
+.shortcuts > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.shortcuts dd { margin: 0; color: var(--ink2); }
+button kbd { font-weight: 500; opacity: 0.85; }

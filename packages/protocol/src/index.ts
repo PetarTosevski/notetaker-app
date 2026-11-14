@@ -265,7 +265,10 @@ export type WhisperStatus = z.infer<typeof WhisperStatus>;
 /** preferences.json in the app's data folder: choices the user made in
  *  Settings (rule D2: readers dispatch on schemaVersion). */
 export const PreferencesFile = z.discriminatedUnion("schemaVersion", [
-  z.object({ schemaVersion: z.literal(1), whisperModel: WhisperModelId.optional(), theme: z.enum(["system", "light", "dark"]).optional() }),
+  z.object({ schemaVersion: z.literal(1), whisperModel: WhisperModelId.optional(),
+    theme: z.enum(["system", "light", "dark"]).optional(),
+    backgroundShortcuts: z.boolean().optional(),
+  }),
 ]);
 export type PreferencesFile = z.infer<typeof PreferencesFile>;
 
@@ -351,6 +354,8 @@ export const SettingsCommand = z.discriminatedUnion("type", [
   /** Send a failed delivery again (same idempotency key). */
   z.object({ type: z.literal("settings.retryDelivery"), deliveryId: z.number().int().nonnegative() }),
   z.object({ type: z.literal("settings.setTheme"), theme: z.enum(["system", "light", "dark"]) }),
+  /** Shortcuts that work while the app is in the background. */
+  z.object({ type: z.literal("settings.setBackgroundShortcuts"), enabled: z.boolean() }),
 ]);
 export type SettingsCommand = z.infer<typeof SettingsCommand>;
 
@@ -388,6 +393,9 @@ export const SettingsView = z.object({
   /** Deliveries still waiting, retrying or failed, oldest first. */
   deliveries: z.array(DeliveryView),
   theme: z.enum(["system", "light", "dark"]),
+  /** Off by default: when on, these keys stop working in other apps.
+   *  `unavailable` lists keys another program already holds. */
+  backgroundShortcuts: z.object({ enabled: z.boolean(), unavailable: z.array(z.string()) }),
   localApi: z.object({
     /** null when the API couldn't start (e.g. the port is taken). */
     port: z.number().int().nullable(),

@@ -1,5 +1,6 @@
 import type { AudioChunk, NotetakerEvent, Session, SessionRecord, SettingsView, WhisperStatus } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
+import type { ShortcutAction } from "./shortcuts.js";
 
 /** IPC channel names between the renderer (via preload) and main. */
 export const IPC = {
@@ -11,6 +12,7 @@ export const IPC = {
   whisper: "notetaker:whisper",
   whisperStatus: "notetaker:whisper-status",
   export: "notetaker:export",
+  shortcut: "notetaker:shortcut",
 } as const;
 
 export type CommandResult =
@@ -51,6 +53,8 @@ export interface NotetakerBridge {
   exportSession(request: unknown): Promise<ExportResult>;
   /** Install progress; returns the unsubscribe function. */
   onWhisperStatus(listener: (status: WhisperStatus) => void): () => void;
+  /** A background shortcut was pressed; returns the unsubscribe function. */
+  onShortcut(listener: (action: ShortcutAction) => void): () => void;
   /** Returns the unsubscribe function. */
   onEvent(listener: (event: NotetakerEvent) => void): () => void;
 }

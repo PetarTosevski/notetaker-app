@@ -84,6 +84,15 @@ Without a keychain (WSL, CI), unpackaged builds fall back to the
 `ANTHROPIC_API_KEY` environment variable. `ANTHROPIC_BASE_URL` points the
 SDK at a stand-in server for testing.
 
+## Shortcuts
+
+In the window: **Ctrl+Shift+R** start listening, **Ctrl+Shift+P** pause or
+resume, **Ctrl+Shift+S** stop, **End** jump to the live transcript.
+**Settings → Shortcuts in the background** makes the first three work while
+another app is in front; it is off by default because those keys then stop
+working everywhere else. The app has no menu with reload keys, so Ctrl+R
+can't drop the microphone mid-session (development builds reload on F5).
+
 ## Call audio (Windows)
 
 Tick **Call audio** before Start to also transcribe what the computer plays

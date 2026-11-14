@@ -26,9 +26,10 @@ function setup(available = true, options: SettingsOptions = {}) {
 }
 
 describe("SettingsService", () => {
-  it("lists deliveries, sends a failed one again, and saves the theme", async () => {
+  it("lists deliveries, sends a failed one again, saves the theme and background shortcuts", async () => {
     const retried: number[] = [];
     let theme: "system" | "light" | "dark" = "system";
+    let shortcuts = false;
     const failed = { id: 7, integrationId: "dh", integrationTitle: "Dualityheart", sessionId: "ses_1", sessionTitle: "S7", kind: "summary" as const, status: "failed" as const, attempts: 30, nextAttemptAt: 1, createdAt: 1 };
     const { service } = setup(true, {
       deliveries: {
@@ -39,12 +40,16 @@ describe("SettingsService", () => {
         },
       },
       theme: { get: async () => theme, set: async (t) => void (theme = t) },
+      backgroundShortcuts: { get: async () => ({ enabled: shortcuts, unavailable: shortcuts ? ["Ctrl+Shift+P"] : [] }), set: async (on) => void (shortcuts = on) },
     });
     expect(await service.handle({ type: "settings.get" })).toMatchObject({ settings: { deliveries: [failed], theme: "system" } });
     expect(await service.handle({ type: "settings.retryDelivery", deliveryId: 7 })).toMatchObject({ ok: true, settings: { deliveries: [] } });
     expect(await service.handle({ type: "settings.retryDelivery", deliveryId: 8 })).toMatchObject({ ok: false, code: "DELIVERY_NOT_FOUND" });
     expect(await service.handle({ type: "settings.setTheme", theme: "dark" })).toMatchObject({ settings: { theme: "dark" } });
     expect(await service.handle({ type: "settings.setTheme", theme: "sepia" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    expect(await service.handle({ type: "settings.setBackgroundShortcuts", enabled: true })).toMatchObject({
+      settings: { backgroundShortcuts: { enabled: true, unavailable: ["Ctrl+Shift+P"] } },
+    });
   });
 
   it("reports settings without ever returning the key", async () => {
@@ -63,6 +68,7 @@ describe("SettingsService", () => {
         integrations: [],
         deliveries: [],
         theme: "system",
+        backgroundShortcuts: { enabled: false, unavailable: [] },
         localApi: { port: 47913, clients: [{ id: "cli_1", name: "dualityheart", origin: "https://dualityheart.com", createdAt: 1 }] },
       },
     });

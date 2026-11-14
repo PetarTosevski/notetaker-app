@@ -22,6 +22,8 @@ export interface SettingsOptions {
   deliveries?: { list(): Promise<DeliveryView[]>; retry(id: number): Promise<void> };
   /** The saved theme; set() also applies it to the window. */
   theme?: { get(): Promise<Theme>; set(theme: Theme): Promise<void> };
+  /** Background shortcuts; set() also registers or releases them. */
+  backgroundShortcuts?: { get(): Promise<SettingsView["backgroundShortcuts"]>; set(enabled: boolean): Promise<void> };
 }
 
 /** Handles validated settings requests from the renderer (rule 6). Keys go
@@ -67,6 +69,9 @@ export class SettingsService {
       case "settings.setTheme":
         await this.options.theme?.set(cmd.theme);
         break;
+      case "settings.setBackgroundShortcuts":
+        await this.options.backgroundShortcuts?.set(cmd.enabled);
+        break;
     }
     return { ok: true, settings: await this.view(pairing) };
   }
@@ -81,6 +86,7 @@ export class SettingsService {
       integrations: this.options.integrations?.() ?? [],
       deliveries: (await this.options.deliveries?.list()) ?? [],
       theme: (await this.options.theme?.get()) ?? "system",
+      backgroundShortcuts: (await this.options.backgroundShortcuts?.get()) ?? { enabled: false, unavailable: [] },
       localApi: { port: this.api.port(), clients: await this.api.list(), ...(pairing && { pairing }) },
     };
   }

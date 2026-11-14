@@ -1,6 +1,7 @@
 import type { DeliveryView, SettingsView, WhisperStatus } from "@notetaker/protocol";
 import { useEffect, useState } from "react";
 import { errorCopy } from "./errors.js";
+import { SHORTCUTS } from "../shared/shortcuts.js";
 import { WhisperPanel } from "./WhisperPanel.js";
 
 interface Props {
@@ -177,7 +178,7 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
         </section>
 
         <section className="panel" aria-labelledby="s-look">
-          <h2 id="s-look">Appearance</h2>
+          <h2 id="s-look">Appearance and shortcuts</h2>
           <div className="row">
             <div className="grow">
               <strong>Theme</strong>
@@ -191,6 +192,37 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
               ))}
             </div>
           </div>
+          <div className="row">
+            <div className="grow">
+              <strong id="bg-keys">Shortcuts in the background</strong>
+              <div className="muted small">Off by default. When on, these keys work while Notetaker is in the background and stop working in every other app, for example Ctrl+Shift+P in VS Code or Firefox.</div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              className="switch"
+              aria-labelledby="bg-keys"
+              aria-checked={settings?.backgroundShortcuts.enabled ?? false}
+              disabled={busy}
+              onClick={() => void run("look", { type: "settings.setBackgroundShortcuts", enabled: !(settings?.backgroundShortcuts.enabled ?? false) })}
+            >
+              <span />
+            </button>
+          </div>
+          {settings && settings.backgroundShortcuts.unavailable.length > 0 && (
+            <p className="warn small">Another program already uses {settings.backgroundShortcuts.unavailable.join(", ")}, so in the background those keys stay with it.</p>
+          )}
+          <dl className="shortcuts">
+            {SHORTCUTS.map((s) => (
+              <div key={s.action}>
+                <dt>{s.label}</dt>
+                <dd>
+                  <kbd>{s.keys}</kbd>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="muted small">Shortcuts always work while the Notetaker window is focused.</p>
           {note("look")}
         </section>
       </div>

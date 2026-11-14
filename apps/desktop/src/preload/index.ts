@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { NotetakerEvent, WhisperStatus } from "@notetaker/protocol";
+import type { ShortcutAction } from "../shared/shortcuts.js";
 import { IPC, type CommandResult, type ExportResult, type NotetakerBridge, type QueryResult, type SettingsResult, type WhisperResult } from "../shared/bridge.js";
 
 const bridge: NotetakerBridge = {
@@ -13,6 +14,11 @@ const bridge: NotetakerBridge = {
     const handler = (_: unknown, status: WhisperStatus) => listener(status);
     ipcRenderer.on(IPC.whisperStatus, handler);
     return () => void ipcRenderer.removeListener(IPC.whisperStatus, handler);
+  },
+  onShortcut: (listener) => {
+    const handler = (_: unknown, action: ShortcutAction) => listener(action);
+    ipcRenderer.on(IPC.shortcut, handler);
+    return () => void ipcRenderer.removeListener(IPC.shortcut, handler);
   },
   onEvent: (listener) => {
     const handler = (_: unknown, event: NotetakerEvent) => listener(event);

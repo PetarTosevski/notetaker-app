@@ -4,6 +4,7 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import { HistoryPage } from "./HistoryPage.js";
 import { StartPage, type StartForm } from "./StartPage.js";
 import { SummaryPage } from "./SummaryPage.js";
+import { keysFor, shortcutFor, type ShortcutAction } from "../shared/shortcuts.js";
 import { loadSession } from "./sessions.js";
 import { NotesPanel } from "./NotesPanel.js";
 import { SettingsPage } from "./SettingsPage.js";
@@ -192,6 +193,45 @@ export function App() {
             : { className: "idle", label: "Done" };
 
   const onSessionPage = page === "session" && open;
+
+  /** Keyboard shortcuts, in the window or (when turned on) in the background. */
+  function runShortcut(action: ShortcutAction) {
+    switch (action) {
+      case "start":
+        if (!live && state.status !== "finalizing" && whisper?.ready && !busy) void start();
+        break;
+      case "pause-resume":
+        if (state.status === "recording") void send("session.pause");
+        else if (state.status === "paused") void send("session.resume");
+        break;
+      case "stop":
+        if (live) void send("session.stop");
+        break;
+      case "jump-to-live":
+        if (onSessionPage && !ended) {
+          setTab("transcript");
+          jumpToLive();
+        }
+        break;
+    }
+  }
+  const shortcut = useRef(runShortcut);
+  shortcut.current = runShortcut;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const action = shortcutFor(e);
+      // End keeps its usual meaning inside text fields.
+      if (!action || (action === "jump-to-live" && e.target instanceof HTMLInputElement)) return;
+      e.preventDefault();
+      shortcut.current(action);
+    };
+    window.addEventListener("keydown", onKey);
+    const off = window.notetaker.onShortcut((action) => shortcut.current(action));
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      off();
+    };
+  }, []);
   const sharedWith = settings?.integrations.filter((a) => session?.shareWith?.includes(a.id)).map((a) => a.title) ?? [];
 
   async function openStored(id: string) {
@@ -252,16 +292,16 @@ export function App() {
           {live && (
             <span className="actions">
               {state.status === "recording" ? (
-                <button disabled={busy} onClick={() => void send("session.pause")}>
-                  Pause
+                <button disabled={busy} onClick={() => void send("session.pause")} aria-keyshortcuts="Control+Shift+P">
+                  Pause <kbd>{keysFor("pause-resume")}</kbd>
                 </button>
               ) : (
-                <button disabled={busy} onClick={() => void send("session.resume")}>
-                  Resume
+                <button disabled={busy} onClick={() => void send("session.resume")} aria-keyshortcuts="Control+Shift+P">
+                  Resume <kbd>{keysFor("pause-resume")}</kbd>
                 </button>
               )}
-              <button className="danger" disabled={busy} onClick={() => void send("session.stop")}>
-                Stop
+              <button className="danger" disabled={busy} onClick={() => void send("session.stop")} aria-keyshortcuts="Control+Shift+S">
+                Stop <kbd>{keysFor("stop")}</kbd>
               </button>
             </span>
           )}
@@ -352,8 +392,8 @@ export function App() {
               })}
             </main>
             {newLines > 0 && (
-              <button className="primary jump" onClick={jumpToLive}>
-                Jump to live · {newLines} new {newLines === 1 ? "line" : "lines"}
+              <button className="primary jump" onClick={jumpToLive} aria-keyshortcuts="End">
+                Jump to live · {newLines} new {newLines === 1 ? "line" : "lines"} <kbd>{keysFor("jump-to-live")}</kbd>
               </button>
             )}
           </section>
