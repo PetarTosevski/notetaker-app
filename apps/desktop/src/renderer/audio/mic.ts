@@ -11,9 +11,9 @@ export interface MicCapture {
  * Records the default microphone as 16 kHz mono PCM. Chromium resamples
  * the device to the AudioContext's rate, so no resampler is needed here.
  */
-export async function startMic(onFrame: (samples: Int16Array<ArrayBuffer>) => void): Promise<MicCapture> {
+export async function startMic(onFrame: (samples: Int16Array<ArrayBuffer>) => void, processing = true): Promise<MicCapture> {
   const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    audio: { channelCount: 1, echoCancellation: processing, noiseSuppression: processing, autoGainControl: processing },
     video: false,
   });
   return captureStream(stream, onFrame);

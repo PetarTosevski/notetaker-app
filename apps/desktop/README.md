@@ -60,6 +60,21 @@ one-time code to enter in that app; **Disconnect** revokes it. See
 Sessions are saved as they happen in `sessions/` in the app's data folder
 (transcript, notes, summary); **History** reopens them.
 
+## Tuning transcription (development)
+
+Two switches, read only by unpackaged builds:
+
+- `NOTETAKER_SAVE_AUDIO=1` keeps each session's audio, exactly as Whisper
+  received it, as `audio-mic.wav` (and `audio-system.wav`) next to its
+  transcript. Recordings of people: off unless you set it, delete them
+  when done.
+- `NOTETAKER_MIC_PROCESSING=0` records the mic without the browser's echo
+  cancellation, noise suppression and auto gain.
+
+```powershell
+$env:NOTETAKER_SAVE_AUDIO = "1"; pnpm --filter @notetaker/desktop dev
+```
+
 Without a keychain (WSL, CI), unpackaged builds fall back to the
 `ANTHROPIC_API_KEY` environment variable. `ANTHROPIC_BASE_URL` points the
 SDK at a stand-in server for testing.

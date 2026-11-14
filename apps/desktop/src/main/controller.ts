@@ -14,6 +14,7 @@ import {
   type Summarizer,
 } from "@notetaker/core";
 import type { CommandResult, QueryResult } from "../shared/bridge.js";
+import type { AudioTap } from "./audio-tap.js";
 
 export interface ControllerDeps {
   /** Builds the speech engine, starting whatever it needs (whisper-server). */
@@ -29,6 +30,8 @@ export interface ControllerDeps {
   store: SessionStore;
   /** Pushes sessions to integrations through the outbox. */
   integrations?: IntegrationHost;
+  /** Gets a copy of the transcribed audio (development: NOTETAKER_SAVE_AUDIO). */
+  audioTap?: AudioTap;
 }
 
 /**
@@ -83,6 +86,7 @@ export class DesktopController {
     if (!parsed.success || parsed.data.sampleRate !== DEFAULT_SAMPLE_RATE) return false;
     try {
       session.pushAudio(parsed.data);
+      this.deps.audioTap?.push(session.id, parsed.data);
       return true;
     } catch (e) {
       if (e instanceof NotetakerError) return false;
@@ -111,6 +115,7 @@ export class DesktopController {
     if (session && isLive(session)) await session.stop();
     await this.recorder.flushed();
     await this.deps.integrations?.flushed();
+    await this.deps.audioTap?.close();
     this.unsubscribe?.();
   }
 
@@ -184,6 +189,7 @@ export class DesktopController {
         this.deps.integrations?.handle(e);
         // A failed session's final status isn't in any event: store it.
         if (e.type === "error" && e.fatal) this.recorder.snapshot(session.snapshot());
+        if (e.type === "session.ended" || (e.type === "error" && e.fatal)) void this.deps.audioTap?.close();
         notes?.handle(e);
       });
       this.session = session;

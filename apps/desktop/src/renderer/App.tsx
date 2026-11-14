@@ -71,7 +71,10 @@ export function App() {
   async function openCaptures(id: string, wantsSystem: boolean) {
     let micCapture: MicCapture;
     try {
-      micCapture = await startMic((samples) => window.notetaker.pushAudio({ channel: "mic", sampleRate: CAPTURE_RATE, samples }));
+      micCapture = await startMic(
+        (samples) => window.notetaker.pushAudio({ channel: "mic", sampleRate: CAPTURE_RATE, samples }),
+        settings?.micProcessing ?? true,
+      );
     } catch (e) {
       console.warn("microphone failed to start", e);
       setLocalError({ code: micErrorCode(e), fatal: true });

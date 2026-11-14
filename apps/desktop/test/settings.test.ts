@@ -34,6 +34,7 @@ describe("SettingsService", () => {
         claudeKeySet: false,
         secretsAvailable: true,
         systemAudio: false,
+        micProcessing: true,
         profiles: [
           { id: "meeting", title: "Meeting" },
           { id: "ttrpg-session", title: "TTRPG session" },

@@ -18,6 +18,7 @@ import { IPC } from "../shared/bridge.js";
 import { DesktopController } from "./controller.js";
 import { FileOutboxStore } from "./file-outbox-store.js";
 import { jsonFile } from "./json-file.js";
+import { WavFileTap } from "./audio-tap.js";
 import { FileSessionStore } from "./file-session-store.js";
 import { SecretStore } from "./secrets.js";
 import { SettingsService } from "./settings.js";
@@ -28,6 +29,12 @@ let win: BrowserWindow | undefined;
 
 /** Electron captures system audio ("loopback") on Windows only. */
 const SYSTEM_AUDIO = process.platform === "win32";
+/** Development switches for tuning transcription (ignored in installed builds):
+ *  NOTETAKER_SAVE_AUDIO=1 keeps each session's audio as WAV next to its
+ *  transcript; NOTETAKER_MIC_PROCESSING=0 records the mic without the
+ *  browser's echo cancellation, noise suppression and auto gain. */
+const SAVE_AUDIO = !app.isPackaged && process.env.NOTETAKER_SAVE_AUDIO === "1";
+const MIC_PROCESSING = app.isPackaged || process.env.NOTETAKER_MIC_PROCESSING !== "0";
 let server: WhisperServerProcess | undefined;
 
 const profiles = new ProfileRegistry(builtInProfiles);
@@ -115,7 +122,7 @@ const settings = {
       createPairingCode: () => clients().createPairingCode(),
       list: () => clients().list(),
       revoke: (id) => clients().revoke(id),
-    }, SYSTEM_AUDIO).handle(raw),
+    }, { systemAudio: SYSTEM_AUDIO, micProcessing: MIC_PROCESSING }).handle(raw),
 };
 
 /** Installed integrations (dualityheart comes with mnt-kzr). */
@@ -140,6 +147,7 @@ const integrations = new IntegrationHost({
 });
 
 const controller = new DesktopController({
+  ...(SAVE_AUDIO && { audioTap: new WavFileTap(() => join(app.getPath("userData"), "sessions"), (m) => console.warn(m)) }),
   profiles,
   integrations,
   // Created before app.ready, but only touched by commands after it.

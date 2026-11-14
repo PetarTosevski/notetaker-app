@@ -15,9 +15,10 @@ import {
   type Summarizer,
 } from "@notetaker/core";
 import { FakeIntegration } from "@notetaker/core/testing";
+import type { AudioTap } from "../src/main/audio-tap.js";
 import { DesktopController } from "../src/main/controller.js";
 
-function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer) {
+function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer, audioTap?: AudioTap) {
   const events: NotetakerEvent[] = [];
   const clock = new ManualClock(1_000);
   const store = new InMemorySessionStore();
@@ -25,6 +26,7 @@ function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer) {
   const integrations = new IntegrationHost({ integrations: [integration], outbox: new InMemoryOutboxStore(), clock, emit: (e) => events.push(e) });
   const controller = new DesktopController({
     makeSummarizer: async () => summarizer,
+    ...(audioTap && { audioTap }),
     store,
     integrations,
     profiles: new ProfileRegistry(builtInProfiles),
@@ -117,6 +119,27 @@ describe("DesktopController", () => {
     const { controller } = setup(async () => Object.assign(new FakeSttEngine([]), { languages: ["en", "mk"] }));
     expect(await controller.command({ type: "session.start", languages: ["eng", "mk"] })).toMatchObject({ ok: false, code: "STT_LANGUAGE_UNSUPPORTED" });
     expect(await controller.command({ type: "session.start", languages: ["en", "mk"] })).toMatchObject({ ok: true });
+  });
+
+  it("copies accepted audio to the audio tap and finishes it when the session ends", async () => {
+    const tapped: string[] = [];
+    let closed = 0;
+    const tap: AudioTap = {
+      push: (id, c) => tapped.push(`${id}:${c.samples.length}`),
+      close: async () => {
+        closed += 1;
+      },
+    };
+    const { controller } = setup(undefined, undefined, tap);
+    expect(controller.audio(chunk())).toBe(false); // no session: not tapped
+    const session = await started(controller);
+    controller.audio(chunk());
+    controller.audio({ channel: "mic", sampleRate: 8_000, samples: new Int16Array(800) }); // dropped: not tapped
+    await controller.command({ type: "session.stop", sessionId: session.id });
+    expect(tapped).toEqual([`${session.id}:1600`]);
+    expect(closed).toBe(1);
+    await controller.shutdown();
+    expect(closed).toBe(2);
   });
 
   it("drops audio that is invalid, at the wrong rate, for another channel, or without a session", async () => {
