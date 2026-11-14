@@ -1,4 +1,4 @@
-import { SettingsCommand, type ApiClientView, type SettingsView } from "@notetaker/protocol";
+import { SettingsCommand, type ApiClientView, type DeliveryView, type SettingsView } from "@notetaker/protocol";
 import { NotetakerError, type ProfileRegistry } from "@notetaker/core";
 import type { SettingsResult } from "../shared/bridge.js";
 import type { SecretStore } from "./secrets.js";
@@ -12,6 +12,18 @@ export interface LocalApiControl {
   revoke(clientId: string): Promise<void>;
 }
 
+export type Theme = SettingsView["theme"];
+
+export interface SettingsOptions {
+  capture?: { systemAudio: boolean; micProcessing: boolean };
+  /** Installed integrations, for the share choice. */
+  integrations?: () => { id: string; title: string }[];
+  /** The outbox, as the delivery status list shows it. */
+  deliveries?: { list(): Promise<DeliveryView[]>; retry(id: number): Promise<void> };
+  /** The saved theme; set() also applies it to the window. */
+  theme?: { get(): Promise<Theme>; set(theme: Theme): Promise<void> };
+}
+
 /** Handles validated settings requests from the renderer (rule 6). Keys go
  *  in, only "is it set" comes out (rule S1); API tokens never come out at
  *  all, only the one-time pairing code the user reads to the other app. */
@@ -20,8 +32,7 @@ export class SettingsService {
     private readonly secrets: SecretStore,
     private readonly profiles: ProfileRegistry,
     private readonly api: LocalApiControl,
-    private readonly capture: { systemAudio: boolean; micProcessing: boolean } = { systemAudio: false, micProcessing: true },
-    private readonly integrations: () => { id: string; title: string }[] = () => [],
+    private readonly options: SettingsOptions = {},
   ) {}
 
   async handle(raw: unknown): Promise<SettingsResult> {
@@ -45,6 +56,17 @@ export class SettingsService {
       case "settings.revokeApiClient":
         await this.api.revoke(cmd.clientId);
         break;
+      case "settings.retryDelivery":
+        try {
+          await this.options.deliveries?.retry(cmd.deliveryId);
+        } catch (e) {
+          if (e instanceof NotetakerError) return failure(e);
+          throw e;
+        }
+        break;
+      case "settings.setTheme":
+        await this.options.theme?.set(cmd.theme);
+        break;
     }
     return { ok: true, settings: await this.view(pairing) };
   }
@@ -53,10 +75,12 @@ export class SettingsService {
     return {
       claudeKeySet: await this.secrets.hasClaudeKey(),
       secretsAvailable: await this.secrets.available(),
-      systemAudio: this.capture.systemAudio,
-      micProcessing: this.capture.micProcessing,
+      systemAudio: this.options.capture?.systemAudio ?? false,
+      micProcessing: this.options.capture?.micProcessing ?? true,
       profiles: this.profiles.ids().map((id) => ({ id, title: this.profiles.get(id).title })),
-      integrations: this.integrations(),
+      integrations: this.options.integrations?.() ?? [],
+      deliveries: (await this.options.deliveries?.list()) ?? [],
+      theme: (await this.options.theme?.get()) ?? "system",
       localApi: { port: this.api.port(), clients: await this.api.list(), ...(pairing && { pairing }) },
     };
   }

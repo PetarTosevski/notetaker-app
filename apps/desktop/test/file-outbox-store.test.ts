@@ -21,6 +21,7 @@ describeOutboxStoreContract("file", {
     if (!opts?.reopen) current = join(await tempDir(), "outbox.json");
     return new FileOutboxStore(current);
   },
+  durable: true,
 });
 
 const session = contractSession("ses_1", 1);

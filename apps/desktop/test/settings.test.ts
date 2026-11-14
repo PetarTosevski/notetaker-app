@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { builtInProfiles, ProfileRegistry } from "@notetaker/core";
+import { builtInProfiles, NotetakerError, ProfileRegistry } from "@notetaker/core";
 import { SecretStore, type Encryptor } from "../src/main/secrets.js";
-import { SettingsService } from "../src/main/settings.js";
+import { SettingsService, type SettingsOptions } from "../src/main/settings.js";
 
 const KEY = `sk-ant-api03-${"k".repeat(40)}`;
 
-function setup(available = true) {
+function setup(available = true, options: SettingsOptions = {}) {
   const encryptor: Encryptor = {
     isAsyncEncryptionAvailable: async () => available,
     encryptStringAsync: async (s) => Buffer.from(s.split("").reverse().join("")),
@@ -21,11 +21,32 @@ function setup(available = true) {
     list: async () => [{ id: "cli_1", name: "dualityheart", origin: "https://dualityheart.com", createdAt: 1 }],
     revoke: async (id: string) => void revoked.push(id),
   };
-  const service = new SettingsService(secrets, new ProfileRegistry(builtInProfiles), api);
+  const service = new SettingsService(secrets, new ProfileRegistry(builtInProfiles), api, options);
   return { service, secrets, revoked, stopApi: () => (port = null) };
 }
 
 describe("SettingsService", () => {
+  it("lists deliveries, sends a failed one again, and saves the theme", async () => {
+    const retried: number[] = [];
+    let theme: "system" | "light" | "dark" = "system";
+    const failed = { id: 7, integrationId: "dh", integrationTitle: "Dualityheart", sessionId: "ses_1", sessionTitle: "S7", kind: "summary" as const, status: "failed" as const, attempts: 30, nextAttemptAt: 1, createdAt: 1 };
+    const { service } = setup(true, {
+      deliveries: {
+        list: async () => (retried.length > 0 ? [] : [failed]),
+        retry: async (id) => {
+          if (id !== 7) throw new NotetakerError("DELIVERY_NOT_FOUND");
+          retried.push(id);
+        },
+      },
+      theme: { get: async () => theme, set: async (t) => void (theme = t) },
+    });
+    expect(await service.handle({ type: "settings.get" })).toMatchObject({ settings: { deliveries: [failed], theme: "system" } });
+    expect(await service.handle({ type: "settings.retryDelivery", deliveryId: 7 })).toMatchObject({ ok: true, settings: { deliveries: [] } });
+    expect(await service.handle({ type: "settings.retryDelivery", deliveryId: 8 })).toMatchObject({ ok: false, code: "DELIVERY_NOT_FOUND" });
+    expect(await service.handle({ type: "settings.setTheme", theme: "dark" })).toMatchObject({ settings: { theme: "dark" } });
+    expect(await service.handle({ type: "settings.setTheme", theme: "sepia" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+  });
+
   it("reports settings without ever returning the key", async () => {
     const { service, secrets } = setup();
     expect(await service.handle({ type: "settings.get" })).toEqual({
@@ -40,6 +61,8 @@ describe("SettingsService", () => {
           { id: "ttrpg-session", title: "TTRPG session" },
         ],
         integrations: [],
+        deliveries: [],
+        theme: "system",
         localApi: { port: 47913, clients: [{ id: "cli_1", name: "dualityheart", origin: "https://dualityheart.com", createdAt: 1 }] },
       },
     });

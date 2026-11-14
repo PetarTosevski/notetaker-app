@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { WhisperCommand, type PreferencesFile, type WhisperStatus } from "@notetaker/protocol";
+import { WhisperCommand, type WhisperStatus } from "@notetaker/protocol";
+import type { Preferences } from "./preferences.js";
 import { errorCode, NotetakerError } from "@notetaker/core";
 import type { WhisperResult } from "../shared/bridge.js";
 import { locateWhisper, MODEL_PREFERENCE, type WhisperInstall } from "./whisper-install.js";
@@ -21,8 +22,8 @@ export class WhisperSetup {
   constructor(
     private readonly deps: ProvisionDeps & {
       env: Readonly<Record<string, string | undefined>>;
-      /** preferences.json; other code may keep other fields in it. */
-      preferences: { load(): Promise<PreferencesFile | undefined>; save(file: PreferencesFile): Promise<void> };
+      /** preferences.json, shared with other settings. */
+      preferences: Pick<Preferences, "load" | "update">;
     },
     /** Pushes status changes (progress) to the UI. */
     private readonly publish: (status: WhisperStatus) => void,
@@ -94,8 +95,7 @@ export class WhisperSetup {
 
   private async select(model: WhisperModelId): Promise<void> {
     await this.load();
-    const file = (await this.deps.preferences.load()) ?? { schemaVersion: 1 };
-    await this.deps.preferences.save({ ...file, whisperModel: model });
+    await this.deps.preferences.update({ whisperModel: model });
     this.preferred = model;
   }
 

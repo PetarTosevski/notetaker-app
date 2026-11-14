@@ -35,6 +35,12 @@ export interface OutboxStore {
   pruneDead(before: number): Promise<number>;
   /** Pending rows per integration, for status display. */
   pendingCounts(): Promise<Record<string, number>>;
+  /** Every row, oldest first, for status display. */
+  list(): Promise<OutboxRow[]>;
+  /** A dead row is tried again: pending, no attempts, due at `now`. The
+   *  delivery and its idempotency key don't change. False when the row
+   *  isn't there or isn't dead. */
+  revive(id: number, now: number): Promise<boolean>;
 }
 
 /** Shared by the stores: the oldest pending row of each integration. */
@@ -91,4 +97,20 @@ export class InMemoryOutboxStore implements OutboxStore {
     }
     return counts;
   }
+
+  async list(): Promise<OutboxRow[]> {
+    return [...this.rows.values()].sort((a, b) => a.id - b.id).map((r) => structuredClone(r));
+  }
+
+  async revive(id: number, now: number): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (row?.status !== "dead") return false;
+    this.rows.set(id, reviveRow(row, now));
+    return true;
+  }
+}
+
+/** Shared by the stores: a dead row made due again. */
+export function reviveRow(row: OutboxRow, now: number): OutboxRow {
+  return { ...row, status: "pending", attempts: 0, nextAttemptAt: now, lastError: undefined };
 }

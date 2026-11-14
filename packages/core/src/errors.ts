@@ -54,6 +54,7 @@ export const integrationMessages = {
   /** Thrown by an integration when retrying can't help (e.g. a revoked token). */
   INTEGRATION_REJECTED: "An integration rejected an update.",
   INTEGRATION_UNKNOWN: "That app isn't installed, so the session can't be shared with it.",
+  DELIVERY_NOT_FOUND: "That delivery isn't waiting to be sent again any more.",
 } as const satisfies Record<string, string>;
 
 export const apiMessages = {

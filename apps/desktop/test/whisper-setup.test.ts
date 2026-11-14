@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { PreferencesFile, WhisperStatus } from "@notetaker/protocol";
+import { Preferences } from "../src/main/preferences.js";
 import { WhisperSetup } from "../src/main/whisper-setup.js";
 import { WHISPER_MODELS, WHISPER_WINDOWS_BUILD } from "../src/main/whisper-provision.js";
 
@@ -12,16 +13,21 @@ const dirs: string[] = [];
 afterAll(() => Promise.all(dirs.map((d) => rm(d, { recursive: true, force: true }))));
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
-/** preferences.json in memory; `file` is what is on "disk". */
+/** preferences.json in memory. */
 function memoryPreferences(initial?: PreferencesFile) {
-  const store = {
+  const disk = {
     file: initial,
-    load: async () => store.file,
+    load: async () => disk.file,
     save: async (f: PreferencesFile) => {
-      store.file = f;
+      disk.file = f;
     },
   };
-  return store;
+  return new (class extends Preferences {
+    /** What is on "disk". */
+    get saved() {
+      return disk.file;
+    }
+  })(disk);
 }
 
 async function setup(opts: { serve?: boolean; blockModel?: boolean; preferences?: ReturnType<typeof memoryPreferences>; env?: Record<string, string> } = {}) {
@@ -119,7 +125,7 @@ describe("WhisperSetup model choice", () => {
     await installed(dir, "ggml-base.bin", "ggml-small.bin");
     const r = await whisper.handle({ type: "whisper.select", model: "base" });
     expect(r.ok && r.status.options.find((o) => o.selected)?.id).toBe("base");
-    expect(preferences.file).toEqual({ schemaVersion: 1, whisperModel: "base" });
+    expect(preferences.saved).toEqual({ schemaVersion: 1, whisperModel: "base" });
 
     // A new start of the app reads the choice back.
     const again = await setup({ preferences });
@@ -132,7 +138,7 @@ describe("WhisperSetup model choice", () => {
     const { whisper, dir } = await setup({ preferences });
     await installed(dir, "ggml-base.bin");
     expect(await whisper.handle({ type: "whisper.select", model: "small" })).toMatchObject({ ok: false, code: "WHISPER_MODEL_MISSING" });
-    expect(preferences.file).toBeUndefined();
+    expect(preferences.saved).toBeUndefined();
   });
 
   it("falls back to the best installed model when the selected one was deleted", async () => {
@@ -146,7 +152,7 @@ describe("WhisperSetup model choice", () => {
     const { whisper, dir } = await setup({ preferences });
     await installed(dir, "ggml-small.bin");
     await whisper.install("base");
-    expect(preferences.file?.whisperModel).toBe("base");
+    expect(preferences.saved?.whisperModel).toBe("base");
     expect(whisper.status().options.find((o) => o.selected)?.id).toBe("base");
   });
 

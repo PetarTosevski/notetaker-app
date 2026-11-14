@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, safeStorage, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, nativeTheme, safeStorage, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
 import { WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
@@ -21,6 +21,7 @@ import { jsonFile } from "./json-file.js";
 import { WavFileTap } from "./audio-tap.js";
 import { FileSessionStore } from "./file-session-store.js";
 import { SecretStore } from "./secrets.js";
+import { Preferences } from "./preferences.js";
 import { SessionExporter } from "./session-export.js";
 import { SettingsService } from "./settings.js";
 import { WhisperSetup } from "./whisper-setup.js";
@@ -93,6 +94,11 @@ function clients(): ApiClientRegistry {
   );
   return apiClients;
 }
+/** preferences.json (Whisper model, theme). */
+let preferencesStore: Preferences | undefined;
+const preferences = () =>
+  (preferencesStore ??= new Preferences(jsonFile(join(app.getPath("userData"), "preferences.json"), PreferencesFile, (m) => console.warn(m))));
+
 /** First-run download of whisper-server and a model (mnt-u2c.1). */
 let whisperSetup: WhisperSetup | undefined;
 function whisper(): WhisperSetup {
@@ -102,7 +108,7 @@ function whisper(): WhisperSetup {
       platform: process.platform,
       env: process.env,
       exists: existsSync,
-      preferences: jsonFile(join(app.getPath("userData"), "preferences.json"), PreferencesFile, (m) => console.warn(m)),
+      preferences: preferences(),
       // Windows 10+ ships bsdtar as tar.exe, which unpacks zip files.
       extractZip: async (zip, into) => {
         const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
@@ -126,7 +132,18 @@ const settings = {
       createPairingCode: () => clients().createPairingCode(),
       list: () => clients().list(),
       revoke: (id) => clients().revoke(id),
-    }, { systemAudio: SYSTEM_AUDIO, micProcessing: MIC_PROCESSING }, () => integrations.list()).handle(raw),
+    }, {
+      capture: { systemAudio: SYSTEM_AUDIO, micProcessing: MIC_PROCESSING },
+      integrations: () => integrations.list(),
+      deliveries: { list: () => integrations.deliveries(), retry: (id) => integrations.retryDead(id) },
+      theme: {
+        get: async () => (await preferences().load())?.theme ?? "system",
+        set: async (theme) => {
+          await preferences().update({ theme });
+          nativeTheme.themeSource = theme;
+        },
+      },
+    }).handle(raw),
 };
 
 /** Installed integrations (dualityheart comes with mnt-kzr). */
@@ -147,6 +164,8 @@ const integrations = new IntegrationHost({
     update: (id, change) => outbox().update(id, change),
     pruneDead: (before) => outbox().pruneDead(before),
     pendingCounts: () => outbox().pendingCounts(),
+    list: () => outbox().list(),
+    revive: (id, now) => outbox().revive(id, now),
   },
 });
 
@@ -263,7 +282,9 @@ function createWindow(): BrowserWindow {
   return w;
 }
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
+  // The theme chosen in Settings; "system" follows Windows.
+  nativeTheme.themeSource = (await preferences().load().catch(() => undefined))?.theme ?? "system";
   // Only the microphone (and, through the handler below, system audio), and only for our window.
   electronSession.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     const audioOnly = permission === "media" && (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === "audio");

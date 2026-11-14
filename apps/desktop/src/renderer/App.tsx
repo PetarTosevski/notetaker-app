@@ -6,7 +6,7 @@ import { StartPage, type StartForm } from "./StartPage.js";
 import { SummaryPage } from "./SummaryPage.js";
 import { loadSession } from "./sessions.js";
 import { NotesPanel } from "./NotesPanel.js";
-import { SettingsDialog } from "./SettingsDialog.js";
+import { SettingsPage } from "./SettingsPage.js";
 import { useWhisperStatus, WhisperPanel } from "./WhisperPanel.js";
 import { errorCopy, micErrorCode } from "./errors.js";
 import { startMic, startSystemAudio, CAPTURE_RATE, type MicCapture } from "./audio/mic.js";
@@ -19,9 +19,8 @@ export function App() {
   const [state, dispatch] = useReducer(reduceTranscript, initialTranscript);
   const [form, setForm] = useState<StartForm>({ title: "", profile: "meeting", callAudio: false, languages: "", shareWith: [] });
   /** The start form, or the open session (live, or opened from history). */
-  const [page, setPage] = useState<"start" | "session" | "history">("start");
+  const [page, setPage] = useState<"start" | "session" | "history" | "settings">("start");
   const [settings, setSettings] = useState<SettingsView>();
-  const [showSettings, setShowSettings] = useState(false);
   const [whisper, setWhisper] = useWhisperStatus();
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<LocalError>();
@@ -36,11 +35,13 @@ export function App() {
     const off = window.notetaker.onEvent(dispatch);
     return () => off();
   }, []);
+  // Loaded at start, and again whenever Settings opens (delivery status moves).
   useEffect(() => {
+    if (page !== "start" && page !== "settings") return;
     void window.notetaker.settings({ type: "settings.get" }).then((r) => {
       if (r.ok) setSettings(r.settings);
     });
-  }, []);
+  }, [page]);
   // New lines keep the view at the end, unless the reader scrolled up.
   useEffect(() => {
     const el = transcript.current;
@@ -220,7 +221,9 @@ export function App() {
           <button aria-current={page === "history" ? "page" : undefined} onClick={() => setPage("history")}>
             History
           </button>
-          <button onClick={() => setShowSettings(true)}>Settings</button>
+          <button aria-current={page === "settings" ? "page" : undefined} onClick={() => setPage("settings")}>
+            Settings
+          </button>
         </nav>
         {onSessionPage && (
           <>
@@ -265,9 +268,6 @@ export function App() {
         </div>
       )}
 
-      {showSettings && (
-        <SettingsDialog settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} whisper={whisper} onWhisper={setWhisper} />
-      )}
 
       {error && (
         <div className={`banner ${error.fatal ? "fatal" : ""}`} role="alert">
@@ -278,7 +278,9 @@ export function App() {
         </div>
       )}
 
-      {page === "history" ? (
+      {page === "settings" ? (
+        <SettingsPage settings={settings} onChange={setSettings} whisper={whisper} onWhisper={setWhisper} />
+      ) : page === "history" ? (
         <HistoryPage settings={settings} onOpen={(id) => void openStored(id)} />
       ) : !onSessionPage ? (
         whisper && !whisper.ready ? (
@@ -358,7 +360,7 @@ export function App() {
           <NotesPanel
             state={state}
             notesOn={settings?.claudeKeySet ?? false}
-            onOpenSettings={() => setShowSettings(true)}
+            onOpenSettings={() => setPage("settings")}
             onRetrySummary={() => void retrySummary()}
             canRetry={canRetry}
             onShowSource={() => setTab("transcript")}

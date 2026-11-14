@@ -1,5 +1,5 @@
-import type { Delivery, DeliveryKind, NotetakerEvent, Session, TranscriptSegment } from "@notetaker/protocol";
-import { errorCode } from "./errors.js";
+import type { Delivery, DeliveryKind, DeliveryView, NotetakerEvent, Session, TranscriptSegment } from "@notetaker/protocol";
+import { errorCode, NotetakerError } from "./errors.js";
 import type { NewOutboxRow, OutboxRow, OutboxStore } from "./outbox.js";
 import type { Clock } from "./ports.js";
 
@@ -121,6 +121,30 @@ export class IntegrationHost {
   /** Installed integrations, for the share choice at session start. */
   list(): { id: string; title: string }[] {
     return this.deps.integrations.map((i) => ({ id: i.id, title: i.title ?? i.id }));
+  }
+
+  /** Deliveries not through yet, oldest first, for the settings screen. */
+  async deliveries(): Promise<DeliveryView[]> {
+    const rows = await this.deps.outbox.list();
+    return rows.map((r) => ({
+      id: r.id,
+      integrationId: r.integrationId,
+      integrationTitle: this.byId.get(r.integrationId)?.title ?? r.integrationId,
+      sessionId: r.delivery.session.id,
+      sessionTitle: r.delivery.session.title,
+      kind: r.delivery.kind,
+      status: r.status === "dead" ? "failed" : r.attempts > 0 ? "retrying" : "waiting",
+      attempts: r.attempts,
+      nextAttemptAt: r.nextAttemptAt,
+      createdAt: r.createdAt,
+    }));
+  }
+
+  /** Tries a failed delivery again, with the same idempotency key, so the
+   *  other side can't end up with it twice (rule 11). */
+  async retryDead(id: number): Promise<void> {
+    if (!(await this.deps.outbox.revive(id, this.deps.clock.now()))) throw new NotetakerError("DELIVERY_NOT_FOUND");
+    void this.pump();
   }
 
   /** Feed every session event (and notes/summary events). */

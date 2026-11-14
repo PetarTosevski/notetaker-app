@@ -265,7 +265,7 @@ export type WhisperStatus = z.infer<typeof WhisperStatus>;
 /** preferences.json in the app's data folder: choices the user made in
  *  Settings (rule D2: readers dispatch on schemaVersion). */
 export const PreferencesFile = z.discriminatedUnion("schemaVersion", [
-  z.object({ schemaVersion: z.literal(1), whisperModel: WhisperModelId.optional() }),
+  z.object({ schemaVersion: z.literal(1), whisperModel: WhisperModelId.optional(), theme: z.enum(["system", "light", "dark"]).optional() }),
 ]);
 export type PreferencesFile = z.infer<typeof PreferencesFile>;
 
@@ -348,8 +348,28 @@ export const SettingsCommand = z.discriminatedUnion("type", [
   /** A one-time code for pairing an app with the local API. */
   z.object({ type: z.literal("settings.createPairingCode") }),
   z.object({ type: z.literal("settings.revokeApiClient"), clientId: Id }),
+  /** Send a failed delivery again (same idempotency key). */
+  z.object({ type: z.literal("settings.retryDelivery"), deliveryId: z.number().int().nonnegative() }),
+  z.object({ type: z.literal("settings.setTheme"), theme: z.enum(["system", "light", "dark"]) }),
 ]);
 export type SettingsCommand = z.infer<typeof SettingsCommand>;
+
+/** A delivery to an integration that hasn't gone through yet (delivered
+ *  ones leave the outbox). */
+export const DeliveryView = z.object({
+  id: z.number().int(),
+  integrationId: IntegrationId,
+  integrationTitle: z.string(),
+  sessionId: Id,
+  sessionTitle: z.string(),
+  kind: z.enum(["session.start", "segments", "notes", "summary", "session.end"]),
+  /** waiting: not tried yet; retrying: failed, tried again later; failed: given up. */
+  status: z.enum(["waiting", "retrying", "failed"]),
+  attempts: z.number().int().nonnegative(),
+  nextAttemptAt: EpochMs,
+  createdAt: EpochMs,
+});
+export type DeliveryView = z.infer<typeof DeliveryView>;
 
 /** What the UI may know about settings: whether secrets are set, never
  *  their values (rule S1). */
@@ -365,6 +385,9 @@ export const SettingsView = z.object({
   profiles: z.array(z.object({ id: z.string().min(1).max(64), title: z.string() })),
   /** Installed integrations a session can be shared with. */
   integrations: z.array(z.object({ id: IntegrationId, title: z.string() })),
+  /** Deliveries still waiting, retrying or failed, oldest first. */
+  deliveries: z.array(DeliveryView),
+  theme: z.enum(["system", "light", "dark"]),
   localApi: z.object({
     /** null when the API couldn't start (e.g. the port is taken). */
     port: z.number().int().nullable(),

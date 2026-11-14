@@ -165,6 +165,24 @@ describe("IntegrationHost", () => {
     ]);
   });
 
+  it("lists undelivered rows and sends a failed one again with the same key", async () => {
+    const revoked = new FakeIntegration("revoked");
+    revoked.rejectAll();
+    const { feed, host, outbox } = setup([revoked]);
+    await feed(lifecycle[0]!);
+    const [dead] = await host.deliveries();
+    expect(dead).toMatchObject({ integrationId: "revoked", sessionTitle: "Session ses_1", kind: "session.start", status: "failed" });
+
+    const fixed = new FakeIntegration("revoked");
+    const again = setup([fixed], outbox);
+    await again.host.retryDead(dead!.id);
+    await again.host.flushed();
+    await again.host.pump();
+    expect(fixed.received.map((d) => d.idempotencyKey)).toEqual(["ses_1:start"]);
+    expect(await again.host.deliveries()).toEqual([]);
+    await expect(again.host.retryDead(dead!.id)).rejects.toMatchObject({ code: "DELIVERY_NOT_FOUND" });
+  });
+
   it("delivers rows left from a previous run after a restart", async () => {
     const outbox = new InMemoryOutboxStore();
     const before = new FakeIntegration("dh");
@@ -200,6 +218,8 @@ describe("IntegrationHost", () => {
       update: async () => undefined,
       pruneDead: async () => 0,
       pendingCounts: async () => ({}),
+      list: async () => [],
+      revive: async () => false,
     };
     const { feed, errors } = setup([new FakeIntegration()], broken);
     await feed(lifecycle[0]!);

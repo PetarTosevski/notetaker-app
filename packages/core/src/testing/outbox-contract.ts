@@ -7,6 +7,8 @@ import { contractSession } from "./session-store-contract.js";
 export interface OutboxStoreContractFixture {
   /** A fresh store, or (reopen: true) the same storage opened again. */
   makeStore(opts?: { reopen: boolean }): OutboxStore | Promise<OutboxStore>;
+  /** The store keeps rows across a reopen (files, databases). */
+  durable?: boolean;
 }
 
 const session = contractSession("ses_o", 1);
@@ -41,6 +43,29 @@ export function describeOutboxStoreContract(name: string, fixture: OutboxStoreCo
       expect(await store.pruneDead(5)).toBe(0); // too young
       expect(await store.pruneDead(20)).toBe(1);
       expect(await store.pendingCounts()).toEqual({ a: 1 });
+    });
+
+    it("lists every row and revives a dead one with the same delivery", async () => {
+      const store = await fixture.makeStore();
+      const [first, second] = await store.add([row("a", 1), row("a", 2)]);
+      await store.update(first!.id, { status: "dead", attempts: 30, nextAttemptAt: 500, lastError: "gone" });
+      expect((await store.list()).map((r) => [r.id, r.status])).toEqual([[first!.id, "dead"], [second!.id, "pending"]]);
+
+      expect(await store.revive(second!.id, 70)).toBe(false); // not dead
+      expect(await store.revive(999, 70)).toBe(false);
+      expect(await store.revive(first!.id, 70)).toBe(true);
+      // Back at the front of its queue, due now, with the same idempotency key.
+      expect((await store.heads())[0]).toMatchObject({ id: first!.id, status: "pending", attempts: 0, nextAttemptAt: 70, delivery: { idempotencyKey: "k1" } });
+      expect((await store.list())[0]?.lastError).toBeUndefined();
+    });
+
+    it.runIf(fixture.durable === true)("keeps a revived row across a reopen", async () => {
+      const store = await fixture.makeStore();
+      const [a] = await store.add([row("a", 1)]);
+      await store.update(a!.id, { status: "dead", attempts: 3, nextAttemptAt: 9, lastError: "x" });
+      await store.revive(a!.id, 40);
+      const again = await fixture.makeStore({ reopen: true });
+      expect((await again.heads()).map((r) => r.id)).toContain(a!.id);
     });
 
     it("keeps ids increasing after rows are removed", async () => {

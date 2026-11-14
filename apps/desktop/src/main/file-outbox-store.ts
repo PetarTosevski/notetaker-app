@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { Delivery } from "@notetaker/protocol";
-import { headsOf, systemClock, type Clock, type NewOutboxRow, type OutboxRow, type OutboxStore } from "@notetaker/core";
+import { headsOf, reviveRow, systemClock, type Clock, type NewOutboxRow, type OutboxRow, type OutboxStore } from "@notetaker/core";
 
 const Row = z.object({
   id: z.number().int().positive(),
@@ -81,6 +81,19 @@ export class FileOutboxStore implements OutboxStore {
       const counts: Record<string, number> = {};
       for (const r of file.rows) if (r.status === "pending") counts[r.integrationId] = (counts[r.integrationId] ?? 0) + 1;
       return counts;
+    });
+  }
+
+  list(): Promise<OutboxRow[]> {
+    return this.read((file) => [...file.rows].sort((a, b) => a.id - b.id).map((r) => structuredClone(r)));
+  }
+
+  revive(id: number, now: number): Promise<boolean> {
+    return this.mutate((file) => {
+      const i = file.rows.findIndex((r) => r.id === id && r.status === "dead");
+      if (i < 0) return { changed: false, result: false };
+      file.rows[i] = reviveRow(file.rows[i]!, now);
+      return { changed: true, result: true };
     });
   }
 

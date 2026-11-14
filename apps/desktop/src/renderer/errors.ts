@@ -25,6 +25,7 @@ const COPY: Partial<Record<NotetakerErrorCode, string>> = {
   INTEGRATION_FAILED: "An integration couldn't be reached. Updates are queued and will be retried.",
   INTEGRATION_REJECTED: "An integration refused an update (its access may have been revoked).",
   EXPORT_FAILED: "The file couldn't be saved there. Try another folder.",
+  DELIVERY_NOT_FOUND: "That delivery was already sent or removed.",
   INTEGRATION_UNKNOWN: "That app isn't installed any more. Pick another or keep the session private.",
   INPUT_INVALID: "That wasn't accepted. Check what you entered.",
 };
