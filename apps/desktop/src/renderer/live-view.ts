@@ -1,3 +1,4 @@
+import { channelName } from "@notetaker/core";
 import type { Session, TranscriptSegment } from "@notetaker/protocol";
 
 /** Time since the session started: until now while it runs, until it
@@ -44,5 +45,6 @@ export function segmentStarts(segments: readonly TranscriptSegment[]): ReadonlyM
 
 /** How a channel is labelled in the transcript. */
 export function channelLabel(channel: TranscriptSegment["channel"]): { label: string; className: string } {
-  return channel === "system" ? { label: "Call", className: "call" } : { label: "Room", className: "room" };
+  const label = channelName(channel);
+  return { label, className: label.toLowerCase() };
 }

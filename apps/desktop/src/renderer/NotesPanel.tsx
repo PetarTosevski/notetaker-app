@@ -21,7 +21,7 @@ function showSource(segmentId: string) {
   setTimeout(() => line?.classList.remove("flash"), 1200);
 }
 
-function Sections({ sections, starts, onShowSource }: { sections: readonly NoteSection[]; starts: ReadonlyMap<string, number>; onShowSource: () => void }) {
+export function Sections({ sections, starts, onShowSource }: { sections: readonly NoteSection[]; starts: ReadonlyMap<string, number>; onShowSource: () => void }) {
   const filled = sections.filter((s) => s.items.length > 0);
   if (filled.length === 0) return <p className="muted">Nothing noted yet.</p>;
   return (

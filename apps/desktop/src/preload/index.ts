@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { NotetakerEvent, WhisperStatus } from "@notetaker/protocol";
-import { IPC, type CommandResult, type NotetakerBridge, type QueryResult, type SettingsResult, type WhisperResult } from "../shared/bridge.js";
+import { IPC, type CommandResult, type ExportResult, type NotetakerBridge, type QueryResult, type SettingsResult, type WhisperResult } from "../shared/bridge.js";
 
 const bridge: NotetakerBridge = {
   command: (command) => ipcRenderer.invoke(IPC.command, command) as Promise<CommandResult>,
@@ -8,6 +8,7 @@ const bridge: NotetakerBridge = {
   query: (query) => ipcRenderer.invoke(IPC.query, query) as Promise<QueryResult>,
   settings: (command) => ipcRenderer.invoke(IPC.settings, command) as Promise<SettingsResult>,
   whisper: (command) => ipcRenderer.invoke(IPC.whisper, command) as Promise<WhisperResult>,
+  exportSession: (request) => ipcRenderer.invoke(IPC.export, request) as Promise<ExportResult>,
   onWhisperStatus: (listener) => {
     const handler = (_: unknown, status: WhisperStatus) => listener(status);
     ipcRenderer.on(IPC.whisperStatus, handler);

@@ -1,3 +1,4 @@
+export { formatDuration } from "@notetaker/core";
 import type { Session, SessionRecord } from "@notetaker/protocol";
 import { errorCopy } from "./errors.js";
 
@@ -18,14 +19,6 @@ export async function loadSession(id: string): Promise<{ record: SessionRecord }
 /** Recording length, when the session has both ends. */
 export function durationMs(s: Pick<Session, "startedAt" | "endedAt">): number | undefined {
   return s.startedAt !== undefined && s.endedAt !== undefined ? s.endedAt - s.startedAt : undefined;
-}
-
-/** "2 h 31 min", "39 min", "45 s". */
-export function formatDuration(ms: number): string {
-  const min = Math.floor(ms / 60_000);
-  if (min === 0) return `${Math.floor(ms / 1000)} s`;
-  const h = Math.floor(min / 60);
-  return h > 0 ? `${h} h ${min % 60} min` : `${min} min`;
 }
 
 /** How a stored session's status reads in lists. Sessions that never

@@ -177,6 +177,17 @@ export const SessionRecord = z.object({
 });
 export type SessionRecord = z.infer<typeof SessionRecord>;
 
+/** Save a stored session as a file (desktop UI → main). */
+export const ExportRequest = z.object({ sessionId: Id, format: z.enum(["markdown", "json"]) });
+export type ExportRequest = z.infer<typeof ExportRequest>;
+
+/** An exported session (.json), readable back by any version that knows
+ *  its schemaVersion (rule D2). */
+export const SessionExportFile = z.discriminatedUnion("schemaVersion", [
+  z.object({ format: z.literal("notetaker.session"), schemaVersion: z.literal(1), exportedAt: EpochMs, record: SessionRecord }),
+]);
+export type SessionExportFile = z.infer<typeof SessionExportFile>;
+
 /** Read-only questions a UI or integration can ask (local API, IPC). */
 export const NotetakerQuery = z.discriminatedUnion("type", [
   /** Newest first. */

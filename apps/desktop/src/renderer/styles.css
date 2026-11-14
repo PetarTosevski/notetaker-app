@@ -289,3 +289,17 @@ button.big { height: 56px; padding: 0 24px; border-radius: 12px; font-size: 18px
 }
 .setup h1 { margin-bottom: 8px; }
 @media (max-width: 900px) { .page { padding: 20px 16px; } }
+
+/* -------------------------------------------------------------- summary */
+.doc { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.doc-head { display: flex; flex-direction: column; gap: 10px; }
+.story-title { font-family: var(--story); font-size: 30px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; color: var(--ink2); font-size: 14px; }
+.doc .panel .overview { font-size: 16px; margin: 0 0 8px; }
+.story .note-section h3 { font-family: var(--story); }
+.failed { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 12px; border-radius: 8px; background: var(--rec-soft); }
+.transcript-doc { margin: 0 -12px; }
+.export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.facts-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
+.facts-list dt { color: var(--ink2); }
+.facts-list dd { margin: 0; font-family: var(--mono); }

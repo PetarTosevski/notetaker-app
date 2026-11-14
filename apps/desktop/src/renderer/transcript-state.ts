@@ -1,3 +1,4 @@
+export { formatOffset } from "@notetaker/core";
 import type { Channel, NotesUpdate, NotetakerEvent, PartialTranscript, Session, SessionRecord, Summary, TranscriptSegment } from "@notetaker/protocol";
 
 export interface TranscriptState {
@@ -68,16 +69,6 @@ export function reduceTranscript(state: TranscriptState, event: TranscriptAction
     case "summary.ready":
       return { ...state, summary: event.summary, error: state.error?.code.startsWith("SUMMARY_") ? undefined : state.error };
   }
-}
-
-/** "01:02:03" or "02:03" for an offset in ms. */
-export function formatOffset(ms: number): string {
-  const total = Math.floor(ms / 1000);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const two = (n: number) => String(n).padStart(2, "0");
-  return h > 0 ? `${two(h)}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`;
 }
 
 /** "mk, EN , en" → ["mk", "en"]. Invalid codes are left to the main

@@ -10,6 +10,7 @@ export const IPC = {
   query: "notetaker:query",
   whisper: "notetaker:whisper",
   whisperStatus: "notetaker:whisper-status",
+  export: "notetaker:export",
 } as const;
 
 export type CommandResult =
@@ -23,6 +24,11 @@ export type QueryResult =
 
 export type WhisperResult =
   | { ok: true; status: WhisperStatus }
+  | { ok: false; code: NotetakerErrorCode; message: string };
+
+/** saved: false when the user cancelled the save dialog. */
+export type ExportResult =
+  | { ok: true; saved: boolean }
   | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type SettingsResult =
@@ -41,6 +47,8 @@ export interface NotetakerBridge {
   settings(command: unknown): Promise<SettingsResult>;
   /** A WhisperCommand: install status, download a model, cancel. */
   whisper(command: unknown): Promise<WhisperResult>;
+  /** An ExportRequest: save a stored session as Markdown or JSON. */
+  exportSession(request: unknown): Promise<ExportResult>;
   /** Install progress; returns the unsubscribe function. */
   onWhisperStatus(listener: (status: WhisperStatus) => void): () => void;
   /** Returns the unsubscribe function. */

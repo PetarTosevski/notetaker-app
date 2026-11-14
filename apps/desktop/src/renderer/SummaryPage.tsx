@@ -1,0 +1,144 @@
+import { useMemo, useState } from "react";
+import type { SettingsView } from "@notetaker/protocol";
+import { channelLabel, segmentStarts } from "./live-view.js";
+import { Sections } from "./NotesPanel.js";
+import { errorCopy } from "./errors.js";
+import { durationMs, formatDuration, statusLabel } from "./sessions.js";
+import { formatOffset, type TranscriptState } from "./transcript-state.js";
+
+interface Props {
+  state: TranscriptState;
+  settings: SettingsView | undefined;
+  canRetry: boolean;
+  onRetrySummary: () => void;
+}
+
+const time = (ms: number | undefined) => (ms === undefined ? "–" : new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }));
+
+/** A finished session: summary, notes, transcript, export. */
+export function SummaryPage({ state, settings, canRetry, onRetrySummary }: Props) {
+  const { session, summary, notes, segments } = state;
+  const starts = useMemo(() => segmentStarts(segments), [segments]);
+  const [exportMessage, setExportMessage] = useState<string>();
+  if (!session) return null;
+
+  const status = statusLabel(session);
+  const ms = durationMs(session);
+  const story = session.profile === "ttrpg-session";
+  const profileTitle = settings?.profiles.find((p) => p.id === session.profile)?.title ?? session.profile;
+  const sharedWith = settings?.integrations.filter((a) => session.shareWith?.includes(a.id)).map((a) => a.title) ?? session.shareWith ?? [];
+
+  async function exportAs(format: "markdown" | "json") {
+    setExportMessage(undefined);
+    const r = await window.notetaker.exportSession({ sessionId: session!.id, format });
+    if (!r.ok) setExportMessage(errorCopy(r.code));
+    else if (r.saved) setExportMessage(format === "markdown" ? "Markdown file saved." : "JSON file saved.");
+  }
+
+  return (
+    <div className={`page ${story ? "story" : ""}`}>
+      <div className="page-grid">
+        <div className="doc">
+          <header className="doc-head">
+            <h1 className={story ? "story-title" : undefined}>{session.title || "Untitled session"}</h1>
+            <div className="meta">
+              <span className={`badge ${status.tone}`}>{status.label}</span>
+              <span>{new Date(session.startedAt ?? session.createdAt).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</span>
+              {ms !== undefined && <span>{formatDuration(ms)}</span>}
+              <span>{profileTitle}</span>
+              {session.languages.length > 0 && <span>Language: {session.languages.join(", ")}</span>}
+              <span>{session.channels.map((c) => channelLabel(c).label).join(" + ")}</span>
+            </div>
+          </header>
+
+          <section className="panel" aria-labelledby="summary-h">
+            <h2 id="summary-h">Summary</h2>
+            {summary ? (
+              <>
+                <p className="overview">{summary.overview}</p>
+                <Sections sections={summary.sections} starts={starts} onShowSource={() => undefined} />
+              </>
+            ) : canRetry ? (
+              <div className="failed">
+                <p>The summary couldn't be written. The transcript and notes are safe.</p>
+                <button className="primary" onClick={onRetrySummary}>
+                  Retry summary
+                </button>
+              </div>
+            ) : state.status === "finalizing" ? (
+              <p className="muted">Writing the summary…</p>
+            ) : (
+              <p className="muted">{settings?.claudeKeySet === false ? "No summary: notes were off (no Claude API key)." : "This session has no summary."}</p>
+            )}
+          </section>
+
+          {!summary && notes && (
+            <section className="panel" aria-labelledby="notes-h">
+              <h2 id="notes-h">Notes</h2>
+              <Sections sections={notes.sections} starts={starts} onShowSource={() => undefined} />
+            </section>
+          )}
+
+          <section className="panel" aria-labelledby="transcript-h">
+            <div className="panel-head">
+              <h2 id="transcript-h">Transcript</h2>
+              <span className="muted small">
+                {segments.length} {segments.length === 1 ? "line" : "lines"}
+              </span>
+            </div>
+            {segments.length === 0 ? (
+              <p className="muted">Nothing was transcribed.</p>
+            ) : (
+              <div className="transcript-doc">
+                {segments.map((s) => {
+                  const who = channelLabel(s.channel);
+                  return (
+                    <p key={s.id} id={`line-${s.id}`} className="line">
+                      <time>{formatOffset(s.startMs)}</time>
+                      <span className={`who ${who.className}`}>{who.label}</span>
+                      <span className="text">{s.text}</span>
+                    </p>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+
+        <aside className="side">
+          <section className="panel">
+            <h2>Export</h2>
+            <div className="export-actions">
+              <button onClick={() => void exportAs("markdown")}>Markdown (.md)</button>
+              <button onClick={() => void exportAs("json")}>JSON (.json)</button>
+            </div>
+            {exportMessage && (
+              <p role="status" className="muted small">
+                {exportMessage}
+              </p>
+            )}
+          </section>
+          <section className="panel">
+            <h2>{sharedWith.length > 0 ? `Sent to ${sharedWith.join(", ")}` : "Not shared"}</h2>
+            <p className="muted small">
+              {sharedWith.length > 0 ? "Notes went out live and the summary after the session. Audio never left this laptop." : "This session never left this laptop."}
+            </p>
+          </section>
+          <section className="panel">
+            <h2>Session</h2>
+            <dl className="facts-list">
+              <dt>Started</dt>
+              <dd>{time(session.startedAt)}</dd>
+              <dt>Ended</dt>
+              <dd>{time(session.endedAt)}</dd>
+              <dt>Notes updates</dt>
+              <dd>{notes?.version ?? 0}</dd>
+              <dt>Speech engine</dt>
+              <dd>{session.sttEngine}</dd>
+            </dl>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}

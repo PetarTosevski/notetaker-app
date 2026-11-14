@@ -3,6 +3,7 @@ import type { SettingsView } from "@notetaker/protocol";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { HistoryDialog } from "./HistoryDialog.js";
 import { StartPage, type StartForm } from "./StartPage.js";
+import { SummaryPage } from "./SummaryPage.js";
 import { loadSession } from "./sessions.js";
 import { NotesPanel } from "./NotesPanel.js";
 import { SettingsDialog } from "./SettingsDialog.js";
@@ -228,7 +229,7 @@ export function App() {
         )}
       </header>
 
-      {onSessionPage && (
+      {onSessionPage && !ended && (
         <div className="statusbar">
           <span className={`rec-pill ${pill.className}`} role="status">
             <span className="dot" aria-hidden />
@@ -307,6 +308,8 @@ export function App() {
             onShowHistory={() => setShowHistory(true)}
           />
         )
+      ) : ended ? (
+        <SummaryPage state={state} settings={settings} canRetry={canRetry} onRetrySummary={() => void retrySummary()} />
       ) : (
         <>
         <div className="tabs" role="tablist" aria-label="View">

@@ -46,6 +46,7 @@ export const summaryMessages = {
 
 export const storeMessages = {
   STORE_WRITE_FAILED: "Part of the session couldn't be saved to disk.",
+  EXPORT_FAILED: "The file couldn't be saved.",
 } as const satisfies Record<string, string>;
 
 export const integrationMessages = {

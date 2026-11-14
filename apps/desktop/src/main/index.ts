@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, desktopCapturer, ipcMain, safeStorage, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, safeStorage, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
 import { WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
@@ -21,6 +21,7 @@ import { jsonFile } from "./json-file.js";
 import { WavFileTap } from "./audio-tap.js";
 import { FileSessionStore } from "./file-session-store.js";
 import { SecretStore } from "./secrets.js";
+import { SessionExporter } from "./session-export.js";
 import { SettingsService } from "./settings.js";
 import { WhisperSetup } from "./whisper-setup.js";
 
@@ -209,6 +210,26 @@ ipcMain.handle(IPC.whisper, async (e, raw: unknown) => {
 ipcMain.handle(IPC.query, async (e, raw: unknown) => {
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
   return controller.query(raw);
+});
+
+const exporter = new SessionExporter({
+  store: { get: (id) => sessionStore().get(id) },
+  profiles,
+  clock: systemClock,
+  chooseFile: async (defaultName, format) => {
+    const options = {
+      defaultPath: join(app.getPath("documents"), defaultName),
+      filters: [format === "markdown" ? { name: "Markdown", extensions: ["md"] } : { name: "JSON", extensions: ["json"] }],
+    };
+    const r = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    return r.canceled ? undefined : r.filePath;
+  },
+  writeFile: (path, contents) => writeFile(path, contents, "utf8"),
+});
+
+ipcMain.handle(IPC.export, async (e, raw: unknown) => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  return exporter.handle(raw);
 });
 
 ipcMain.handle(IPC.settings, async (e, raw: unknown) => {

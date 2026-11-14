@@ -52,12 +52,12 @@ export class TranscriptStore {
   }
 }
 
+/** "01:02:03", or "02:03" under an hour, for an offset in ms. */
 export function formatOffset(ms: number): string {
   const total = Math.floor(ms / 1000);
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
-  const mm = String(m).padStart(2, "0");
-  const ss = String(s).padStart(2, "0");
-  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+  const two = (n: number) => String(n).padStart(2, "0");
+  return h > 0 ? `${two(h)}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`;
 }
