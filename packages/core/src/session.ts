@@ -83,6 +83,7 @@ export class RecordingSession {
       status: this.status,
       channels: [...this.options.channels],
       sttEngine: this.deps.engine.id,
+      ...(this.deps.engine.model !== undefined && { sttModel: this.deps.engine.model }),
       languages: [...(this.options.languages ?? [])],
       createdAt: this.createdAt,
       ...(this.options.workspaceId !== undefined && { workspaceId: this.options.workspaceId }),

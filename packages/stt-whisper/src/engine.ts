@@ -16,6 +16,8 @@ export interface WhisperEngineOptions {
   maxConsecutiveFailures?: number;
   /** Characters of recent text sent as Whisper's prompt, for continuity. */
   promptChars?: number;
+  /** The model whisper-server loaded, for people ("Large turbo"). */
+  model?: string;
 }
 
 /**
@@ -26,10 +28,13 @@ export interface WhisperEngineOptions {
 export class WhisperEngine implements SttEngine {
   readonly id = "whisper-local";
   readonly languages: readonly string[] = Object.keys(WHISPER_LANGUAGES);
+  readonly model: string | undefined;
   constructor(
     private readonly transcriber: WhisperTranscriber,
     private readonly options: WhisperEngineOptions = {},
-  ) {}
+  ) {
+    this.model = options.model;
+  }
 
   async open(options: SttStreamOptions, callbacks: SttCallbacks): Promise<SttStream> {
     return new WhisperStream(this.transcriber, this.options, options, callbacks);

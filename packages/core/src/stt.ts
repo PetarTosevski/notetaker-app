@@ -46,6 +46,8 @@ export interface SttStream {
 /** A speech-to-text backend (local Whisper, Deepgram, ...). */
 export interface SttEngine {
   readonly id: string;
+  /** Which model the engine runs, for people ("Large turbo"); optional. */
+  readonly model?: string | undefined;
   /** Language codes the engine can transcribe; omitted means any. A
    *  session with a code outside this list is refused before it starts. */
   readonly languages?: readonly string[];

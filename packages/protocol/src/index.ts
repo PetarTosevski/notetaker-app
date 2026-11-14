@@ -53,6 +53,9 @@ export const Session = z.object({
   status: SessionStatus,
   channels: z.array(Channel).min(1),
   sttEngine: z.string().min(1).max(64),
+  /** The engine's model, when it has one ("Large turbo"). Absent in
+   *  sessions recorded before 2026-11-14. */
+  sttModel: z.string().min(1).max(80).optional(),
   languages: SessionLanguages.default([]),
   createdAt: EpochMs,
   startedAt: EpochMs.optional(),

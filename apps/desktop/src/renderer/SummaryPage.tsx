@@ -135,6 +135,10 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary }: Props
               <dd>{notes?.version ?? 0}</dd>
               <dt>Speech engine</dt>
               <dd>{session.sttEngine}</dd>
+              <dt>Speech model</dt>
+              <dd>{session.sttModel ?? "not recorded"}</dd>
+              <dt>Audio</dt>
+              <dd>{session.channels.map((c) => channelLabel(c).label).join(" + ")}</dd>
             </dl>
           </section>
         </aside>

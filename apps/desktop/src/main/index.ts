@@ -23,6 +23,7 @@ import { WavFileTap } from "./audio-tap.js";
 import { FileSessionStore } from "./file-session-store.js";
 import { SecretStore } from "./secrets.js";
 import { Preferences } from "./preferences.js";
+import { modelName } from "./whisper-install.js";
 import { SessionExporter } from "./session-export.js";
 import { SettingsService } from "./settings.js";
 import { WhisperSetup } from "./whisper-setup.js";
@@ -227,7 +228,8 @@ const controller = new DesktopController({
     server ??= new WhisperServerProcess({ binary: install.binary, model: install.model });
     await server.start();
     const client = new WhisperServerClient({ baseUrl: server.baseUrl });
-    return STREAMING_STT ? new WhisperStreamingEngine(client) : new WhisperEngine(client, { interimMs: 1000 });
+    const model = modelName(install.model);
+    return STREAMING_STT ? new WhisperStreamingEngine(client, { model }) : new WhisperEngine(client, { interimMs: 1000, model });
   },
 });
 

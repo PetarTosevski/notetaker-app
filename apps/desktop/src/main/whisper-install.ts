@@ -10,6 +10,13 @@ export const MODEL_PREFERENCE = [
   "ggml-tiny.bin",
 ] as const;
 
+/** "ggml-large-v3-turbo-q5_0.bin" → "large-v3-turbo-q5_0": what a session
+ *  records as its speech model when the label isn't known. */
+export function modelName(path: string): string {
+  const file = path.split(/[\\/]/).at(-1) ?? path;
+  return file.replace(/^ggml-/, "").replace(/\.bin$/, "");
+}
+
 export type WhisperInstall =
   | { found: true; binary: string; model: string }
   | { found: false; dir: string; missing: ("binary" | "model")[] };

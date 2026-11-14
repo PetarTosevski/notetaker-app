@@ -23,6 +23,8 @@ export interface WhisperStreamingOptions {
   maxConsecutiveFailures?: number;
   /** Characters of finalized text sent as Whisper's prompt, for continuity. */
   promptChars?: number;
+  /** The model whisper-server loaded, for people ("Large turbo"). */
+  model?: string;
 }
 
 /**
@@ -39,10 +41,13 @@ export interface WhisperStreamingOptions {
 export class WhisperStreamingEngine implements SttEngine {
   readonly id = "whisper-local-streaming";
   readonly languages: readonly string[] = Object.keys(WHISPER_LANGUAGES);
+  readonly model: string | undefined;
   constructor(
     private readonly transcriber: WhisperTranscriber,
     private readonly options: WhisperStreamingOptions = {},
-  ) {}
+  ) {
+    this.model = options.model;
+  }
 
   async open(options: SttStreamOptions, callbacks: SttCallbacks): Promise<SttStream> {
     return new StreamingStream(this.transcriber, this.options, options, callbacks);

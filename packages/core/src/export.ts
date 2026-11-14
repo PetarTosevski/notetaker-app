@@ -39,6 +39,7 @@ export function toMarkdown(record: SessionRecord, opts: { profileTitle?: string 
   facts.push(`Profile: ${opts.profileTitle ?? session.profile}`);
   if (session.languages.length > 0) facts.push(`Languages: ${session.languages.join(", ")}`);
   facts.push(`Audio: ${session.channels.map(channelName).join(" + ")}`);
+  facts.push(`Speech: ${session.sttEngine}${session.sttModel === undefined ? "" : ` (${session.sttModel})`}`);
   out.push(...facts.map((f) => `- ${f}`), "");
 
   const sections = (list: readonly NoteSection[]) => {

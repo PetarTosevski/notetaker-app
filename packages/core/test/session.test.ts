@@ -187,6 +187,13 @@ describe("RecordingSession", () => {
     for (const e of events) expect(() => NotetakerEvent.parse(e)).not.toThrow();
   });
 
+  it("records the engine's model, and leaves it out when the engine has none", () => {
+    const base = new FakeSttEngine(SCRIPT);
+    const withModel: SttEngine = { id: base.id, model: "large-v3-turbo-q5_0", open: (o, cb) => base.open(o, cb) };
+    expect(setup(withModel).session.snapshot()).toMatchObject({ sttEngine: base.id, sttModel: "large-v3-turbo-q5_0" });
+    expect(setup().session.snapshot()).not.toHaveProperty("sttModel");
+  });
+
   it("unsubscribes", async () => {
     const { session } = setup();
     const seen: string[] = [];

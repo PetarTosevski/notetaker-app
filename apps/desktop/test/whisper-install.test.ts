@@ -1,9 +1,16 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { locateWhisper } from "../src/main/whisper-install.js";
+import { locateWhisper, modelName } from "../src/main/whisper-install.js";
 
 const dir = join("data", "whisper");
 const has = (...files: string[]) => (p: string) => files.map((f) => join(dir, f)).includes(p) || files.includes(p);
+
+describe("modelName", () => {
+  it("names a model file the way sessions record it", () => {
+    expect(modelName("C:\\Users\\p\\AppData\\Roaming\\Notetaker\\whisper\\ggml-large-v3-turbo-q5_0.bin")).toBe("large-v3-turbo-q5_0");
+    expect(modelName("/m/custom.bin")).toBe("custom");
+  });
+});
 
 describe("locateWhisper", () => {
   it("finds the binary and the best model in the install directory", () => {
