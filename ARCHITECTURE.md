@@ -143,8 +143,12 @@ Two complementary surfaces, both defined in `packages/protocol`:
    mid-session loses nothing.
 
    Built (2026-11-13): `IntegrationHost` (core) turns session events into
-   `Delivery` rows (protocol) for each integration that `accepts(session)`
-   (private by default) and implements the hook. Segments go in batches
+   `Delivery` rows (protocol) for each integration the session was shared
+   with and that `accepts(session)` and implements the hook. Private by
+   default (2026-11-14): `session.start` carries `shareWith` (integration
+   ids, default none), chosen on the Start screen; the host ignores every
+   integration not listed, and an id that isn't installed is refused with
+   `INTEGRATION_UNKNOWN`. Segments go in batches
    (20 segments or 5 s). Every row is written to the `OutboxStore` first
    and carries an idempotency key that never changes across retries
    (`<session>:start`, `<session>:segments:<first>-<last>`,

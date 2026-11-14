@@ -125,7 +125,7 @@ const settings = {
       createPairingCode: () => clients().createPairingCode(),
       list: () => clients().list(),
       revoke: (id) => clients().revoke(id),
-    }, { systemAudio: SYSTEM_AUDIO, micProcessing: MIC_PROCESSING }).handle(raw),
+    }, { systemAudio: SYSTEM_AUDIO, micProcessing: MIC_PROCESSING }, () => integrations.list()).handle(raw),
 };
 
 /** Installed integrations (dualityheart comes with mnt-kzr). */

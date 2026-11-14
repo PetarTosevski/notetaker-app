@@ -11,7 +11,10 @@ describeIntegrationContract("fake", {
   },
 });
 
-const session: Session = contractSession("ses_1", 1_000);
+/** Shared with every integration id these tests use. */
+const session: Session = contractSession("ses_1", 1_000, {
+  shareWith: ["fake", "flaky", "revoked", "good", "bad", "picky", "summary-only", "dh", "removed"],
+});
 const base = { sessionId: "ses_1", at: 0 };
 const seg = (seq: number) => ({ id: `seg_${seq}`, sessionId: "ses_1", seq, channel: "mic" as const, text: `Line ${seq}`, startMs: seq * 1000, endMs: seq * 1000 + 500 });
 
@@ -137,6 +140,29 @@ describe("IntegrationHost", () => {
     expect(picky.calls).toEqual([]);
     expect(summaryOnly.got).toEqual(["ses_1:summary"]);
     expect(await outbox.pendingCounts()).toEqual({});
+  });
+
+  it("keeps a session private unless it was shared with the integration", async () => {
+    const shared = new FakeIntegration("shared");
+    const other = new FakeIntegration("other");
+    const { feed } = setup([shared, other]);
+    const only = (s: Session) => ({ ...s, shareWith: ["shared"] });
+    await feed(...lifecycle.map((e) => ("session" in e && e.type === "session.started" ? { ...e, session: only(e.session) } : e)));
+    expect(shared.received.length).toBeGreaterThan(0);
+    expect(other.calls).toEqual([]);
+
+    const nobody = setup([new FakeIntegration("fake")]);
+    const priv = contractSession("ses_1", 1_000);
+    await nobody.feed({ type: "session.started", ...base, session: priv }, ...lifecycle.slice(1));
+    expect(await nobody.outbox.pendingCounts()).toEqual({});
+  });
+
+  it("lists installed integrations by id and title", () => {
+    const titled: Integration = { id: "dualityheart", title: "Dualityheart", accepts: () => true };
+    expect(setup([titled, new FakeIntegration("bare")]).host.list()).toEqual([
+      { id: "dualityheart", title: "Dualityheart" },
+      { id: "bare", title: "bare" },
+    ]);
   });
 
   it("delivers rows left from a previous run after a restart", async () => {

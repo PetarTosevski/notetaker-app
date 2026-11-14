@@ -17,6 +17,8 @@ export interface SessionOptions {
   sampleRate?: number;
   /** [] = auto-detect, [x] = force x, several = auto-detect among them. */
   languages?: string[];
+  /** Integrations that receive the session; none = private. */
+  shareWith?: string[];
 }
 
 export interface SessionDeps {
@@ -86,6 +88,7 @@ export class RecordingSession {
       ...(this.options.workspaceId !== undefined && { workspaceId: this.options.workspaceId }),
       ...(this.startedAt !== undefined && { startedAt: this.startedAt }),
       ...(this.endedAt !== undefined && { endedAt: this.endedAt }),
+      ...(this.options.shareWith && this.options.shareWith.length > 0 && { shareWith: [...this.options.shareWith] }),
     };
   }
 

@@ -40,6 +40,9 @@ export type SessionStatus = z.infer<typeof SessionStatus>;
 
 // ------------------------------------------------------------------- session
 
+/** An installed integration's id ("dualityheart"). */
+export const IntegrationId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "integration id");
+
 export const Session = z.object({
   id: Id,
   title: z.string().max(200),
@@ -54,6 +57,9 @@ export const Session = z.object({
   createdAt: EpochMs,
   startedAt: EpochMs.optional(),
   endedAt: EpochMs.optional(),
+  /** Integrations the user chose to send this session to. Absent or
+   *  empty = private: nothing leaves the laptop. */
+  shareWith: z.array(IntegrationId).max(16).optional(),
 });
 export type Session = z.infer<typeof Session>;
 
@@ -276,6 +282,8 @@ export const NotetakerCommand = z.discriminatedUnion("type", [
     profile: z.string().min(1).max(64).default("meeting"),
     channels: z.array(Channel).min(1).default(["mic"]),
     languages: SessionLanguages.default([]),
+    /** Installed integrations that receive this session; [] = private. */
+    shareWith: z.array(IntegrationId).max(16).default([]),
   }),
   z.object({ type: z.literal("session.pause"), sessionId: Id }),
   z.object({ type: z.literal("session.resume"), sessionId: Id }),
@@ -344,6 +352,8 @@ export const SettingsView = z.object({
    *  on the mic (development switch NOTETAKER_MIC_PROCESSING=0 turns it off). */
   micProcessing: z.boolean(),
   profiles: z.array(z.object({ id: z.string().min(1).max(64), title: z.string() })),
+  /** Installed integrations a session can be shared with. */
+  integrations: z.array(z.object({ id: IntegrationId, title: z.string() })),
   localApi: z.object({
     /** null when the API couldn't start (e.g. the port is taken). */
     port: z.number().int().nullable(),

@@ -240,13 +240,27 @@ describe("DesktopController", () => {
     expect((await store.get(id))?.session.status).toBe("failed");
   });
 
-  it("pushes the session to integrations through the outbox", async () => {
+  it("pushes a shared session to integrations through the outbox", async () => {
     const { controller, integration } = setup(undefined, new FakeSummarizer());
-    const { id } = await started(controller);
+    const r = await controller.command({ type: "session.start", shareWith: ["fake"] });
+    if (!r.ok) throw new Error(r.code);
+    const { id } = r.session;
+    expect(r.session.shareWith).toEqual(["fake"]);
     for (let i = 0; i < 10; i++) controller.audio(chunk());
     await controller.command({ type: "session.stop", sessionId: id });
     await controller.settled();
     await controller.tick();
     expect(integration.received.map((d) => d.kind)).toEqual(["session.start", "segments", "session.end", "summary"]);
+  });
+
+  it("keeps a session private by default and refuses unknown integrations", async () => {
+    const { controller, integration } = setup();
+    expect(await controller.command({ type: "session.start", shareWith: ["nope"] })).toMatchObject({ ok: false, code: "INTEGRATION_UNKNOWN" });
+    const { id, shareWith } = await started(controller);
+    expect(shareWith).toBeUndefined();
+    await controller.command({ type: "session.stop", sessionId: id });
+    await controller.settled();
+    await controller.tick();
+    expect(integration.calls).toEqual([]);
   });
 });

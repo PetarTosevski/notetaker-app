@@ -39,6 +39,7 @@ describe("SettingsService", () => {
           { id: "meeting", title: "Meeting" },
           { id: "ttrpg-session", title: "TTRPG session" },
         ],
+        integrations: [],
         localApi: { port: 47913, clients: [{ id: "cli_1", name: "dualityheart", origin: "https://dualityheart.com", createdAt: 1 }] },
       },
     });

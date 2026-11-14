@@ -2,6 +2,8 @@ import { systemClock, type NotetakerErrorCode } from "@notetaker/core";
 import type { SettingsView } from "@notetaker/protocol";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { HistoryDialog } from "./HistoryDialog.js";
+import { StartPage, type StartForm } from "./StartPage.js";
+import { loadSession } from "./sessions.js";
 import { NotesPanel } from "./NotesPanel.js";
 import { SettingsDialog } from "./SettingsDialog.js";
 import { useWhisperStatus, WhisperPanel } from "./WhisperPanel.js";
@@ -14,10 +16,9 @@ type LocalError = { code: NotetakerErrorCode; fatal: boolean } | undefined;
 
 export function App() {
   const [state, dispatch] = useReducer(reduceTranscript, initialTranscript);
-  const [title, setTitle] = useState("");
-  const [languages, setLanguages] = useState("");
-  const [profile, setProfile] = useState("meeting");
-  const [callAudio, setCallAudio] = useState(false);
+  const [form, setForm] = useState<StartForm>({ title: "", profile: "meeting", callAudio: false, languages: "", shareWith: [] });
+  /** The start form, or the open session (live, or opened from history). */
+  const [page, setPage] = useState<"start" | "session">("start");
   const [settings, setSettings] = useState<SettingsView>();
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -45,8 +46,11 @@ export function App() {
     const el = transcript.current;
     if (el && follow.following) el.scrollTop = el.scrollHeight;
   }, [state.segments.length, state.partials, follow.following]);
-  // A new or reopened session starts at the end.
-  useEffect(() => setFollow(FOLLOWING), [state.session?.id]);
+  // A new or reopened session is shown, starting at the end.
+  useEffect(() => {
+    setFollow(FOLLOWING);
+    if (state.session) setPage("session");
+  }, [state.session?.id]);
 
   // Stop the mic whenever the session stops listening (ended or failed).
   const live = state.status === "recording" || state.status === "paused";
@@ -128,10 +132,11 @@ export function App() {
     try {
       const result = await window.notetaker.command({
         type: "session.start",
-        title: title.trim() || "Untitled session",
-        channels: callAudio ? ["mic", "system"] : ["mic"],
-        profile,
-        languages: parseLanguages(languages),
+        title: form.title.trim() || "Untitled session",
+        channels: form.callAudio && settings?.systemAudio ? ["mic", "system"] : ["mic"],
+        profile: form.profile,
+        languages: parseLanguages(form.languages),
+        shareWith: form.shareWith,
       });
       // The mic starts when the session does (below), however it was started.
       if (!result.ok) setLocalError({ code: result.code, fatal: true });
@@ -185,6 +190,17 @@ export function App() {
             ? { className: "idle", label: "Stopped" }
             : { className: "idle", label: "Done" };
 
+  const onSessionPage = page === "session" && open;
+  const sharedWith = settings?.integrations.filter((a) => session?.shareWith?.includes(a.id)).map((a) => a.title) ?? [];
+
+  async function openStored(id: string) {
+    const r = await loadSession(id);
+    if ("message" in r) return setLocalError({ code: "SESSION_NOT_FOUND", fatal: false });
+    setLocalError(undefined);
+    dispatch({ type: "record.loaded", record: r.record });
+    setPage("session");
+  }
+
   return (
     <div className="app">
       <header className="appbar">
@@ -192,53 +208,27 @@ export function App() {
           <span className="brand-mark" aria-hidden />
           Notetaker
         </span>
-        {open && (
+        <nav aria-label="Main" className="nav">
+          <button aria-current={page === "start" ? "page" : undefined} disabled={live || state.status === "finalizing"} onClick={() => setPage("start")}>
+            New session
+          </button>
+          {open && (
+            <button aria-current={onSessionPage ? "page" : undefined} onClick={() => setPage("session")}>
+              {live ? "Live session" : "Session"}
+            </button>
+          )}
+          <button onClick={() => setShowHistory(true)}>History</button>
+          <button onClick={() => setShowSettings(true)}>Settings</button>
+        </nav>
+        {onSessionPage && (
           <>
             <span className={`session-title ${story ? "story" : ""}`}>{session.title}</span>
             {profileTitle && <span className={`badge ${story ? "gold" : ""}`}>{profileTitle}</span>}
           </>
         )}
-        <span className="spacer" />
-        {!live && state.status !== "finalizing" && <button onClick={() => setShowHistory(true)}>History</button>}
-        <button onClick={() => setShowSettings(true)}>Settings</button>
       </header>
 
-      {!live && state.status !== "finalizing" && (
-        <form
-          className="start"
-          aria-label="New session"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void start();
-          }}
-        >
-          <input aria-label="Session title" placeholder="Session title" value={title} onChange={(e) => setTitle(e.target.value)} />
-          <select aria-label="Notes profile" value={profile} onChange={(e) => setProfile(e.target.value)}>
-            {(settings?.profiles ?? [{ id: "meeting", title: "Meeting" }]).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.title}
-              </option>
-            ))}
-          </select>
-          {settings?.systemAudio && (
-            <label className="check" title="Also transcribe what the computer plays: the other side of a video call. Use headphones so voices aren't picked up twice.">
-              <input type="checkbox" checked={callAudio} onChange={(e) => setCallAudio(e.target.checked)} /> Call audio
-            </label>
-          )}
-          <input
-            aria-label="Languages"
-            className="langs"
-            placeholder="Languages: auto, or e.g. mk, en"
-            value={languages}
-            onChange={(e) => setLanguages(e.target.value)}
-          />
-          <button type="submit" className="record" disabled={busy}>
-            Start listening
-          </button>
-        </form>
-      )}
-
-      {open && (
+      {onSessionPage && (
         <div className="statusbar">
           <span className={`rec-pill ${pill.className}`} role="status">
             <span className="dot" aria-hidden />
@@ -278,6 +268,7 @@ export function App() {
           onOpen={(record) => {
             setLocalError(undefined);
             dispatch({ type: "record.loaded", record });
+            setPage("session");
             setShowHistory(false);
           }}
           onClose={() => setShowHistory(false)}
@@ -296,78 +287,94 @@ export function App() {
         </div>
       )}
 
-      <div className="tabs" role="tablist" aria-label="View">
-        <button role="tab" aria-selected={tab === "transcript"} onClick={() => setTab("transcript")}>
-          Transcript
-        </button>
-        <button role="tab" aria-selected={tab === "notes"} onClick={() => setTab("notes")}>
-          Notes
-        </button>
-      </div>
-      <div className="panes" data-tab={tab}>
-        <section className="transcript-pane" aria-label="Transcript">
-          <div className="pane-head">
-            <h2>Transcript</h2>
-            {session && session.languages.length > 0 && <span className="muted small">Language: {session.languages.join(", ")}</span>}
+      {!onSessionPage ? (
+        whisper && !whisper.ready ? (
+          <div className="page">
+            <div className="setup">
+              <h1>Set up speech recognition</h1>
+              <p className="muted">Notetaker turns speech into text on this laptop, so your audio never has to leave it. That needs one download; after that, listening works offline.</p>
+              <WhisperPanel status={whisper} onStatus={setWhisper} />
+            </div>
           </div>
-          <main
-            ref={transcript}
-            className="transcript"
-            aria-live="polite"
-            onScroll={(e) => setFollow((f) => onScrolled(f, isAtEnd(e.currentTarget), state.segments.length))}
-          >
-            {!live && state.segments.length === 0 && whisper && !whisper.ready ? (
-              <div className="setup">
-                <h2>Set up speech recognition</h2>
-                <p className="muted">Transcription runs on this computer with Whisper. Pick a model to download once.</p>
-                <WhisperPanel status={whisper} onStatus={setWhisper} />
-              </div>
-            ) : (
-              state.segments.length === 0 &&
-              partials.length === 0 && <p className="empty">{live ? "Listening…" : "Press Start listening to transcribe your microphone."}</p>
+        ) : (
+          <StartPage
+            form={form}
+            onChange={setForm}
+            onStart={() => void start()}
+            busy={busy}
+            settings={settings}
+            onOpenSession={(id) => void openStored(id)}
+            onShowHistory={() => setShowHistory(true)}
+          />
+        )
+      ) : (
+        <>
+        <div className="tabs" role="tablist" aria-label="View">
+          <button role="tab" aria-selected={tab === "transcript"} onClick={() => setTab("transcript")}>
+            Transcript
+          </button>
+          <button role="tab" aria-selected={tab === "notes"} onClick={() => setTab("notes")}>
+            Notes
+          </button>
+        </div>
+        <div className="panes" data-tab={tab}>
+          <section className="transcript-pane" aria-label="Transcript">
+            <div className="pane-head">
+              <h2>Transcript</h2>
+              {session && session.languages.length > 0 && <span className="muted small">Language: {session.languages.join(", ")}</span>}
+            </div>
+            <main
+              ref={transcript}
+              className="transcript"
+              aria-live="polite"
+              onScroll={(e) => setFollow((f) => onScrolled(f, isAtEnd(e.currentTarget), state.segments.length))}
+            >
+              {state.segments.length === 0 && partials.length === 0 && <p className="empty">{live ? "Listening…" : "Nothing was transcribed in this session."}</p>}
+              {state.segments.map((s) => {
+                const who = channelLabel(s.channel);
+                return (
+                  <p key={s.id} id={`line-${s.id}`} className="line">
+                    <time>{formatOffset(s.startMs)}</time>
+                    <span className={`who ${who.className}`}>{who.label}</span>
+                    <span className="text">
+                      {s.text}
+                      {s.language && <span className="lang">{s.language}</span>}
+                    </span>
+                  </p>
+                );
+              })}
+              {partials.map((p) => {
+                const who = channelLabel(p.channel);
+                return (
+                  <p key={`partial-${p.channel}`} className="line partial" aria-label="Still being heard">
+                    <time>hearing</time>
+                    <span className={`who ${who.className}`}>{who.label}</span>
+                    <span className="text">{p.text}</span>
+                  </p>
+                );
+              })}
+            </main>
+            {newLines > 0 && (
+              <button className="primary jump" onClick={jumpToLive}>
+                Jump to live · {newLines} new {newLines === 1 ? "line" : "lines"}
+              </button>
             )}
-            {state.segments.map((s) => {
-              const who = channelLabel(s.channel);
-              return (
-                <p key={s.id} id={`line-${s.id}`} className="line">
-                  <time>{formatOffset(s.startMs)}</time>
-                  <span className={`who ${who.className}`}>{who.label}</span>
-                  <span className="text">
-                    {s.text}
-                    {s.language && <span className="lang">{s.language}</span>}
-                  </span>
-                </p>
-              );
-            })}
-            {partials.map((p) => {
-              const who = channelLabel(p.channel);
-              return (
-                <p key={`partial-${p.channel}`} className="line partial" aria-label="Still being heard">
-                  <time>hearing</time>
-                  <span className={`who ${who.className}`}>{who.label}</span>
-                  <span className="text">{p.text}</span>
-                </p>
-              );
-            })}
-          </main>
-          {newLines > 0 && (
-            <button className="primary jump" onClick={jumpToLive}>
-              Jump to live · {newLines} new {newLines === 1 ? "line" : "lines"}
-            </button>
-          )}
-        </section>
-        <NotesPanel
-          state={state}
-          notesOn={settings?.claudeKeySet ?? false}
-          onOpenSettings={() => setShowSettings(true)}
-          onRetrySummary={() => void retrySummary()}
-          canRetry={canRetry}
-          onShowSource={() => setTab("transcript")}
-        />
-      </div>
+          </section>
+          <NotesPanel
+            state={state}
+            notesOn={settings?.claudeKeySet ?? false}
+            onOpenSettings={() => setShowSettings(true)}
+            onRetrySummary={() => void retrySummary()}
+            canRetry={canRetry}
+            onShowSource={() => setTab("transcript")}
+          />
+        </div>
+        </>
+      )}
       <footer className="footer">
         <span className="local">Audio stays on this laptop.</span>
         <span>Speech is turned into text locally{settings?.claudeKeySet ? "; transcript text goes to Claude for notes." : "."}</span>
+        {onSessionPage && <span className={sharedWith.length > 0 ? "send" : ""}>{sharedWith.length > 0 ? `Sending notes to ${sharedWith.join(", ")}` : "No app receives this session"}</span>}
       </footer>
     </div>
   );

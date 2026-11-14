@@ -16,9 +16,12 @@ type DeliveryOf<K extends DeliveryKind> = Extract<Delivery, { kind: K }>;
  */
 export interface Integration {
   readonly id: string;
-  /** Private by default: only sessions an integration accepts leave the
-   *  laptop (e.g. sessions linked to a dualityheart campaign). Decided once,
-   *  when the session starts. */
+  /** Shown when the user picks who a session is shared with. */
+  readonly title?: string;
+  /** Private by default: an integration only sees sessions the user shared
+   *  with it (Session.shareWith), and of those only the ones it accepts
+   *  (e.g. sessions linked to a dualityheart campaign). Decided once, when
+   *  the session starts. */
   accepts(session: Session): boolean;
   onSessionStart?(delivery: DeliveryOf<"session.start">): Promise<void>;
   onSegments?(delivery: DeliveryOf<"segments">): Promise<void>;
@@ -115,11 +118,17 @@ export class IntegrationHost {
     this.retry = deps.retry ?? DEFAULT_RETRY;
   }
 
+  /** Installed integrations, for the share choice at session start. */
+  list(): { id: string; title: string }[] {
+    return this.deps.integrations.map((i) => ({ id: i.id, title: i.title ?? i.id }));
+  }
+
   /** Feed every session event (and notes/summary events). */
   handle(event: NotetakerEvent): void {
     switch (event.type) {
       case "session.started": {
-        const targets = this.deps.integrations.filter((i) => i.accepts(event.session));
+        const shared = event.session.shareWith ?? [];
+        const targets = this.deps.integrations.filter((i) => shared.includes(i.id) && i.accepts(event.session));
         if (targets.length === 0) return;
         this.sessions.set(event.sessionId, { session: event.session, targets, buffer: [], bufferSince: 0 });
         this.enqueue(event.sessionId, "session.start", { kind: "session.start", idempotencyKey: `${event.sessionId}:start`, session: event.session });

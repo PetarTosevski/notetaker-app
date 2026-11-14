@@ -152,6 +152,8 @@ export class DesktopController {
       throw new NotetakerError("SESSION_ALREADY_ACTIVE");
     }
     const profile = this.deps.profiles.get(cmd.profile);
+    const installed = new Set(this.deps.integrations?.list().map((i) => i.id) ?? []);
+    if (cmd.shareWith.some((id) => !installed.has(id))) throw new NotetakerError("INTEGRATION_UNKNOWN");
     this.starting = true;
     try {
       const engine = await this.deps.makeEngine().catch((cause: unknown) => {
@@ -164,6 +166,7 @@ export class DesktopController {
           profile: cmd.profile,
           channels: cmd.channels,
           languages: cmd.languages,
+          shareWith: cmd.shareWith,
           ...(cmd.workspaceId !== undefined && { workspaceId: cmd.workspaceId }),
         },
         { engine, clock: this.deps.clock, ids: this.deps.ids },

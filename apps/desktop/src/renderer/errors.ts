@@ -24,6 +24,7 @@ const COPY: Partial<Record<NotetakerErrorCode, string>> = {
   STORE_WRITE_FAILED: "Part of this session couldn't be saved to disk. Check free space.",
   INTEGRATION_FAILED: "An integration couldn't be reached. Updates are queued and will be retried.",
   INTEGRATION_REJECTED: "An integration refused an update (its access may have been revoked).",
+  INTEGRATION_UNKNOWN: "That app isn't installed any more. Pick another or keep the session private.",
   INPUT_INVALID: "That wasn't accepted. Check what you entered.",
 };
 

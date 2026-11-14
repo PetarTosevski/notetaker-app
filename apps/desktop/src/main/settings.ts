@@ -21,6 +21,7 @@ export class SettingsService {
     private readonly profiles: ProfileRegistry,
     private readonly api: LocalApiControl,
     private readonly capture: { systemAudio: boolean; micProcessing: boolean } = { systemAudio: false, micProcessing: true },
+    private readonly integrations: () => { id: string; title: string }[] = () => [],
   ) {}
 
   async handle(raw: unknown): Promise<SettingsResult> {
@@ -55,6 +56,7 @@ export class SettingsService {
       systemAudio: this.capture.systemAudio,
       micProcessing: this.capture.micProcessing,
       profiles: this.profiles.ids().map((id) => ({ id, title: this.profiles.get(id).title })),
+      integrations: this.integrations(),
       localApi: { port: this.api.port(), clients: await this.api.list(), ...(pairing && { pairing }) },
     };
   }
