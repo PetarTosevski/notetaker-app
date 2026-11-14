@@ -1,4 +1,4 @@
-import type { WhisperStatus } from "@notetaker/protocol";
+import type { WhisperModelId, WhisperStatus } from "@notetaker/protocol";
 import { useEffect, useState } from "react";
 import { errorCopy } from "./errors.js";
 
@@ -17,10 +17,10 @@ export function useWhisperStatus(): [WhisperStatus | undefined, (s: WhisperStatu
 
 const mb = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;
 
-/** Pick a model and download it (plus whisper-server on Windows). */
+/** Pick a model: switch to an installed one, or download it (plus
+ *  whisper-server on Windows). A switch applies from the next session. */
 export function WhisperPanel({ status, onStatus }: { status: WhisperStatus; onStatus: (s: WhisperStatus) => void }) {
-  const firstMissing = status.options.find((o) => !o.installed)?.id ?? "base";
-  const [model, setModel] = useState(status.models.length === 0 ? "base" : firstMissing);
+  const [model, setModel] = useState<WhisperModelId>(status.options.find((o) => o.selected)?.id ?? "base");
   const [message, setMessage] = useState<string>();
   const { installing } = status;
 
@@ -46,7 +46,7 @@ export function WhisperPanel({ status, onStatus }: { status: WhisperStatus; onSt
           <label key={o.id} className="option">
             <input type="radio" name="whisper-model" value={o.id} checked={model === o.id} onChange={() => setModel(o.id)} />
             <span>
-              {o.label} <span className="muted">({mb(o.sizeBytes)}{o.installed ? ", installed" : ""})</span>
+              {o.label} <span className="muted">({mb(o.sizeBytes)}{o.selected ? ", in use" : o.installed ? ", downloaded" : ""})</span>
             </span>
           </label>
         ))}
@@ -59,12 +59,18 @@ export function WhisperPanel({ status, onStatus }: { status: WhisperStatus; onSt
           </span>
           <button onClick={() => void send({ type: "whisper.cancel" })}>Cancel</button>
         </div>
+      ) : choice?.installed ? (
+        <button className="primary" disabled={choice.selected || status.overridden} onClick={() => void send({ type: "whisper.select", model })}>
+          {choice.selected ? "In use" : "Use this model"}
+        </button>
       ) : (
-        <button className="primary" disabled={choice?.installed} onClick={() => void send({ type: "whisper.install", model })}>
-          {status.serverInstalled ? "Download model" : "Download Whisper"}
-          {choice && !choice.installed ? ` (${mb(choice.sizeBytes + (status.serverInstalled ? 0 : 9_000_000))})` : ""}
+        <button className="primary" onClick={() => void send({ type: "whisper.install", model })}>
+          {status.serverInstalled ? "Download and use" : "Download Whisper"}
+          {choice ? ` (${mb(choice.sizeBytes + (status.serverInstalled ? 0 : 9_000_000))})` : ""}
         </button>
       )}
+      {status.overridden && <p className="muted small">NOTETAKER_WHISPER_MODEL is set, so that model file is used instead.</p>}
+      {status.ready && !status.overridden && <p className="muted small">A new model is used from the next session on.</p>}
       {status.lastError && <p role="alert">{errorCopy(status.lastError)}</p>}
       {message && <p role="alert">{message}</p>}
       <p className="muted small">Downloads come from the official whisper.cpp release and model files and are checked before use. A stopped download continues where it left off.</p>

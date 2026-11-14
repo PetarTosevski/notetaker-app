@@ -70,7 +70,7 @@ export function SettingsDialog({ settings, onChange, onClose, whisper, onWhisper
         <h3>Speech recognition</h3>
         {whisper && (
           <>
-            <p className="muted">{whisper.ready ? `Using ${whisper.models[0] ?? "a custom model"}.` : "Not installed yet."}</p>
+            <p className="muted">{whisper.ready ? `Using ${whisper.options.find((o) => o.selected)?.label.split(":")[0] ?? "a custom model"}.` : "Not installed yet."}</p>
             <WhisperPanel status={whisper} onStatus={onWhisper} />
           </>
         )}

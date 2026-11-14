@@ -7,6 +7,7 @@ const COPY: Partial<Record<NotetakerErrorCode, string>> = {
   WHISPER_DOWNLOAD_CORRUPT: "The download was damaged and was deleted. Press Download to try again.",
   WHISPER_UNSUPPORTED_PLATFORM: "Whisper can't be downloaded automatically on this system.",
   WHISPER_INSTALL_BUSY: "A download is already running.",
+  WHISPER_MODEL_MISSING: "Download that model before switching to it.",
   STT_LANGUAGE_UNSUPPORTED: "Unknown language code. Use two-letter codes such as en, mk, or leave the box empty to detect the language.",
   STT_OPEN_FAILED: "Whisper couldn't start. Check that the model file is complete and not corrupted.",
   STT_STREAM_FAILED: "Transcription hit a problem. Recording continues; some words may be missing.",

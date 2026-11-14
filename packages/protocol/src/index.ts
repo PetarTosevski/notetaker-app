@@ -202,11 +202,18 @@ export type DeliveryKind = Delivery["kind"];
 
 // --------------------------------------------------------- whisper set-up
 
+/** Whisper models the app can download and switch between. */
+export const WhisperModelId = z.enum(["base", "small", "large-v3-turbo-q5_0"]);
+export type WhisperModelId = z.infer<typeof WhisperModelId>;
+
 /** Desktop UI requests about the local Whisper install (IPC). */
 export const WhisperCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("whisper.status") }),
-  z.object({ type: z.literal("whisper.install"), model: z.enum(["base", "small", "large-v3-turbo-q5_0"]) }),
+  /** Download a model; when it is done, it becomes the selected model. */
+  z.object({ type: z.literal("whisper.install"), model: WhisperModelId }),
   z.object({ type: z.literal("whisper.cancel") }),
+  /** Use an installed model from the next session on. */
+  z.object({ type: z.literal("whisper.select"), model: WhisperModelId }),
 ]);
 export type WhisperCommand = z.infer<typeof WhisperCommand>;
 
@@ -218,7 +225,18 @@ export const WhisperStatus = z.object({
   /** The app can download whisper-server for this system (Windows). */
   canDownloadServer: z.boolean(),
   serverInstalled: z.boolean(),
-  options: z.array(z.object({ id: z.string(), label: z.string(), sizeBytes: z.number().int(), installed: z.boolean() })),
+  options: z.array(
+    z.object({
+      id: WhisperModelId,
+      label: z.string(),
+      sizeBytes: z.number().int(),
+      installed: z.boolean(),
+      /** The model the next session uses. */
+      selected: z.boolean(),
+    }),
+  ),
+  /** A model file from NOTETAKER_WHISPER_MODEL replaces the selection (development). */
+  overridden: z.boolean(),
   installing: z
     .object({ phase: z.enum(["binary", "model"]), receivedBytes: z.number(), totalBytes: z.number() })
     .optional(),
@@ -226,6 +244,13 @@ export const WhisperStatus = z.object({
   lastError: z.string().optional(),
 });
 export type WhisperStatus = z.infer<typeof WhisperStatus>;
+
+/** preferences.json in the app's data folder: choices the user made in
+ *  Settings (rule D2: readers dispatch on schemaVersion). */
+export const PreferencesFile = z.discriminatedUnion("schemaVersion", [
+  z.object({ schemaVersion: z.literal(1), whisperModel: WhisperModelId.optional() }),
+]);
+export type PreferencesFile = z.infer<typeof PreferencesFile>;
 
 // --------------------------------------------------------------------- audio
 

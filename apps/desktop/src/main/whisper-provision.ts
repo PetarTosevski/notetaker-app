@@ -3,6 +3,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, mkdtemp, open, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { NotetakerError } from "@notetaker/core";
+import type { WhisperModelId } from "@notetaker/protocol";
 
 /** A file we download, pinned by URL, size and SHA-256 (supply chain:
  *  nothing unverified ever lands in the install folder). */
@@ -38,8 +39,8 @@ export const WHISPER_MODELS = {
     label: "Large turbo: most accurate, best with a fast CPU or GPU",
     pin: { url: `${HF}/ggml-large-v3-turbo-q5_0.bin`, sizeBytes: 574_041_195, sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2" },
   },
-} as const satisfies Record<string, { file: string; label: string; pin: PinnedFile }>;
-export type WhisperModelId = keyof typeof WHISPER_MODELS;
+} as const satisfies Record<WhisperModelId, { file: string; label: string; pin: PinnedFile }>;
+export type { WhisperModelId };
 
 export interface Progress {
   phase: "binary" | "model";

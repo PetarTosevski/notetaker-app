@@ -33,6 +33,11 @@ export class WhisperServerProcess {
     return this.child !== undefined && this.child.exitCode === null;
   }
 
+  /** The model file this server loads. */
+  get model(): string {
+    return this.opts.model;
+  }
+
   async start(): Promise<string> {
     if (this.running) return this.baseUrl;
     const port = await freePort();

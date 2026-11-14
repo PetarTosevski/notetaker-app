@@ -27,6 +27,7 @@ export const sttMessages = {
   WHISPER_DOWNLOAD_CORRUPT: "The Whisper download was damaged and was deleted. Try again.",
   WHISPER_UNSUPPORTED_PLATFORM: "Whisper can't be downloaded for this system; install whisper-server by hand.",
   WHISPER_INSTALL_BUSY: "Whisper is already being installed.",
+  WHISPER_MODEL_MISSING: "That Whisper model isn't downloaded yet.",
 } as const satisfies Record<string, string>;
 
 export const captureMessages = {

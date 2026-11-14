@@ -11,6 +11,12 @@ describe("locateWhisper", () => {
     expect(r).toEqual({ found: true, binary: join(dir, "whisper-server.exe"), model: join(dir, "ggml-small.bin") });
   });
 
+  it("uses the preferred model when it is installed, else the best one", () => {
+    const exists = has("whisper-server.exe", "ggml-base.bin", "ggml-small.bin");
+    expect(locateWhisper({ dir, platform: "win32", env: {}, exists, preferred: "ggml-base.bin" })).toMatchObject({ model: join(dir, "ggml-base.bin") });
+    expect(locateWhisper({ dir, platform: "win32", env: {}, exists, preferred: "ggml-tiny.bin" })).toMatchObject({ model: join(dir, "ggml-small.bin") });
+  });
+
   it("uses the platform's binary name", () => {
     const r = locateWhisper({ dir, platform: "linux", env: {}, exists: has("whisper-server", "ggml-tiny.bin") });
     expect(r).toMatchObject({ found: true, binary: join(dir, "whisper-server") });

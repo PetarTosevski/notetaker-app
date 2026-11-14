@@ -12,7 +12,7 @@ import { app, BrowserWindow, desktopCapturer, ipcMain, safeStorage, session as e
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
 import { WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
-import { LOCAL_API_PORT, type NotetakerEvent } from "@notetaker/protocol";
+import { LOCAL_API_PORT, PreferencesFile, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { IPC } from "../shared/bridge.js";
 import { DesktopController } from "./controller.js";
@@ -22,7 +22,6 @@ import { WavFileTap } from "./audio-tap.js";
 import { FileSessionStore } from "./file-session-store.js";
 import { SecretStore } from "./secrets.js";
 import { SettingsService } from "./settings.js";
-import { locateWhisper } from "./whisper-install.js";
 import { WhisperSetup } from "./whisper-setup.js";
 
 let win: BrowserWindow | undefined;
@@ -102,6 +101,7 @@ function whisper(): WhisperSetup {
       platform: process.platform,
       env: process.env,
       exists: existsSync,
+      preferences: jsonFile(join(app.getPath("userData"), "preferences.json"), PreferencesFile, (m) => console.warn(m)),
       // Windows 10+ ships bsdtar as tar.exe, which unpacks zip files.
       extractZip: async (zip, into) => {
         const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
@@ -170,15 +170,15 @@ const controller = new DesktopController({
   ids: randomIds,
   emit: broadcast,
   makeEngine: async () => {
-    const install = locateWhisper({
-      dir: join(app.getPath("userData"), "whisper"),
-      platform: process.platform,
-      env: process.env,
-      exists: existsSync,
-    });
+    const install = await whisper().locate();
     if (!install.found) {
       console.warn(`whisper: missing ${install.missing.join(" and ")} in ${install.dir}`);
       throw new NotetakerError("STT_ENGINE_MISSING");
+    }
+    // A model switched in Settings takes effect here, at the next session.
+    if (server && (server.model !== install.model)) {
+      await server.stop();
+      server = undefined;
     }
     server ??= new WhisperServerProcess({ binary: install.binary, model: install.model });
     await server.start();

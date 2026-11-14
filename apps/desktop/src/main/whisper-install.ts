@@ -20,15 +20,19 @@ export interface LocateOptions {
   platform: NodeJS.Platform;
   env: Readonly<Record<string, string | undefined>>;
   exists: (path: string) => boolean;
+  /** Model file the user selected; used when it is present. */
+  preferred?: string | undefined;
 }
 
 /**
- * Finds whisper-server and a model. NOTETAKER_WHISPER_BIN and
+ * Finds whisper-server and a model: the preferred one when it is present,
+ * else the best one installed. NOTETAKER_WHISPER_BIN and
  * NOTETAKER_WHISPER_MODEL override the install directory (development).
  */
-export function locateWhisper({ dir, platform, env, exists }: LocateOptions): WhisperInstall {
+export function locateWhisper({ dir, platform, env, exists, preferred }: LocateOptions): WhisperInstall {
   const binary = env.NOTETAKER_WHISPER_BIN ?? join(dir, platform === "win32" ? "whisper-server.exe" : "whisper-server");
-  const model = env.NOTETAKER_WHISPER_MODEL ?? MODEL_PREFERENCE.map((m) => join(dir, m)).find(exists);
+  const candidates = [...(preferred !== undefined ? [preferred] : []), ...MODEL_PREFERENCE].map((m) => join(dir, m));
+  const model = env.NOTETAKER_WHISPER_MODEL ?? candidates.find(exists);
 
   const missing: ("binary" | "model")[] = [];
   if (!exists(binary)) missing.push("binary");
