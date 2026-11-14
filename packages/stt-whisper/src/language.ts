@@ -1,3 +1,5 @@
+import type { TranscribeRequest, TranscribeResult, WhisperTranscriber } from "./transcriber.js";
+
 /**
  * How a session's language choice maps onto Whisper requests.
  *
@@ -43,4 +45,18 @@ export function decideLanguage(
     }
   }
   return { kind: "retry", language: best };
+}
+
+/** Transcribes one clip under the session's language rule: one request,
+ *  plus a retry in the best listed language when Whisper detected another. */
+export async function transcribeInLanguages(
+  transcriber: WhisperTranscriber,
+  req: Omit<TranscribeRequest, "language">,
+  allowed: readonly string[],
+): Promise<TranscribeResult> {
+  const requested = initialLanguage(allowed);
+  let result = await transcriber.transcribe({ ...req, language: requested });
+  const decision = decideLanguage(allowed, requested, result.language, result.languageProbabilities);
+  if (decision.kind === "retry") result = await transcriber.transcribe({ ...req, language: decision.language });
+  return { ...result, language: decision.language ?? result.language };
 }

@@ -51,7 +51,13 @@ apps/
   recording must survive the main window closing.
 - **Local Whisper:** main runs whisper.cpp's `whisper-server` on a free
   `127.0.0.1` port and talks to it over HTTP (`packages/stt-whisper`); an
-  energy segmenter cuts audio into utterances at pauses.
+  energy segmenter cuts audio into utterances at pauses, and a long one in
+  the quietest gap before 25 s, never at a fixed point mid-word.
+  Experimental alternative (`NOTETAKER_STT_MODE=streaming`, dev only):
+  `WhisperStreamingEngine` re-transcribes a growing buffer, finalizes the
+  words two passes agree on and trims only after finalized words. It costs
+  more CPU; large-v3-turbo on 4 CPU threads ran at ~1× real time on an 11 s
+  clip (2026-11-14), so it is not the default.
 - **Video-call audio (other participants):** Electron system-audio loopback
   (`setDisplayMediaRequestHandler` with `audio: 'loopback'`) on Windows.
   Built (2026-11-13): the *Call audio* option starts the session with

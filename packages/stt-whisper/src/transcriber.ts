@@ -10,8 +10,17 @@ export interface TranscribeRequest {
   prompt?: string;
 }
 
+/** One word with its time inside the clip. */
+export interface TimedWord {
+  text: string;
+  startMs: number;
+  endMs: number;
+}
+
 export interface TranscribeResult {
   text: string;
+  /** Word timings, when the backend gives them. */
+  words?: TimedWord[];
   /** Detected (auto) or requested language code. */
   language: string | undefined;
   languageProbabilities: Record<string, number> | undefined;
@@ -25,6 +34,9 @@ export interface WhisperTranscriber {
 // whisper-server's verbose_json, only the fields we use (validated: rule D1).
 const VerboseJson = z.object({
   text: z.string(),
+  segments: z
+    .array(z.object({ words: z.array(z.object({ word: z.string(), start: z.number(), end: z.number() })).optional() }))
+    .optional(),
   language_probabilities: z.record(z.string(), z.number()).optional(),
 });
 
@@ -68,8 +80,10 @@ export class WhisperServerClient implements WhisperTranscriber {
     if (!res.ok) throw new Error(`whisper-server answered ${res.status}`);
     const body = VerboseJson.parse(await res.json());
     const probs = body.language_probabilities;
+    const words = body.segments && toWords(body.segments.flatMap((seg) => seg.words ?? []));
     return {
       text: cleanText(body.text),
+      ...(words && { words }),
       language: req.language !== "auto" ? req.language : mostLikely(probs),
       languageProbabilities: probs,
     };
@@ -86,6 +100,26 @@ function mostLikely(probs: Record<string, number> | undefined): string | undefin
     }
   }
   return best;
+}
+
+/** whisper.cpp's "words" are tokens: " Amer", "icans", ",". A token that
+ *  doesn't start with a space continues the word before it. Non-speech
+ *  marks and special tokens ("[_BEG_]") are dropped. */
+export function toWords(tokens: readonly { word: string; start: number; end: number }[]): TimedWord[] {
+  const out: TimedWord[] = [];
+  for (const t of tokens) {
+    if (/^\s*\[_/.test(t.word)) continue;
+    const startMs = Math.round(t.start * 1000);
+    const endMs = Math.round(t.end * 1000);
+    const last = out.at(-1);
+    if (last && !/^\s/.test(t.word)) {
+      last.text += t.word;
+      last.endMs = Math.max(last.endMs, endMs);
+    } else {
+      out.push({ text: t.word.trim(), startMs, endMs });
+    }
+  }
+  return out.filter((w) => cleanText(w.text) !== "").map((w) => ({ ...w, text: cleanText(w.text) }));
 }
 
 /** Whisper marks non-speech as "[BLANK_AUDIO]", "(music)", "[Music]", "*laughs*". */

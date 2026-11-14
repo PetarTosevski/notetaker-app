@@ -62,6 +62,7 @@ export class FakeTranscriber implements WhisperTranscriber {
     if (reply instanceof Error) throw reply;
     return {
       text: reply.text ?? "hello",
+      ...(reply.words && { words: reply.words }),
       language: reply.language ?? (req.language === "auto" ? undefined : req.language),
       languageProbabilities: reply.languageProbabilities,
     };

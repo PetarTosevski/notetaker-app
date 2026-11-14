@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, desktopCapturer, ipcMain, safeStorage, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
-import { WhisperEngine, WhisperServerClient, WhisperServerProcess } from "@notetaker/stt-whisper";
+import { WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
 import { LOCAL_API_PORT, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeSummarizer } from "@notetaker/summarizer-claude";
@@ -32,9 +32,12 @@ const SYSTEM_AUDIO = process.platform === "win32";
 /** Development switches for tuning transcription (ignored in installed builds):
  *  NOTETAKER_SAVE_AUDIO=1 keeps each session's audio as WAV next to its
  *  transcript; NOTETAKER_MIC_PROCESSING=0 records the mic without the
- *  browser's echo cancellation, noise suppression and auto gain. */
+ *  browser's echo cancellation, noise suppression and auto gain;
+ *  NOTETAKER_STT_MODE=streaming transcribes with WhisperStreamingEngine
+ *  (re-transcribes a growing buffer, no fixed clips) instead of clips. */
 const SAVE_AUDIO = !app.isPackaged && process.env.NOTETAKER_SAVE_AUDIO === "1";
 const MIC_PROCESSING = app.isPackaged || process.env.NOTETAKER_MIC_PROCESSING !== "0";
+const STREAMING_STT = !app.isPackaged && process.env.NOTETAKER_STT_MODE === "streaming";
 let server: WhisperServerProcess | undefined;
 
 const profiles = new ProfileRegistry(builtInProfiles);
@@ -179,7 +182,8 @@ const controller = new DesktopController({
     }
     server ??= new WhisperServerProcess({ binary: install.binary, model: install.model });
     await server.start();
-    return new WhisperEngine(new WhisperServerClient({ baseUrl: server.baseUrl }), { interimMs: 1000 });
+    const client = new WhisperServerClient({ baseUrl: server.baseUrl });
+    return STREAMING_STT ? new WhisperStreamingEngine(client) : new WhisperEngine(client, { interimMs: 1000 });
   },
 });
 

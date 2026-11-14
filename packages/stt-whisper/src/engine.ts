@@ -1,6 +1,6 @@
 import type { Channel } from "@notetaker/protocol";
 import { NotetakerError, type AudioFrame, type SttCallbacks, type SttEngine, type SttStream, type SttStreamOptions } from "@notetaker/core";
-import { decideLanguage, initialLanguage } from "./language.js";
+import { transcribeInLanguages } from "./language.js";
 import { WHISPER_LANGUAGES } from "./languages.js";
 import { UtteranceSegmenter, type SegmenterConfig, type Utterance } from "./segmenter.js";
 import type { WhisperTranscriber } from "./transcriber.js";
@@ -147,14 +147,9 @@ class WhisperStream implements SttStream {
     const prompt = state.recentText.trim();
     const base = { wav, durationMs, ...(prompt !== "" && { prompt }) };
     try {
-      const requested = initialLanguage(this.stream.languages);
-      let result = await this.transcriber.transcribe({ ...base, language: requested });
-      const decision = decideLanguage(this.stream.languages, requested, result.language, result.languageProbabilities);
-      if (decision.kind === "retry") {
-        result = await this.transcriber.transcribe({ ...base, language: decision.language });
-      }
+      const result = await transcribeInLanguages(this.transcriber, base, this.stream.languages);
       this.failures = 0;
-      return { text: result.text, language: decision.language ?? result.language };
+      return { text: result.text, language: result.language };
     } catch (e) {
       this.failures++;
       if (this.closed) return undefined;

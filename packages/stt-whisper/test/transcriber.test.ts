@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { audioContextFor, cleanText, WhisperServerClient } from "../src/index.js";
+import { audioContextFor, cleanText, toWords, WhisperServerClient } from "../src/index.js";
 
 function server(status: number, body: unknown) {
   const calls: { url: string; form: FormData }[] = [];
@@ -46,6 +46,30 @@ describe("WhisperServerClient", () => {
     await expect(down.transcribe(req)).rejects.toThrow();
     const odd = new WhisperServerClient({ baseUrl: "http://x", fetch: server(200, { txt: 1 }).fetch });
     await expect(odd.transcribe(req)).rejects.toThrow();
+  });
+});
+
+describe("word timings", () => {
+  it("are read from verbose_json segments", async () => {
+    const s = server(200, {
+      text: " Fellow Americans,",
+      segments: [{ words: [{ word: " Fellow", start: 0.1, end: 0.4 }, { word: " Amer", start: 0.5, end: 0.7 }, { word: "icans", start: 0.7, end: 1.0 }, { word: ",", start: 1.0, end: 1.05 }] }],
+    });
+    const client = new WhisperServerClient({ baseUrl: "http://127.0.0.1:1234", fetch: s.fetch });
+    const result = await client.transcribe(req);
+    expect(result.words).toEqual([
+      { text: "Fellow", startMs: 100, endMs: 400 },
+      { text: "Americans,", startMs: 500, endMs: 1050 },
+    ]);
+  });
+
+  it("drop special tokens and non-speech marks", () => {
+    const words = toWords([
+      { word: "[_BEG_]", start: 0, end: 0 },
+      { word: " [Music]", start: 0, end: 1 },
+      { word: " Hi", start: 1, end: 1.2 },
+    ]);
+    expect(words).toEqual([{ text: "Hi", startMs: 1000, endMs: 1200 }]);
   });
 });
 
