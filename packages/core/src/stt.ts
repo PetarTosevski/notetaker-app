@@ -46,6 +46,9 @@ export interface SttStream {
 /** A speech-to-text backend (local Whisper, Deepgram, ...). */
 export interface SttEngine {
   readonly id: string;
+  /** Language codes the engine can transcribe; omitted means any. A
+   *  session with a code outside this list is refused before it starts. */
+  readonly languages?: readonly string[];
   open(options: SttStreamOptions, callbacks: SttCallbacks): Promise<SttStream>;
 }
 

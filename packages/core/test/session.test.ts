@@ -108,6 +108,13 @@ describe("RecordingSession", () => {
     expect(errorCode(catchSync(() => session.pushAudio(sys)))).toBe("STT_BAD_CHANNEL");
   });
 
+  it("refuses language codes the engine doesn't know, before anything happens", () => {
+    const engine: SttEngine = { id: "fake", languages: ["en", "mk"], open: () => Promise.reject(new Error("unused")) };
+    expect(errorCode(catchSync(() => setup(engine, { languages: ["eng", "mk"] })))).toBe("STT_LANGUAGE_UNSUPPORTED");
+    expect(setup(engine, { languages: ["mk"] }).session.currentStatus).toBe("idle");
+    expect(setup(new FakeSttEngine(SCRIPT), { languages: ["anything"] }).session.currentStatus).toBe("idle");
+  });
+
   it("fails the session with STT_OPEN_FAILED when the engine can't start", async () => {
     const broken: SttEngine = { id: "broken", open: () => Promise.reject(new Error("no model")) };
     const { session, events } = setup(broken);

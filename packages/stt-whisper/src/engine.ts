@@ -1,6 +1,7 @@
 import type { Channel } from "@notetaker/protocol";
 import { NotetakerError, type AudioFrame, type SttCallbacks, type SttEngine, type SttStream, type SttStreamOptions } from "@notetaker/core";
 import { decideLanguage, initialLanguage } from "./language.js";
+import { WHISPER_LANGUAGES } from "./languages.js";
 import { UtteranceSegmenter, type SegmenterConfig, type Utterance } from "./segmenter.js";
 import type { WhisperTranscriber } from "./transcriber.js";
 import { encodeWav } from "./wav.js";
@@ -24,6 +25,7 @@ export interface WhisperEngineOptions {
  */
 export class WhisperEngine implements SttEngine {
   readonly id = "whisper-local";
+  readonly languages: readonly string[] = Object.keys(WHISPER_LANGUAGES);
   constructor(
     private readonly transcriber: WhisperTranscriber,
     private readonly options: WhisperEngineOptions = {},

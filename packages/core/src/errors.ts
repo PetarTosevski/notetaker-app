@@ -22,6 +22,7 @@ export const sttMessages = {
   STT_STREAM_FAILED: "The speech-to-text engine stopped working.",
   STT_BAD_CHANNEL: "Audio arrived for a channel the session doesn't record.",
   STT_ENGINE_MISSING: "The speech-to-text engine isn't installed.",
+  STT_LANGUAGE_UNSUPPORTED: "The speech-to-text engine doesn't know one of the chosen languages.",
   WHISPER_DOWNLOAD_FAILED: "The Whisper download stopped. Try again to continue where it left off.",
   WHISPER_DOWNLOAD_CORRUPT: "The Whisper download was damaged and was deleted. Try again.",
   WHISPER_UNSUPPORTED_PLATFORM: "Whisper can't be downloaded for this system; install whisper-server by hand.",

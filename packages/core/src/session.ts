@@ -58,6 +58,11 @@ export class RecordingSession {
     private readonly options: SessionOptions,
     private readonly deps: SessionDeps,
   ) {
+    const known = deps.engine.languages;
+    const unknown = known && (options.languages ?? []).filter((code) => !known.includes(code));
+    if (unknown && unknown.length > 0) {
+      throw new NotetakerError("STT_LANGUAGE_UNSUPPORTED", `Unknown language code: ${unknown.join(", ")}.`);
+    }
     this.id = deps.ids.next("ses");
     this.createdAt = deps.clock.now();
   }

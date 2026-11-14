@@ -113,6 +113,12 @@ describe("DesktopController", () => {
     expect(await crashed.controller.command({ type: "session.start" })).toMatchObject({ ok: false, code: "STT_OPEN_FAILED" });
   });
 
+  it("refuses an unknown language code without creating a session, and starts after a fix", async () => {
+    const { controller } = setup(async () => Object.assign(new FakeSttEngine([]), { languages: ["en", "mk"] }));
+    expect(await controller.command({ type: "session.start", languages: ["eng", "mk"] })).toMatchObject({ ok: false, code: "STT_LANGUAGE_UNSUPPORTED" });
+    expect(await controller.command({ type: "session.start", languages: ["en", "mk"] })).toMatchObject({ ok: true });
+  });
+
   it("drops audio that is invalid, at the wrong rate, for another channel, or without a session", async () => {
     const { controller } = setup();
     expect(controller.audio(chunk())).toBe(false);

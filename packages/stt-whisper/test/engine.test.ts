@@ -26,6 +26,13 @@ async function open(
 const twoSentences = () => join(quiet(300), tone(1000), quiet(1000), tone(1000), quiet(1000));
 
 describe("WhisperEngine", () => {
+  it("lists Whisper's two-letter language codes, so sessions can refuse others", () => {
+    const { languages } = new WhisperEngine(new FakeTranscriber([]));
+    expect(languages).toContain("mk");
+    expect(languages).toContain("en");
+    expect(languages).not.toContain("eng");
+  });
+
   it("transcribes each utterance as a WAV clip and emits finals in order", async () => {
     const t = new FakeTranscriber([{ text: "one" }, { text: "two" }]);
     const { s, results, errors } = await open(t);
