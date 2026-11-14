@@ -47,3 +47,24 @@ describe("transcript labels", () => {
     expect(segmentStarts([seg("seg_a", 10), seg("seg_b", 20)]).get("seg_b")).toBe(20);
   });
 });
+
+describe("history filters", async () => {
+  const { countByProfile, filterSessions, statusLabel } = await import("../src/renderer/sessions.js");
+  const list = [
+    { title: "The Hollow Lantern, session 7", profile: "ttrpg-session" },
+    { title: "Weekly product sync", profile: "meeting" },
+    { title: "Vendor call", profile: "meeting" },
+  ];
+
+  it("filters by profile and by title, ignoring case", () => {
+    expect(filterSessions(list, { query: "", profile: "meeting" }).map((s) => s.title)).toEqual(["Weekly product sync", "Vendor call"]);
+    expect(filterSessions(list, { query: "  LANTERN ", profile: "all" })).toHaveLength(1);
+    expect(filterSessions(list, { query: "lantern", profile: "meeting" })).toEqual([]);
+  });
+
+  it("counts sessions per profile and names statuses", () => {
+    expect(countByProfile(list).get("meeting")).toBe(2);
+    expect(statusLabel({ status: "done" }).label).toBe("Done");
+    expect(statusLabel({ status: "recording" })).toEqual({ label: "Interrupted", tone: "warn" });
+  });
+});

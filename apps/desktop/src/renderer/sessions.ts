@@ -28,3 +28,17 @@ export function statusLabel(s: Pick<Session, "status">): { label: string; tone: 
   if (s.status === "failed") return { label: "Failed", tone: "err" };
   return { label: "Interrupted", tone: "warn" };
 }
+
+/** Sessions matching a search (title, case-insensitive) and a profile
+ *  ("all" for any). */
+export function filterSessions<S extends Pick<Session, "title" | "profile">>(sessions: readonly S[], { query, profile }: { query: string; profile: string }): S[] {
+  const q = query.trim().toLocaleLowerCase();
+  return sessions.filter((s) => (profile === "all" || s.profile === profile) && (q === "" || s.title.toLocaleLowerCase().includes(q)));
+}
+
+/** How many sessions each profile has. */
+export function countByProfile(sessions: readonly Pick<Session, "profile">[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const s of sessions) counts.set(s.profile, (counts.get(s.profile) ?? 0) + 1);
+  return counts;
+}

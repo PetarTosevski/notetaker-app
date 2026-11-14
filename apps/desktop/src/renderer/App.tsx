@@ -1,7 +1,7 @@
 import { systemClock, type NotetakerErrorCode } from "@notetaker/core";
 import type { SettingsView } from "@notetaker/protocol";
 import { useEffect, useReducer, useRef, useState } from "react";
-import { HistoryDialog } from "./HistoryDialog.js";
+import { HistoryPage } from "./HistoryPage.js";
 import { StartPage, type StartForm } from "./StartPage.js";
 import { SummaryPage } from "./SummaryPage.js";
 import { loadSession } from "./sessions.js";
@@ -19,10 +19,9 @@ export function App() {
   const [state, dispatch] = useReducer(reduceTranscript, initialTranscript);
   const [form, setForm] = useState<StartForm>({ title: "", profile: "meeting", callAudio: false, languages: "", shareWith: [] });
   /** The start form, or the open session (live, or opened from history). */
-  const [page, setPage] = useState<"start" | "session">("start");
+  const [page, setPage] = useState<"start" | "session" | "history">("start");
   const [settings, setSettings] = useState<SettingsView>();
   const [showSettings, setShowSettings] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
   const [whisper, setWhisper] = useWhisperStatus();
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<LocalError>();
@@ -218,7 +217,9 @@ export function App() {
               {live ? "Live session" : "Session"}
             </button>
           )}
-          <button onClick={() => setShowHistory(true)}>History</button>
+          <button aria-current={page === "history" ? "page" : undefined} onClick={() => setPage("history")}>
+            History
+          </button>
           <button onClick={() => setShowSettings(true)}>Settings</button>
         </nav>
         {onSessionPage && (
@@ -264,17 +265,6 @@ export function App() {
         </div>
       )}
 
-      {showHistory && (
-        <HistoryDialog
-          onOpen={(record) => {
-            setLocalError(undefined);
-            dispatch({ type: "record.loaded", record });
-            setPage("session");
-            setShowHistory(false);
-          }}
-          onClose={() => setShowHistory(false)}
-        />
-      )}
       {showSettings && (
         <SettingsDialog settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} whisper={whisper} onWhisper={setWhisper} />
       )}
@@ -288,7 +278,9 @@ export function App() {
         </div>
       )}
 
-      {!onSessionPage ? (
+      {page === "history" ? (
+        <HistoryPage settings={settings} onOpen={(id) => void openStored(id)} />
+      ) : !onSessionPage ? (
         whisper && !whisper.ready ? (
           <div className="page">
             <div className="setup">
@@ -305,7 +297,7 @@ export function App() {
             busy={busy}
             settings={settings}
             onOpenSession={(id) => void openStored(id)}
-            onShowHistory={() => setShowHistory(true)}
+            onShowHistory={() => setPage("history")}
           />
         )
       ) : ended ? (

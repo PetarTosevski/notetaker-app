@@ -233,8 +233,6 @@ kbd { font: 12px/1 var(--mono); padding: 3px 6px; border-radius: 5px; border: 1p
 .dialog-body form { display: flex; gap: 8px; margin: 8px 0; }
 .dialog-body form input { flex: 1; }
 .dialog-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
-.history { list-style: none; padding: 0; margin: 0; max-height: 50vh; overflow-y: auto; }
-.history-item { height: auto; padding: 10px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; margin-bottom: 6px; font-weight: 500; }
 .clients { list-style: none; padding: 0; margin: 8px 0 0; }
 .clients li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
 .pairing .code { font: 600 24px var(--mono); letter-spacing: 0.15em; }
@@ -303,3 +301,21 @@ button.big { height: 56px; padding: 0 24px; border-radius: 12px; font-size: 18px
 .facts-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
 .facts-list dt { color: var(--ink2); }
 .facts-list dd { margin: 0; font-family: var(--mono); }
+
+/* -------------------------------------------------------------- history */
+.history-grid { max-width: 1200px; }
+.filters { flex: 1 1 200px; max-width: 240px; display: flex; flex-direction: column; gap: 4px; }
+.filters button { justify-content: space-between; border: none; background: none; color: var(--ink2); font-weight: 500; }
+.filters button[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
+.filters .count, .count { font: 12px var(--mono); color: var(--ink3); }
+.history-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.history-head input { width: min(320px, 100%); }
+.sessions { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 14px; }
+.sessions th { text-align: left; font-size: 13px; font-weight: 600; color: var(--ink2); padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--raised); }
+.sessions td { padding: 10px 12px; border-top: 1px solid var(--line); vertical-align: top; }
+.sessions td:first-child { display: flex; flex-direction: column; gap: 2px; }
+.title-link { font-weight: 600; color: var(--ink); text-align: left; white-space: normal; }
+@media (max-width: 900px) {
+  .filters { max-width: none; flex-direction: row; flex-wrap: wrap; }
+  .sessions th:nth-child(3), .sessions td:nth-child(3), .sessions th:nth-child(4), .sessions td:nth-child(4) { display: none; }
+}
