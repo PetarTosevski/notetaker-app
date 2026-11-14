@@ -61,6 +61,31 @@ describe("UtteranceSegmenter", () => {
     expect(out.at(-1)!.endMs).toBe(7000);
   });
 
+  it("cuts at the limit inside the gap between words, not mid-word", () => {
+    // Ramp off, so only the length limit cuts. The 90 ms gap at 2400 ms is
+    // too short to end the utterance, but is the quietest spot before 3000.
+    const seg = new UtteranceSegmenter({ maxUtteranceMs: 3000, silenceRampFromMs: 3000 });
+    const out = [...seg.push(join(tone(2400), quiet(90), tone(2000))), seg.flush()].filter((u) => u !== undefined);
+    expect(out).toHaveLength(2);
+    expect(out[0]!.startMs).toBe(0);
+    expect(out[0]!.endMs).toBeGreaterThanOrEqual(2400);
+    expect(out[0]!.endMs).toBeLessThanOrEqual(2490);
+    expect(out[1]!.startMs).toBe(out[0]!.endMs);
+    expect(out[1]!.endMs).toBe(4490);
+    const samples = out.reduce((n, u) => n + u.samples.length, 0);
+    expect(samples).toBe((4490 * 16_000) / 1000);
+  });
+
+  it("ends a long utterance at a pause shorter than silenceMs", () => {
+    const audio = join(tone(8000), quiet(400), tone(1000), quiet(1500));
+    const ramped = new UtteranceSegmenter({ maxUtteranceMs: 10_000, silenceRampFromMs: 2000 }).push(audio);
+    expect(ramped).toHaveLength(2);
+    expect(ramped[0]!.endMs).toBeLessThanOrEqual(8000 + DEFAULT_SEGMENTER.tailMs + 60);
+    // Without the ramp, the same 400 ms pause stays inside one utterance.
+    const flat = new UtteranceSegmenter({ maxUtteranceMs: 10_000, silenceRampFromMs: 10_000 }).push(audio);
+    expect(flat).toHaveLength(1);
+  });
+
   it("exposes the open utterance and flushes it at the end", () => {
     const seg = new UtteranceSegmenter();
     seg.push(join(quiet(500), tone(800)));
