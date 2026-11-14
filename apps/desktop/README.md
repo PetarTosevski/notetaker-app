@@ -18,7 +18,9 @@ On first run the app offers to download Whisper: pick a model (Base 148 MB,
 Small 488 MB, Large turbo 574 MB) and it fetches the whisper.cpp Windows
 build (b5454) and the model, each pinned by URL, size and SHA-256, with
 progress. A stopped download resumes where it left off; a damaged one is
-deleted. **Settings → Speech recognition** downloads other models later.
+deleted. **Settings → Speech recognition** downloads other models and
+switches between downloaded ones; the choice is kept in `preferences.json`
+and applies from the next session.
 On Linux and macOS only the model can be downloaded; build or install
 `whisper-server` yourself.
 
@@ -33,8 +35,8 @@ It needs:
    shared libraries it ships with, from a whisper.cpp release build
    (`whisper-bin-x64.zip` on Windows).
 2. **One multilingual ggml model**, from
-   `https://huggingface.co/ggerganov/whisper.cpp`. The app uses the first
-   one it finds, in this order: `ggml-large-v3-turbo-q5_0.bin`,
+   `https://huggingface.co/ggerganov/whisper.cpp`. The app uses the model
+   selected in Settings; without one, the first it finds, in this order: `ggml-large-v3-turbo-q5_0.bin`,
    `ggml-large-v3-turbo.bin`, `ggml-small.bin`, `ggml-base.bin`,
    `ggml-tiny.bin`. `ggml-base.bin` is fast on any CPU; `small` or
    `large-v3-turbo-q5_0` are noticeably better for languages other than
@@ -62,7 +64,7 @@ Sessions are saved as they happen in `sessions/` in the app's data folder
 
 ## Tuning transcription (development)
 
-Two switches, read only by unpackaged builds:
+Three switches, read only by unpackaged builds:
 
 - `NOTETAKER_SAVE_AUDIO=1` keeps each session's audio, exactly as Whisper
   received it, as `audio-mic.wav` (and `audio-system.wav`) next to its
@@ -70,6 +72,9 @@ Two switches, read only by unpackaged builds:
   when done.
 - `NOTETAKER_MIC_PROCESSING=0` records the mic without the browser's echo
   cancellation, noise suppression and auto gain.
+- `NOTETAKER_STT_MODE=streaming` uses the experimental streaming Whisper
+  engine (re-transcribes a growing buffer, no fixed clips) instead of
+  clips. It needs more CPU than clip mode.
 
 ```powershell
 $env:NOTETAKER_SAVE_AUDIO = "1"; pnpm --filter @notetaker/desktop dev
@@ -83,7 +88,7 @@ SDK at a stand-in server for testing.
 
 Tick **Call audio** before Start to also transcribe what the computer plays
 (the other side of a Teams/Zoom/Meet call) as a separate channel, marked
-*call* in the transcript. Use headphones, or remote voices are picked up by
+*Call* in the transcript (the microphone is *Room*). Use headphones, or remote voices are picked up by
 the microphone too.
 
 ## Smoke test without a microphone
