@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "check": "pnpm lint && pnpm typecheck && pnpm test"
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "bench:build": "pnpm --filter @notetaker/desktop exec vite build --config ../../packages/stt-whisper/bench/vite.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
