@@ -35,6 +35,9 @@ importers:
       '@notetaker/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@notetaker/integration-dualityheart':
+        specifier: workspace:*
+        version: link:../../packages/integrations/dualityheart
       '@notetaker/local-api':
         specifier: workspace:*
         version: link:../../packages/local-api

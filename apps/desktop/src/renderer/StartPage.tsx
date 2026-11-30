@@ -36,7 +36,8 @@ export function StartPage({ form, onChange, onStart, busy, settings, onOpenSessi
 
   const set = (patch: Partial<StartForm>) => onChange({ ...form, ...patch });
   const profiles = settings?.profiles ?? [{ id: "meeting", title: "Meeting" }];
-  const apps = settings?.integrations ?? [];
+  // An app that needs a connection code is offered only once it is connected (Settings).
+  const apps = (settings?.integrations ?? []).filter((a) => !a.connectable || a.connectedTo !== null);
   const sharedTitles = apps.filter((a) => form.shareWith.includes(a.id)).map((a) => a.title);
 
   return (
@@ -115,7 +116,9 @@ export function StartPage({ form, onChange, onStart, busy, settings, onOpenSessi
                   <input type="radio" name="share" checked={form.shareWith.includes(a.id)} onChange={() => set({ shareWith: [a.id] })} />
                   <span>
                     <strong className="send">Send to {a.title}</strong>
-                    <span className="muted small">Live notes and the summary, never audio.</span>
+                    <span className="muted small">
+                      {a.connectedTo && `${a.connectedTo.name}. `}Transcript, live notes and the summary, never audio.
+                    </span>
                   </span>
                 </label>
               ))}

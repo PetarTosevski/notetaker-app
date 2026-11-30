@@ -1,6 +1,6 @@
 import type { DeliveryView, SettingsView, WhisperStatus } from "@notetaker/protocol";
 import { useEffect, useState } from "react";
-import { errorCopy } from "./errors.js";
+import { connectErrorCopy, errorCopy } from "./errors.js";
 import { SHORTCUTS } from "../shared/shortcuts.js";
 import { WhisperPanel } from "./WhisperPanel.js";
 
@@ -23,6 +23,7 @@ const KIND: Record<DeliveryView["kind"], string> = {
  *  never read back (rule S1); the page only learns whether one is set. */
 export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) {
   const [key, setKey] = useState("");
+  const [codes, setCodes] = useState<Record<string, string>>({});
   const [replacing, setReplacing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ section: string; text: string }>();
@@ -32,9 +33,10 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
     setMessage(undefined);
     try {
       const result = await window.notetaker.settings(command);
-      if (!result.ok) return setMessage({ section, text: errorCopy(result.code) });
+      if (!result.ok) return setMessage({ section, text: section === "send" ? connectErrorCopy(result.code) : errorCopy(result.code) });
       onChange(result.settings);
       setKey("");
+      setCodes({});
       setReplacing(false);
       if (done) setMessage({ section, text: done });
     } finally {
@@ -51,6 +53,7 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
   const keySet = settings?.claudeKeySet ?? false;
   const api = settings?.localApi;
   const deliveries = settings?.deliveries ?? [];
+  const connectable = (settings?.integrations ?? []).filter((a) => a.connectable);
 
   return (
     <div className="page">
@@ -104,6 +107,58 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
           <p className="muted">Runs on this laptop. Audio is not uploaded.</p>
           {whisper ? <WhisperPanel status={whisper} onStatus={onWhisper} /> : <p className="muted">Loading…</p>}
         </section>
+
+        {connectable.length > 0 && (
+          <section className="panel" aria-labelledby="s-send">
+            <h2 id="s-send">Send sessions to</h2>
+            <p className="muted">
+              Apps on the internet that receive the sessions you share with them: transcript, live notes and the summary, never audio. Paste the connection code
+              the app shows you. It is stored encrypted on this laptop.
+            </p>
+            {connectable.map((a) =>
+              a.connectedTo ? (
+                <div className="row" key={a.id}>
+                  <div className="grow">
+                    <strong>{a.title}</strong> <span className="badge ok">Connected</span>
+                    <div className="muted small">
+                      {a.connectedTo.kind[0]?.toUpperCase()}
+                      {a.connectedTo.kind.slice(1)}: {a.connectedTo.name}
+                    </div>
+                  </div>
+                  <button
+                    className="danger"
+                    disabled={busy}
+                    onClick={() => void run("send", { type: "settings.disconnectIntegration", integrationId: a.id }, `${a.title} disconnected. New sessions stay private.`)}
+                  >
+                    Disconnect
+                  </button>
+                </div>
+              ) : (
+                <form
+                  key={a.id}
+                  className="inline-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void run("send", { type: "settings.connectIntegration", integrationId: a.id, code: codes[a.id] ?? "" }, `Connected to ${a.title}.`);
+                  }}
+                >
+                  <input
+                    type="password"
+                    aria-label={`${a.title} connection code`}
+                    placeholder={`${a.title} connection code`}
+                    autoComplete="off"
+                    value={codes[a.id] ?? ""}
+                    onChange={(e) => setCodes({ ...codes, [a.id]: e.target.value })}
+                  />
+                  <button className="primary" disabled={busy || (codes[a.id] ?? "").trim() === ""} type="submit">
+                    Connect
+                  </button>
+                </form>
+              ),
+            )}
+            {note("send")}
+          </section>
+        )}
 
         <section className="panel" aria-labelledby="s-apps">
           <h2 id="s-apps">Connected apps</h2>

@@ -401,6 +401,9 @@ export const SettingsCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("settings.setTheme"), theme: z.enum(["system", "light", "dark"]) }),
   /** Shortcuts that work while the app is in the background. */
   z.object({ type: z.literal("settings.setBackgroundShortcuts"), enabled: z.boolean() }),
+  /** Connect an integration with the code the other app shows (e.g. dualityheart's `dh1.…`). */
+  z.object({ type: z.literal("settings.connectIntegration"), integrationId: IntegrationId, code: z.string().trim().min(1).max(4000) }),
+  z.object({ type: z.literal("settings.disconnectIntegration"), integrationId: IntegrationId }),
 ]);
 export type SettingsCommand = z.infer<typeof SettingsCommand>;
 
@@ -434,7 +437,16 @@ export const SettingsView = z.object({
   micProcessing: z.boolean(),
   profiles: z.array(z.object({ id: z.string().min(1).max(64), title: z.string() })),
   /** Installed integrations a session can be shared with. */
-  integrations: z.array(z.object({ id: IntegrationId, title: z.string() })),
+  integrations: z.array(
+    z.object({
+      id: IntegrationId,
+      title: z.string(),
+      /** Needs a connection code from the other app before it can receive sessions. */
+      connectable: z.boolean().default(false),
+      /** What it is connected to (never the token); null when not connected. */
+      connectedTo: PushConnectionInfo.shape.target.nullable().default(null),
+    }),
+  ),
   /** Deliveries still waiting, retrying or failed, oldest first. */
   deliveries: z.array(DeliveryView),
   theme: z.enum(["system", "light", "dark"]),

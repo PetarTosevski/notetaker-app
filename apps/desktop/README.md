@@ -79,6 +79,16 @@ the local API on `127.0.0.1:47913`: **Settings → Pair an app** shows a
 one-time code to enter in that app; **Disconnect** revokes it. See
 `packages/sdk` for the client.
 
+**Sending sessions to dualityheart:** in dualityheart, open the campaign's
+Overseer notes tab and create a notetaker connection; copy the code
+(`dh1.…`) into **Settings → Send sessions to** and press Connect. The app
+checks it with dualityheart (which names the campaign) and stores it
+encrypted, like the Claude key, so it needs a keychain (not WSL). From then
+on the Start screen offers **Send to dualityheart**; the transcript, notes
+and summary of such a session are delivered through the outbox
+(**Settings → Delivery status**). Disconnect there, or revoke the code in
+dualityheart.
+
 Sessions are saved as they happen in `sessions/` in the app's data folder
 (transcript, notes, summary); **History** reopens them.
 

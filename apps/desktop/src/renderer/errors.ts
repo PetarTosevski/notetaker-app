@@ -30,6 +30,18 @@ const COPY: Partial<Record<NotetakerErrorCode, string>> = {
   INPUT_INVALID: "That wasn't accepted. Check what you entered.",
 };
 
+/** Copy when connecting an app with a code: the generic delivery copy talks about queued updates. */
+const CONNECT_COPY: Partial<Record<NotetakerErrorCode, string>> = {
+  INTEGRATION_CODE_INVALID: "That connection code isn't valid. Copy it again from the app; it starts with dh1.",
+  INTEGRATION_REJECTED: "The app refused this code. It may have been revoked; create a new one there.",
+  INTEGRATION_FAILED: "The app couldn't be reached. Check the internet connection and try again.",
+  SECRETS_UNAVAILABLE: "This computer can't store secrets securely, so the connection wasn't saved.",
+};
+
+export function connectErrorCopy(code: string): string {
+  return CONNECT_COPY[code as NotetakerErrorCode] ?? errorCopy(code);
+}
+
 export function errorCopy(code: string, fatal = false): string {
   if (code === "STT_STREAM_FAILED" && fatal) return "Transcription stopped working, so the recording ended.";
   return COPY[code as NotetakerErrorCode] ?? `Something went wrong (${code}).`;

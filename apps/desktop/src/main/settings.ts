@@ -1,6 +1,7 @@
 import { SettingsCommand, type ApiClientView, type DeliveryView, type SettingsView } from "@notetaker/protocol";
 import { NotetakerError, type ProfileRegistry } from "@notetaker/core";
 import type { SettingsResult } from "../shared/bridge.js";
+import type { PushConnections } from "./push-connections.js";
 import type { SecretStore } from "./secrets.js";
 
 /** What settings need from the local API (the ApiClientRegistry plus the
@@ -18,6 +19,8 @@ export interface SettingsOptions {
   capture?: { systemAudio: boolean; micProcessing: boolean };
   /** Installed integrations, for the share choice. */
   integrations?: () => { id: string; title: string }[];
+  /** Connections of integrations that need a code from the other app. */
+  connections?: Pick<PushConnections, "isConnectable" | "target" | "connect" | "disconnect">;
   /** The outbox, as the delivery status list shows it. */
   deliveries?: { list(): Promise<DeliveryView[]>; retry(id: number): Promise<void> };
   /** The saved theme; set() also applies it to the window. */
@@ -72,6 +75,19 @@ export class SettingsService {
       case "settings.setBackgroundShortcuts":
         await this.options.backgroundShortcuts?.set(cmd.enabled);
         break;
+      case "settings.connectIntegration":
+      case "settings.disconnectIntegration": {
+        const connections = this.options.connections;
+        if (!connections?.isConnectable(cmd.integrationId)) return failure(new NotetakerError("INTEGRATION_UNKNOWN"));
+        try {
+          if (cmd.type === "settings.connectIntegration") await connections.connect(cmd.integrationId, cmd.code);
+          else await connections.disconnect(cmd.integrationId);
+        } catch (e) {
+          if (e instanceof NotetakerError) return failure(e);
+          throw e;
+        }
+        break;
+      }
     }
     return { ok: true, settings: await this.view(pairing) };
   }
@@ -83,7 +99,11 @@ export class SettingsService {
       systemAudio: this.options.capture?.systemAudio ?? false,
       micProcessing: this.options.capture?.micProcessing ?? true,
       profiles: this.profiles.ids().map((id) => ({ id, title: this.profiles.get(id).title })),
-      integrations: this.options.integrations?.() ?? [],
+      integrations: (this.options.integrations?.() ?? []).map((i) => ({
+        ...i,
+        connectable: this.options.connections?.isConnectable(i.id) ?? false,
+        connectedTo: this.options.connections?.target(i.id) ?? null,
+      })),
       deliveries: (await this.options.deliveries?.list()) ?? [],
       theme: (await this.options.theme?.get()) ?? "system",
       backgroundShortcuts: (await this.options.backgroundShortcuts?.get()) ?? { enabled: false, unavailable: [] },

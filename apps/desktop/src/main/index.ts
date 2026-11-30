@@ -14,6 +14,7 @@ import { WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStream
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
 import { LOCAL_API_PORT, PreferencesFile, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeSummarizer } from "@notetaker/summarizer-claude";
+import { DUALITYHEART_ID, DualityheartIntegration, HttpPushClient, parseConnectionCode } from "@notetaker/integration-dualityheart";
 import { IPC } from "../shared/bridge.js";
 import { SHORTCUTS } from "../shared/shortcuts.js";
 import { DesktopController } from "./controller.js";
@@ -23,6 +24,7 @@ import { WavFileTap } from "./audio-tap.js";
 import { FileSessionStore } from "./file-session-store.js";
 import { SecretStore } from "./secrets.js";
 import { Preferences } from "./preferences.js";
+import { PushConnections } from "./push-connections.js";
 import { modelName } from "./whisper-install.js";
 import { SessionExporter } from "./session-export.js";
 import { SettingsService } from "./settings.js";
@@ -153,6 +155,7 @@ const settings = {
     }, {
       capture: { systemAudio: SYSTEM_AUDIO, micProcessing: MIC_PROCESSING },
       integrations: () => integrations.list(),
+      connections: pushConnections(),
       deliveries: { list: () => integrations.deliveries(), retry: (id) => integrations.retryDead(id) },
       backgroundShortcuts: {
         get: async () => ({ enabled: (await preferences().load())?.backgroundShortcuts ?? false, unavailable: shortcutsUnavailable }),
@@ -171,8 +174,20 @@ const settings = {
     }).handle(raw),
 };
 
-/** Installed integrations (dualityheart comes with mnt-kzr). */
-const installedIntegrations: Integration[] = [];
+/** Push integrations connected with a code from the other app (mnt-kzr). */
+const httpPush = new HttpPushClient((url, init) => fetch(url, init));
+let pushConnectionsStore: PushConnections | undefined;
+const pushConnections = () =>
+  (pushConnectionsStore ??= new PushConnections(secrets(), (conn) => httpPush.connectionInfo(conn), [{ id: DUALITYHEART_ID, parseCode: parseConnectionCode }]));
+
+/** Installed integrations. */
+const installedIntegrations: Integration[] = [
+  new DualityheartIntegration({
+    client: httpPush,
+    connection: () => pushConnections().connection(DUALITYHEART_ID),
+    isConnected: () => pushConnections().isConnected(DUALITYHEART_ID),
+  }),
+];
 let outboxStore: FileOutboxStore | undefined;
 const outbox = () => (outboxStore ??= new FileOutboxStore(join(app.getPath("userData"), "outbox.json"), (m) => console.warn(m)));
 const integrations = new IntegrationHost({
@@ -335,6 +350,9 @@ void app.whenReady().then(async () => {
       .then((sources) => callback(sources[0] ? { video: sources[0], audio: "loopback" } : null))
       .catch(() => callback(null));
   });
+  await pushConnections()
+    .load()
+    .catch(() => console.warn("integrations: stored connections can't be read"));
   win = createWindow();
   // Deliver whatever the last run left in the outbox.
   void integrations.pump();
