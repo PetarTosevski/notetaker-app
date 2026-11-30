@@ -186,18 +186,33 @@ Two complementary surfaces, both defined in `packages/protocol`:
 - **Profile `ttrpg-session`:** notes organized as scenes, NPCs met, locations,
   loot and items, combat outcomes, open plot threads, player decisions and
   memorable quotes, alongside the verbatim transcript.
-- **Pairing:** the GM clicks "Connect notetaker" on a campaign session in
-  dualityheart and gets a short-lived, campaign-scoped token. The desktop app
-  stores it.
-- **Push:** the app streams segments, notes and the final summary to Convex
-  HTTP actions (`convex/http.ts`) that validate the token, so GM and players
-  see notes live on the site.
+- **Where the data lands (user decision 2026-11-30):** transcript segments go
+  in dualityheart's notes table (the Notes board: journals, journal pages,
+  journal entries), under a separate notes tab named **Overseer**, which also
+  links each session's summary. The token is campaign-scoped, so the
+  dualityheart side picks the page for a notetaker session (one per
+  `session.id`).
+- **Connecting:** the GM opens the Overseer tab in dualityheart, creates a
+  connection and copies a **connection code**: `dh1.` + base64url of
+  `{url, token}` (`url` = the deployment's `.convex.site` origin; https, or
+  http on loopback for a local backend). dualityheart stores only the token's
+  hash and can revoke it. The GM pastes the code into the notetaker's
+  Settings; the app checks it with `GET /notetaker/v1/connection` (which
+  names the campaign) and stores it with `safeStorage`.
+- **Push (HTTP push v1, `packages/protocol`):** every outbox row is a
+  `POST /notetaker/v1/deliveries` with `Authorization: Bearer <token>`,
+  `Idempotency-Key: <delivery.idempotencyKey>` and body
+  `{ schemaVersion: 1, delivery }`; the answer is `{ ok: true, duplicate? }`.
+  A repeated key is acknowledged without being applied again. 401, 403, 404,
+  410 and other 4xx stop retries (`INTEGRATION_REJECTED`); network errors,
+  timeouts (20 s), 408, 429, 5xx and malformed answers are retried
+  (`INTEGRATION_FAILED`). Redirects are refused so the token never travels
+  elsewhere. Built in `packages/integrations/dualityheart` (2026-11-30),
+  tested against a stub receiver that follows these rules.
 - **Control:** a dualityheart UI component uses `sdk` against the local API to
   start and stop recording from the campaign page on the GM's laptop.
 - Changes on the dualityheart side follow that repo's rules (Convex wrappers,
-  `permissionFor`, authz-matrix tests, tracer-bullet plans). The existing
-  `sessions`, `sessionRecords`, `sessionWrap` and `notes*` modules still need
-  reviewing to decide where the data lands.
+  `permissionFor`, authz-matrix tests, tracer-bullet plans).
 
 ## Ideas adopted from Pamti (a colleague's app, pamti.codechem.io)
 

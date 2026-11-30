@@ -55,6 +55,7 @@ export const integrationMessages = {
   INTEGRATION_REJECTED: "An integration rejected an update.",
   INTEGRATION_UNKNOWN: "That app isn't installed, so the session can't be shared with it.",
   DELIVERY_NOT_FOUND: "That delivery isn't waiting to be sent again any more.",
+  INTEGRATION_CODE_INVALID: "That connection code isn't valid. Copy it again from the other app.",
 } as const satisfies Record<string, string>;
 
 export const apiMessages = {

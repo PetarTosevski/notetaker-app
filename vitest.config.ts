@@ -7,7 +7,7 @@ export default defineConfig({
     // (rule Q5). Raise them as coverage grows, never lower them.
     coverage: {
       provider: "v8",
-      include: ["packages/*/src/**/*.ts", "apps/*/src/**/*.ts"],
+      include: ["packages/*/src/**/*.ts", "packages/integrations/*/src/**/*.ts", "apps/*/src/**/*.ts"],
       // Entry points and browser-only glue (getUserMedia, AudioWorklet) are
       // exercised by running the app, not by unit tests.
       exclude: ["**/testing/**", "**/index.ts", "**/*.d.ts", "apps/desktop/src/renderer/audio/mic.ts"],

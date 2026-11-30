@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AudioChunk, NotesUpdate, NotetakerCommand, NotetakerEvent, TranscriptSegment } from "../src/index.js";
+import { AudioChunk, NotesUpdate, NotetakerCommand, NotetakerEvent, PushAck, PushRequest, TranscriptSegment } from "../src/index.js";
 
 const segment = {
   id: "seg_1",
@@ -82,5 +82,18 @@ describe("settings schemas", () => {
 
   it("parses a summary.retry command", () => {
     expect(NotetakerCommand.parse({ type: "summary.retry", sessionId: "ses_1" })).toEqual({ type: "summary.retry", sessionId: "ses_1" });
+  });
+});
+
+describe("HTTP push v1", () => {
+  it("defaults duplicate to false and requires ok: true", () => {
+    expect(PushAck.parse({ ok: true })).toEqual({ ok: true, duplicate: false });
+    expect(PushAck.safeParse({ ok: false }).success).toBe(false);
+  });
+
+  it("only takes schemaVersion 1 requests", () => {
+    const delivery = { kind: "session.end", idempotencyKey: "s:end", session: { id: "s", title: "", profile: "meeting", status: "done", channels: ["mic"], sttEngine: "fake", createdAt: 1 } };
+    expect(PushRequest.safeParse({ schemaVersion: 1, delivery }).success).toBe(true);
+    expect(PushRequest.safeParse({ schemaVersion: 2, delivery }).success).toBe(false);
   });
 });

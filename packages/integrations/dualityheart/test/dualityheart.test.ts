@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { errorCode } from "@notetaker/core";
+import { contractSession, describeIntegrationContract } from "@notetaker/core/testing";
+import { PUSH_PATHS, PushConnection, PushRequest, type Delivery } from "@notetaker/protocol";
+import { DualityheartIntegration, formatConnectionCode, HttpPushClient, parseConnectionCode, type Fetch } from "../src/index.js";
+
+const conn: PushConnection = { url: "https://happy-otter-123.convex.site", token: "dhn_0123456789abcdef0123" };
+
+/** A receiver that follows HTTP push v1 the way the Convex side must. */
+class StubReceiver {
+  readonly applied = new Map<string, PushRequest>();
+  readonly requests: { url: string; init: RequestInit }[] = [];
+  /** Replace to simulate a broken server. */
+  respond: ((url: string, init: RequestInit) => Response | Promise<Response>) | undefined;
+
+  fetch: Fetch = async (url, init) => {
+    this.requests.push({ url, init });
+    if (this.respond) return this.respond(url, init);
+    const headers = new Headers(init.headers);
+    if (headers.get("Authorization") !== `Bearer ${conn.token}`) return new Response("", { status: 401 });
+    if (url === conn.url + PUSH_PATHS.connection && init.method === "GET") {
+      return Response.json({ schemaVersion: 1, target: { kind: "campaign", name: "Ashfall" } });
+    }
+    if (url === conn.url + PUSH_PATHS.deliveries && init.method === "POST") {
+      const body = PushRequest.safeParse(typeof init.body === "string" ? JSON.parse(init.body) : undefined);
+      const key = headers.get("Idempotency-Key");
+      if (!body.success || key !== body.data.delivery.idempotencyKey) return new Response("", { status: 400 });
+      const duplicate = this.applied.has(key);
+      if (!duplicate) this.applied.set(key, body.data);
+      return Response.json({ ok: true, duplicate });
+    }
+    return new Response("", { status: 404 });
+  };
+}
+
+/** `null`: not connected. */
+function setup(connected: PushConnection | null = conn) {
+  const receiver = new StubReceiver();
+  const client = new HttpPushClient(receiver.fetch, 1_000);
+  const integration = new DualityheartIntegration({
+    client,
+    connection: () => Promise.resolve(connected ?? undefined),
+    isConnected: () => connected !== null,
+  });
+  return { receiver, client, integration };
+}
+
+const session = contractSession("ses_dh", 1, { profile: "ttrpg-session", shareWith: ["dualityheart"] });
+const start: Delivery = { kind: "session.start", idempotencyKey: "ses_dh:start", session };
+
+describeIntegrationContract("dualityheart (stub receiver)", {
+  session,
+  makeIntegration: () => {
+    const { integration, receiver } = setup();
+    return Promise.resolve({ integration, effects: () => Promise.resolve(receiver.applied.size) });
+  },
+});
+
+describe("DualityheartIntegration", () => {
+  it("posts the delivery with its idempotency key and the bearer token", async () => {
+    const { integration, receiver } = setup();
+    await integration.onSessionStart(start);
+    const [req] = receiver.requests;
+    expect(req?.url).toBe("https://happy-otter-123.convex.site/notetaker/v1/deliveries");
+    const headers = new Headers(req?.init.headers);
+    expect(headers.get("Idempotency-Key")).toBe("ses_dh:start");
+    expect(headers.get("Content-Type")).toBe("application/json");
+    expect(receiver.applied.get("ses_dh:start")?.delivery).toEqual(start);
+  });
+
+  it("accepts sessions only while connected", () => {
+    expect(setup().integration.accepts()).toBe(true);
+    expect(setup(null).integration.accepts()).toBe(false);
+  });
+
+  it("rejects a delivery when the connection was removed mid-session", async () => {
+    const { integration, receiver } = setup(null);
+    await expect(integration.onSessionStart(start)).rejects.toSatisfy((e) => errorCode(e) === "INTEGRATION_REJECTED");
+    expect(receiver.requests).toHaveLength(0);
+  });
+});
+
+describe("HttpPushClient", () => {
+  const codeOf = async (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => errorCode(e));
+
+  it("reads what the token is connected to", async () => {
+    const { client } = setup();
+    expect(await client.connectionInfo(conn)).toEqual({ schemaVersion: 1, target: { kind: "campaign", name: "Ashfall" } });
+  });
+
+  it("treats a revoked token as rejected (no retry)", async () => {
+    const { client } = setup();
+    expect(await codeOf(client.connectionInfo({ ...conn, token: "dhn_revoked_000000000000" }))).toBe("INTEGRATION_REJECTED");
+  });
+
+  it.each([
+    [500, "INTEGRATION_FAILED"],
+    [503, "INTEGRATION_FAILED"],
+    [429, "INTEGRATION_FAILED"],
+    [408, "INTEGRATION_FAILED"],
+    [400, "INTEGRATION_REJECTED"],
+    [403, "INTEGRATION_REJECTED"],
+    [404, "INTEGRATION_REJECTED"],
+    [410, "INTEGRATION_REJECTED"],
+  ])("maps HTTP %i to %s", async (status, code) => {
+    const { client, receiver } = setup();
+    receiver.respond = () => new Response("nope", { status });
+    expect(await codeOf(client.push(conn, start))).toBe(code);
+  });
+
+  it("retries network errors and timeouts", async () => {
+    const { client, receiver } = setup();
+    receiver.respond = () => Promise.reject(new TypeError("fetch failed"));
+    expect(await codeOf(client.push(conn, start))).toBe("INTEGRATION_FAILED");
+  });
+
+  it("retries a 2xx answer that isn't the expected shape", async () => {
+    const { client, receiver } = setup();
+    receiver.respond = () => new Response("<html>deploying</html>", { status: 200 });
+    expect(await codeOf(client.push(conn, start))).toBe("INTEGRATION_FAILED");
+    receiver.respond = () => Response.json({ ok: "yes" });
+    expect(await codeOf(client.push(conn, start))).toBe("INTEGRATION_FAILED");
+  });
+
+  it("never follows redirects (the token must not travel elsewhere)", async () => {
+    const { client, receiver } = setup();
+    await client.push(conn, start);
+    expect(receiver.requests[0]?.init.redirect).toBe("error");
+  });
+});
+
+describe("connection code", () => {
+  it("round-trips a connection", () => {
+    expect(parseConnectionCode(`  ${formatConnectionCode(conn)}\n`)).toEqual(conn);
+  });
+
+  it("drops a trailing slash from the url", () => {
+    expect(parseConnectionCode(formatConnectionCode({ ...conn, url: `${conn.url}/` })).url).toBe(conn.url);
+  });
+
+  it.each([
+    ["no prefix", "abc"],
+    ["not base64url", "dh1.$$$"],
+    ["not JSON", `dh1.${btoa("hello").replace(/=+$/, "")}`],
+    ["plain http to a remote host", formatConnectionCode({ url: "http://evil.example", token: conn.token })],
+    ["short token", formatConnectionCode({ url: conn.url, token: "short" })],
+  ])("refuses %s", (_label, code) => {
+    let caught: unknown;
+    try {
+      parseConnectionCode(code);
+    } catch (e) {
+      caught = e;
+    }
+    expect(errorCode(caught)).toBe("INTEGRATION_CODE_INVALID");
+  });
+
+  it("allows plain http on loopback for a local Convex backend", () => {
+    expect(PushConnection.safeParse({ url: "http://127.0.0.1:3211", token: conn.token }).success).toBe(true);
+  });
+});

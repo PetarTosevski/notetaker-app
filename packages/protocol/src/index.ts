@@ -220,6 +220,48 @@ export const Delivery = z.discriminatedUnion("kind", [
 export type Delivery = z.infer<typeof Delivery>;
 export type DeliveryKind = Delivery["kind"];
 
+// ----------------------------------------------------------- HTTP push v1
+//
+// The wire format for integrations reached over HTTPS (dualityheart's Convex
+// HTTP actions first). The receiver implements two routes under its base URL,
+// both with `Authorization: Bearer <token>`:
+//   GET  /notetaker/v1/connection  -> PushConnectionInfo   (checks the token)
+//   POST /notetaker/v1/deliveries  -> PushAck              (body PushRequest,
+//        header `Idempotency-Key` = delivery.idempotencyKey)
+// A repeated idempotency key must be acknowledged without being applied again
+// (rule 11). 401/403/404/410 and other 4xx mean "don't retry"; 408, 429 and 5xx
+// are retried with backoff.
+
+export const PUSH_PATHS = { connection: "/notetaker/v1/connection", deliveries: "/notetaker/v1/deliveries" } as const;
+
+/** Where a push integration sends to. The token is a secret (rule 9). */
+export const PushConnection = z.object({
+  /** https, or http on a loopback host for local development. */
+  url: z
+    .url()
+    .refine((u) => {
+      const { protocol, hostname } = new URL(u);
+      return protocol === "https:" || (protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(hostname));
+    }, "https url")
+    .transform((u) => u.replace(/\/+$/, "")),
+  token: z.string().min(16).max(512).regex(/^[\x21-\x7e]+$/, "token"),
+});
+export type PushConnection = z.infer<typeof PushConnection>;
+
+export const PushRequest = z.object({ schemaVersion: z.literal(1), delivery: Delivery });
+export type PushRequest = z.infer<typeof PushRequest>;
+
+/** `duplicate`: the key was seen before and nothing was applied. */
+export const PushAck = z.object({ ok: z.literal(true), duplicate: z.boolean().default(false) });
+export type PushAck = z.infer<typeof PushAck>;
+
+/** What the token is connected to, shown in Settings ("Campaign: Ashfall"). */
+export const PushConnectionInfo = z.object({
+  schemaVersion: z.literal(1),
+  target: z.object({ kind: z.string().min(1).max(64), name: z.string().min(1).max(200) }),
+});
+export type PushConnectionInfo = z.infer<typeof PushConnectionInfo>;
+
 // --------------------------------------------------------- whisper set-up
 
 /** Whisper models the app can download and switch between. */
