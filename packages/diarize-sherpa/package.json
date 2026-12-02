@@ -1,0 +1,10 @@
+{
+  "name": "@notetaker/diarize-sherpa",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local speaker diarization with sherpa-onnx (bench first; Diarizer adapter in mnt-2b1.4).",
+  "dependencies": {
+    "sherpa-onnx-node": "2.0.1"
+  }
+}
