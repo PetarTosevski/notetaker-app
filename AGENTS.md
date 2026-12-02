@@ -6,9 +6,9 @@ override these rules.
 
 ## Project
 
-A desktop notetaker that listens live to in-person and video-call meetings,
-writes a running transcript, keeps rolling notes and writes a summary at the
-end. Other applications plug in through integrations; the first is
+A desktop notetaker that records in-person and video-call conversations,
+saves the recording, then transcribes it with speakers separated and writes
+a keynote, per-section summaries and a deep summary. Other applications plug in through integrations; the first is
 dualityheart.com (`/home/petar/daggerheart-campaign-manager`). Design and
 decisions: `ARCHITECTURE.md`.
 

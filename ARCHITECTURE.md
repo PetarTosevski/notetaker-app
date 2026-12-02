@@ -1,8 +1,10 @@
 # Meeting Notetaker: Architecture (draft)
 
-A desktop app that listens live to in-person and video-call meetings, writes a
-running transcript, keeps rolling notes during the meeting and produces a
-summary when it ends. Other applications plug in through **integrations**.
+A desktop app that records in-person and video-call conversations (TTRPG
+sessions, work meetings, anything in between), saves the recording, and
+afterwards transcribes it with every speaker as their own entity and writes
+summaries at three levels: a one-or-two-line keynote, a short summary per
+section (expandable to detail), and a deep summary of everything. Other applications plug in through **integrations**.
 The first one is dualityheart.com (the Daggerheart campaign manager).
 
 ## Engineering rules
@@ -16,11 +18,13 @@ live in `docs/best-practices.md`, adapted from dualityheart and Matière Atelier
 |---|---|
 | Form | Desktop app first |
 | Desktop stack | Electron + TypeScript (React UI) |
-| Speech-to-text | Swappable engines. **Local Whisper first** (free); cloud streaming (Deepgram / AssemblyAI) added later |
-| Timing | Live: transcript streams in real time, notes update during the meeting, final summary at the end |
+| Timing (2026-12-02, replaces live) | **Record first, process after.** The app records the whole session to disk; when it ends, the recording is transcribed, speakers are separated, and the summaries are written. No live transcript, no rolling notes. Processing time doesn't matter (overnight on CPU is fine). |
+| Speech-to-text (2026-12-02) | **Local, no extra service.** Speech is mostly Macedonian. whisper.cpp running a Macedonian fine-tune of Whisper large-v3 (candidate: `BuzzASR/macedonian`, MIT, FLEURS-mk 10.7 WER, converted to ggml), with a glossary of names as the initial prompt. Plain large-v3 and smaller models are far weaker on Macedonian. Engines stay swappable; cloud fallback if the local result isn't good enough: Soniox (pay per use, ~$0.10/h, diarizes Macedonian). |
+| Speakers (2026-12-02) | Every speaker is an entity. Local diarization (candidate: `sherpa-onnx` in Node; pyannote community-1 sidecar if quality needs it), with the speaker count given by the user. Speakers come out as Speaker 1..N; the user names them, Claude suggests names from introductions and address, the user confirms. Later: voiceprints kept locally to recognise people across sessions. |
 | Summaries | Claude API |
 | Audio storage | Upload to the user's OneDrive (Microsoft Graph), then delete the local copy |
-| Summarizer (2026-11-13) | `packages/summarizer-claude` on `@anthropic-ai/sdk` with structured outputs; `claude-opus-5-5`, effort `low` for rolling notes and `medium` for the final summary; server-side fallbacks `"default"`. Notes every 3 min while there is new speech; the summary on stop. API key in `safeStorage` (main only). |
+| Summarizer (2026-11-13) | `packages/summarizer-claude` on `@anthropic-ai/sdk` with structured outputs; API key in `safeStorage` (main only), billed to the user's plan API credits. |
+| Summaries (2026-12-02) | One pass over the finished transcript: split into sections → per section a 1–2 line summary, a detailed summary and entities → keynote + deep summary from the sections. Every bullet cites utterance ids, and ids that don't exist are rejected. Default model Sonnet, optional Opus re-run; transcript prompt-cached across the steps. Replaces the 3-minute rolling notes. |
 | Integrations | Both directions: the app **pushes** data out to other apps, and other apps can **control/read** the app through a local API. Built generically so any app can have a wrapper. |
 
 ## Layout (pnpm monorepo)
@@ -76,20 +80,31 @@ apps/
 > system audio reliably. Code can live in WSL, but `electron` runs and builds
 > on the Windows side.
 
-## Live pipeline
+## Pipeline (2026-12-02: record first, process after)
 
 ```
-mic ─┐
-     ├─► SttEngine (stream) ─► TranscriptSegment events ─► transcript store
-sys ─┘                                   │
-                                         ├─► UI (live transcript)
-                                         ├─► integrations (live push)
-                                         └─► summarizer
-                                               every ~3 min: incremental notes (NotesUpdate)
-                                               on stop: final Summary
+recording (live)                       processing (after Stop, can take hours)
+mic ─┐                                  recording ─► transcribe (whisper.cpp, mk model)
+     ├─► Opus/WebM chunks on disk                 ─► diarize (speaker turns)
+sys ─┘   (one track per channel,                  ─► merge: utterances with speaker + time
+          crash-safe, resumable)                  ─► user: speaker count / names (confirm)
+                                                  ─► summarize: sections → keynote + deep
+                                                  ─► integrations (push)
 ```
 
-The summarizer works incrementally: each pass sends the previous notes plus
+- **Recording** must survive a crash, a sleeping laptop and a lost mic:
+  chunks are appended to disk every few seconds with a manifest, and an
+  interrupted session can be resumed or processed as it is. 4 h of Opus is
+  roughly 60–115 MB per track.
+- **Processing** is a resumable job per session (each step's output is saved,
+  so a crash restarts at the failed step) with progress shown in the app.
+- **Import:** an existing audio or video file goes through the same processing.
+- The 2026-11 live path (below) stays in the code until the new path replaces
+  it, then is removed.
+
+### Superseded: live pipeline (2026-11)
+
+The summarizer worked incrementally: each pass sends the previous notes plus
 only the new transcript, which keeps cost and latency flat over a 4-hour
 session. Prompt caching covers the fixed profile prompt. `SessionNotes`
 (core) subscribes to the session's events and drives the `Summarizer` port;
@@ -233,6 +248,10 @@ live desktop notetaker. These parts of it are worth borrowing:
 
 ## Build order (tracer bullets)
 
+From 2026-12-02 the order is tracked in beads (epic "Record first, process
+after"). The list below is the original 2026-11 order.
+
+
 1. `protocol` + `core` skeleton with a fake STT engine and tests.
 2. Electron shell: capture mic → local Whisper → live transcript on screen.
 3. System-audio loopback + two-channel handling.
@@ -245,8 +264,10 @@ live desktop notetaker. These parts of it are worth borrowing:
 
 ## Open questions
 
-- Which cloud STT to add later: Deepgram or AssemblyAI?
+- Is local Macedonian transcription and diarization good enough on a real
+  table recording? Decided by a bench on 20–30 minutes of a real session;
+  Soniox is the fallback if not.
 - Should players consent to recording in the app (an indicator or announcement)?
   Recording laws vary, and some places require everyone's consent.
-- Local Whisper needs a model size picked per laptop (`base`/`small` for live
-  use on CPU, larger with a GPU). We'll pick one after a benchmark on your machine.
+- GPU or CPU build of whisper.cpp: speed no longer matters, so the CPU build
+  is the default; a GPU build is an optional speed-up.
