@@ -119,7 +119,8 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   take a person's place and push two real people together. Speaker turns are
   a derived view next to the append-only transcript (`SessionSpeakers`);
   `speakerOf` gives a line the person who talks most during it, so lines are
-  kept short (8 s, or a 400 ms pause). sherpa-onnx runs in an Electron
+  kept short: they end at pauses found in the audio (Whisper's segments also
+  break mid-word) and after 8 s. sherpa-onnx runs in an Electron
   utility process.
 - **Import:** an existing audio or video file goes through the same processing.
 - The 2026-11 live path (below) stays in the code until the new path replaces

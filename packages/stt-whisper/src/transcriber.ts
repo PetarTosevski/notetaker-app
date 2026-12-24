@@ -15,14 +15,21 @@ export interface TimedWord {
   text: string;
   startMs: number;
   endMs: number;
-  /** Whisper began a new segment here: often a pause or another speaker. */
-  startsSegment?: true;
+}
+
+/** `glued`: written without a space after the piece before it. */
+export interface WordPiece extends TimedWord {
+  glued?: true;
 }
 
 export interface TranscribeResult {
   text: string;
   /** Word timings, when the backend gives them. */
   words?: TimedWord[];
+  /** The same words, but cut where Whisper began a new segment without a
+   *  space. That is either the middle of a word or a new speaker's first
+   *  word; only the audio can tell (see batch.ts). */
+  pieces?: WordPiece[];
   /** Detected (auto) or requested language code. */
   language: string | undefined;
   languageProbabilities: Record<string, number> | undefined;
@@ -82,15 +89,17 @@ export class WhisperServerClient implements WhisperTranscriber {
     if (!res.ok) throw new Error(`whisper-server answered ${res.status}`);
     const body = VerboseJson.parse(await res.json());
     const probs = body.language_probabilities;
-    const words = body.segments?.flatMap((seg, i) => {
-      // Per segment: the first token of one may lack its leading space, and
-      // would be glued to the last word of the segment before.
-      const [first, ...rest] = toWords(seg.words ?? []);
-      return first ? [i > 0 ? { ...first, startsSegment: true as const } : first, ...rest] : [];
+    const words = body.segments && toWords(body.segments.flatMap((seg) => seg.words ?? []));
+    const pieces = body.segments?.flatMap((seg, i): WordPiece[] => {
+      const tokens = (seg.words ?? []).filter((t) => !/^\s*\[_/.test(t.word));
+      const [first, ...rest] = toWords(tokens);
+      if (!first) return [];
+      return [i > 0 && !/^\s/.test(tokens[0]!.word) ? { ...first, glued: true } : first, ...rest];
     });
     return {
       text: cleanText(body.text),
       ...(words && { words }),
+      ...(pieces && { pieces }),
       language: req.language !== "auto" ? req.language : mostLikely(probs),
       languageProbabilities: probs,
     };
