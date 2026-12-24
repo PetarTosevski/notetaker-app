@@ -8,14 +8,14 @@ import { promisify } from "node:util";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, safeStorage, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, powerSaveBlocker, safeStorage, shell, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
 import { WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
-import { LOCAL_API_PORT, PreferencesFile, type NotetakerEvent } from "@notetaker/protocol";
+import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { DUALITYHEART_ID, DualityheartIntegration, HttpPushClient, parseConnectionCode } from "@notetaker/integration-dualityheart";
-import { IPC } from "../shared/bridge.js";
+import { IPC, type RecordingResult } from "../shared/bridge.js";
 import { SHORTCUTS } from "../shared/shortcuts.js";
 import { DesktopController } from "./controller.js";
 import { FileOutboxStore } from "./file-outbox-store.js";
@@ -23,6 +23,7 @@ import { jsonFile } from "./json-file.js";
 import { WavFileTap } from "./audio-tap.js";
 import { FileSessionStore } from "./file-session-store.js";
 import { SecretStore } from "./secrets.js";
+import { RecordingStore } from "./recording-store.js";
 import { Preferences } from "./preferences.js";
 import { PushConnections } from "./push-connections.js";
 import { modelName } from "./whisper-install.js";
@@ -31,6 +32,7 @@ import { SettingsService } from "./settings.js";
 import { WhisperSetup } from "./whisper-setup.js";
 
 let win: BrowserWindow | undefined;
+let quitting = false;
 
 /** Electron captures system audio ("loopback") on Windows only. */
 const SYSTEM_AUDIO = process.platform === "win32";
@@ -48,8 +50,21 @@ let server: WhisperServerProcess | undefined;
 const profiles = new ProfileRegistry(builtInProfiles);
 
 /** Every event goes to the window and to local-API subscribers. */
+/** Keeps the laptop from going to sleep by itself while a session records.
+ *  (Closing the lid still suspends it, depending on Windows' settings.) */
+let awake: number | undefined;
+function keepAwake(on: boolean): void {
+  if (on) awake ??= powerSaveBlocker.start("prevent-app-suspension");
+  else if (awake !== undefined) {
+    powerSaveBlocker.stop(awake);
+    awake = undefined;
+  }
+}
+
 const eventListeners = new Set<(event: NotetakerEvent) => void>();
 function broadcast(event: NotetakerEvent): void {
+  if (event.type === "session.started") keepAwake(true);
+  else if (event.type === "session.ended" || (event.type === "error" && event.fatal)) keepAwake(false);
   if (win && !win.isDestroyed()) win.webContents.send(IPC.event, event);
   for (const listener of eventListeners) {
     try {
@@ -86,6 +101,12 @@ let fileStore: FileSessionStore | undefined;
 function sessionStore(): FileSessionStore {
   fileStore ??= new FileSessionStore(join(app.getPath("userData"), "sessions"), (m) => console.warn(m));
   return fileStore;
+}
+
+let recordingStore: RecordingStore | undefined;
+function recordings(): RecordingStore {
+  recordingStore ??= new RecordingStore(join(app.getPath("userData"), "sessions"), (m) => console.warn(m));
+  return recordingStore;
 }
 
 /** Paired local-API clients: token hashes in api-clients.json (rule S2). */
@@ -211,6 +232,12 @@ const integrations = new IntegrationHost({
 
 const controller = new DesktopController({
   ...(SAVE_AUDIO && { audioTap: new WavFileTap(() => join(app.getPath("userData"), "sessions"), (m) => console.warn(m)) }),
+  recordings: {
+    isOpen: (id) => recordings().isOpen(id),
+    write: (chunk) => recordings().write(chunk),
+    whenDrained: (ms) => recordings().whenDrained(ms),
+    close: () => recordings().close(),
+  },
   profiles,
   integrations,
   // Created before app.ready, but only touched by commands after it.
@@ -262,6 +289,21 @@ ipcMain.on(IPC.audio, (e, raw: unknown) => {
   if (fromOurWindow(e)) controller.audio(raw);
 });
 
+ipcMain.handle(IPC.recordingChunk, async (e, raw: unknown) => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  return controller.recordingChunk(raw);
+});
+
+ipcMain.handle(IPC.recording, async (e, raw: unknown): Promise<RecordingResult> => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  const parsed = RecordingCommand.safeParse(raw);
+  if (!parsed.success) return { ok: false, code: "INPUT_INVALID", message: "" };
+  const part = (await recordings().get(parsed.data.sessionId))?.[0];
+  if (!part) return { ok: false, code: "RECORDING_NOT_FOUND", message: "" };
+  shell.showItemInFolder(recordings().path(parsed.data.sessionId, part));
+  return { ok: true };
+});
+
 ipcMain.handle(IPC.whisper, async (e, raw: unknown) => {
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
   return whisper().handle(raw);
@@ -311,7 +353,23 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // The recording is watched by a timer, also while the window is hidden.
+      backgroundThrottling: false,
     },
+  });
+  w.on("close", (e) => {
+    if (!controller.isRecording || quitting) return;
+    const choice = dialog.showMessageBoxSync(w, {
+      type: "warning",
+      message: "A session is still being recorded.",
+      detail: "Closing Notetaker stops the recording. What was recorded so far is kept.",
+      buttons: ["Keep recording", "Stop and close"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    e.preventDefault();
+    // Quit with the window still open, so it can hand over its last audio.
+    if (choice === 1) app.quit();
   });
   // The window never navigates or opens other windows.
   w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -353,6 +411,8 @@ void app.whenReady().then(async () => {
   await pushConnections()
     .load()
     .catch(() => console.warn("integrations: stored connections can't be read"));
+  // Complete recordings that a crash cut off, before a new one can start.
+  void recordings().recover();
   win = createWindow();
   // Deliver whatever the last run left in the outbox.
   void integrations.pump();
@@ -382,14 +442,13 @@ async function startLocalApi(): Promise<void> {
   }
 }
 
-let quitting = false;
 app.on("before-quit", (e) => {
   if (quitting) return;
   quitting = true;
   e.preventDefault();
   void apiServer?.close();
   void controller
-    .shutdown()
+    .shutdown(win !== undefined && !win.isDestroyed())
     .catch((err: unknown) => console.error("shutdown failed", err))
     .finally(() => {
       void (server?.stop() ?? Promise.resolve()).finally(() => app.quit());

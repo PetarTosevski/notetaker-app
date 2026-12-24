@@ -92,6 +92,26 @@ dualityheart.
 Sessions are saved as they happen in `sessions/` in the app's data folder
 (transcript, notes, summary); **History** reopens them.
 
+## Recordings
+
+Every session is recorded as Opus/WebM next to its transcript, about 20 MB
+an hour per channel:
+
+- `recording.json` lists the files ("parts"). A new part starts after a
+  pause, when a lost microphone comes back, or after the laptop slept.
+- `mic-001.webm`, `system-002.webm`, ... are the parts, numbered in the
+  order they started.
+
+Audio is written to disk every 5 seconds, so a crash loses at most that; the
+cut-off file is completed at the next start. While a session records, the
+app keeps Windows from going to sleep by itself (closing the lid still
+suspends it, unless Windows is set to do nothing). **Show audio files** on a
+finished session opens its folder. Nothing deletes recordings yet: remove a
+session's folder by hand.
+
+**Live transcript** on the Start screen also runs the older live
+transcription; it is off by default, and recording doesn't need Whisper.
+
 ## Tuning transcription (development)
 
 Three switches, read only by unpackaged builds:

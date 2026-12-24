@@ -8,6 +8,19 @@ export function elapsedMs(session: Pick<Session, "startedAt" | "endedAt"> | unde
   return Math.max(0, (session.endedAt ?? now) - session.startedAt);
 }
 
+/** Below this peak (0..1) nothing useful reaches the recording. */
+export const SILENCE_PEAK = 0.003;
+/** How long it may stay silent before the user is told. */
+export const SILENCE_WARN_MS = 15_000;
+
+/** Meter width for a peak (0..1): decibels, because speech across a table is
+ *  a few percent of full scale and would hardly move a linear bar. */
+export function levelPercent(peak: number): number {
+  if (peak <= 0) return 0;
+  const db = 20 * Math.log10(peak);
+  return Math.round(Math.min(1, Math.max(0, (db + 60) / 60)) * 100);
+}
+
 /** Within this many px of the end counts as "at the end": new lines keep
  *  the view pinned there. */
 export const FOLLOW_SLACK_PX = 48;

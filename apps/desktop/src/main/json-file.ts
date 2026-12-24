@@ -28,7 +28,7 @@ export function jsonFile<T extends z.ZodType>(path: string, schema: T, warn: (m:
     },
     async save(value: z.infer<T>): Promise<void> {
       await mkdir(dirname(path), { recursive: true });
-      await writeFile(`${path}.tmp`, JSON.stringify(value), { encoding: "utf8", mode });
+      await writeFile(`${path}.tmp`, JSON.stringify(value), { encoding: "utf8", mode, flush: true });
       await rename(`${path}.tmp`, path);
     },
   };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NotetakerEvent } from "@notetaker/protocol";
+import { NotetakerEvent, type RecordingChunk } from "@notetaker/protocol";
 import {
   builtInProfiles,
   FakeSttEngine,
@@ -16,7 +16,7 @@ import {
 } from "@notetaker/core";
 import { FakeIntegration } from "@notetaker/core/testing";
 import type { AudioTap } from "../src/main/audio-tap.js";
-import { DesktopController } from "../src/main/controller.js";
+import { DesktopController, type RecordingSink } from "../src/main/controller.js";
 
 function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer, audioTap?: AudioTap) {
   const events: NotetakerEvent[] = [];
@@ -24,7 +24,20 @@ function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer, a
   const store = new InMemorySessionStore();
   const integration = new FakeIntegration();
   const integrations = new IntegrationHost({ integrations: [integration], outbox: new InMemoryOutboxStore(), clock, emit: (e) => events.push(e) });
+  const recorded: RecordingChunk[] = [];
+  const openParts = new Set<string>();
+  const recordings: RecordingSink = {
+    isOpen: (id) => openParts.has(id),
+    write: async (c) => {
+      recorded.push(c);
+      if (c.last) openParts.delete(c.partId);
+      else openParts.add(c.partId);
+    },
+    whenDrained: async () => undefined,
+    close: async () => openParts.clear(),
+  };
   const controller = new DesktopController({
+    recordings,
     makeSummarizer: async () => summarizer,
     ...(audioTap && { audioTap }),
     store,
@@ -38,7 +51,7 @@ function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer, a
     ids: new SequentialIds(),
     emit: (e) => events.push(NotetakerEvent.parse(e)),
   });
-  return { controller, events, clock, store, integration };
+  return { controller, events, clock, store, integration, recorded };
 }
 
 const chunk = (ms = 100) => ({ channel: "mic", sampleRate: 16_000, samples: new Int16Array(16 * ms) });
@@ -48,6 +61,40 @@ async function started(c: DesktopController) {
   if (!r.ok) throw new Error(r.code);
   return r.session;
 }
+
+describe("record-only sessions", () => {
+  const part = (sessionId: string, seq: number, last = false) => ({ sessionId, channel: "mic", partId: "p1", seq, startedAt: 1_000, data: new Uint8Array([1]), last });
+
+  it("records without a speech engine or a summarizer", async () => {
+    const { controller, events, recorded } = setup(
+      async () => Promise.reject(new NotetakerError("STT_ENGINE_MISSING")),
+      new FakeSummarizer(),
+    );
+    const r = await controller.command({ type: "session.start", liveTranscript: false });
+    if (!r.ok) throw new Error(r.code);
+    expect(r.session).toMatchObject({ status: "recording", sttEngine: "none" });
+    expect(controller.isRecording).toBe(true);
+    expect(await controller.recordingChunk(part(r.session.id, 0))).toEqual({ ok: true });
+    expect(await controller.command({ type: "session.stop", sessionId: r.session.id })).toMatchObject({ ok: true, session: { status: "done" } });
+    // The window's last audio trails the stop.
+    expect(await controller.recordingChunk(part(r.session.id, 1, true))).toEqual({ ok: true });
+    await controller.settled();
+    expect(recorded.map((c) => c.seq)).toEqual([0, 1]);
+    expect(events.map((e) => e.type)).toEqual(["session.started", "session.finalizing", "session.ended"]);
+    expect(controller.isRecording).toBe(false);
+  });
+
+  it("refuses invalid chunks, other sessions, and new parts after the end", async () => {
+    const { controller, recorded } = setup();
+    const { id } = await started(controller);
+    expect(await controller.recordingChunk({ ...part(id, 0), data: "x" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    expect(await controller.recordingChunk({ ...part(id, 0), data: new Uint8Array() })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    expect(await controller.recordingChunk(part("ses_other", 0))).toMatchObject({ ok: false, code: "SESSION_NOT_RECORDING" });
+    await controller.command({ type: "session.stop", sessionId: id });
+    expect(await controller.recordingChunk(part(id, 0))).toMatchObject({ ok: false, code: "SESSION_NOT_RECORDING" });
+    expect(recorded).toEqual([]);
+  });
+});
 
 describe("DesktopController", () => {
   it("runs a session from start to stop and forwards its events", async () => {

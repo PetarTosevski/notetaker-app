@@ -1,4 +1,4 @@
-import { AudioChunk, NotetakerCommand, NotetakerQuery, type NotetakerEvent, type Session } from "@notetaker/protocol";
+import { AudioChunk, NotetakerCommand, NotetakerQuery, RecordingChunk, type NotetakerEvent, type Session } from "@notetaker/protocol";
 import {
   DEFAULT_SAMPLE_RATE,
   NotetakerError,
@@ -13,10 +13,22 @@ import {
   type SttEngine,
   type Summarizer,
 } from "@notetaker/core";
-import type { CommandResult, QueryResult } from "../shared/bridge.js";
+import type { CommandResult, QueryResult, RecordingResult } from "../shared/bridge.js";
 import type { AudioTap } from "./audio-tap.js";
 
+/** Where compressed recordings go (RecordingStore). */
+export interface RecordingSink {
+  isOpen(partId: string): boolean;
+  write(chunk: RecordingChunk): Promise<void>;
+  whenDrained(ms: number): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** How long quitting waits for the window to hand over its last audio. */
+const LAST_AUDIO_MS = 3_000;
+
 export interface ControllerDeps {
+  recordings: RecordingSink;
   /** Builds the speech engine, starting whatever it needs (whisper-server). */
   makeEngine(): Promise<SttEngine>;
   clock: Clock;
@@ -94,6 +106,30 @@ export class DesktopController {
     }
   }
 
+  /** Stores one chunk of the session's recording. The last chunks of a part
+   *  may arrive after the session ended; new parts may not. */
+  async recordingChunk(raw: unknown): Promise<RecordingResult> {
+    const parsed = RecordingChunk.safeParse(raw);
+    if (!parsed.success) return failure(new NotetakerError("INPUT_INVALID"));
+    const chunk = parsed.data;
+    const session = this.session;
+    if (!this.deps.recordings.isOpen(chunk.partId) && !(session?.id === chunk.sessionId && isLive(session))) {
+      return failure(new NotetakerError("SESSION_NOT_RECORDING"));
+    }
+    try {
+      await this.deps.recordings.write(chunk);
+      return { ok: true };
+    } catch (e) {
+      if (e instanceof NotetakerError) return failure(e);
+      throw e;
+    }
+  }
+
+  /** A session is being recorded (or paused) right now. */
+  get isRecording(): boolean {
+    return this.session !== undefined && isLive(this.session);
+  }
+
   /** Called by the host's timer: rolling notes during silence, and
    *  integration deliveries (including retries and leftovers from the last
    *  run). */
@@ -109,13 +145,16 @@ export class DesktopController {
     await this.deps.integrations?.flushed();
   }
 
-  /** Ends the running session (keeping its last sentence) before quitting. */
-  async shutdown(): Promise<void> {
+  /** Ends the running session (keeping its last sentence) before quitting.
+   *  `windowOpen`: the window can still hand over the audio it holds. */
+  async shutdown(windowOpen = false): Promise<void> {
     const session = this.session;
     if (session && isLive(session)) await session.stop();
     await this.recorder.flushed();
     await this.deps.integrations?.flushed();
     await this.deps.audioTap?.close();
+    if (windowOpen) await this.deps.recordings.whenDrained(LAST_AUDIO_MS);
+    await this.deps.recordings.close();
     this.unsubscribe?.();
   }
 
@@ -156,10 +195,12 @@ export class DesktopController {
     if (cmd.shareWith.some((id) => !installed.has(id))) throw new NotetakerError("INTEGRATION_UNKNOWN");
     this.starting = true;
     try {
-      const engine = await this.deps.makeEngine().catch((cause: unknown) => {
-        if (cause instanceof NotetakerError) throw cause;
-        throw new NotetakerError("STT_OPEN_FAILED", undefined, { cause });
-      });
+      const engine = cmd.liveTranscript
+        ? await this.deps.makeEngine().catch((cause: unknown) => {
+            if (cause instanceof NotetakerError) throw cause;
+            throw new NotetakerError("STT_OPEN_FAILED", undefined, { cause });
+          })
+        : undefined;
       const session = new RecordingSession(
         {
           title: cmd.title,
@@ -169,9 +210,10 @@ export class DesktopController {
           shareWith: cmd.shareWith,
           ...(cmd.workspaceId !== undefined && { workspaceId: cmd.workspaceId }),
         },
-        { engine, clock: this.deps.clock, ids: this.deps.ids },
+        { ...(engine && { engine }), clock: this.deps.clock, ids: this.deps.ids },
       );
-      const summarizer = await this.deps.makeSummarizer();
+      // Without a live transcript there is nothing to take notes from yet.
+      const summarizer = cmd.liveTranscript ? await this.deps.makeSummarizer() : undefined;
       const notes =
         summarizer &&
         new SessionNotes(session.id, session.transcript, {

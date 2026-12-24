@@ -22,7 +22,8 @@ export interface SessionOptions {
 }
 
 export interface SessionDeps {
-  engine: SttEngine;
+  /** Omitted = record only: nothing is transcribed while the session runs. */
+  engine?: SttEngine;
   clock: Clock;
   ids: IdGenerator;
 }
@@ -38,6 +39,9 @@ const TRANSITIONS: Record<SessionStatus, readonly SessionStatus[]> = {
   done: [],
   failed: [],
 };
+
+/** `sttEngine` of a session that wasn't transcribed live. */
+export const NO_STT_ENGINE = "none";
 
 export const DEFAULT_SAMPLE_RATE = 16_000;
 
@@ -60,7 +64,7 @@ export class RecordingSession {
     private readonly options: SessionOptions,
     private readonly deps: SessionDeps,
   ) {
-    const known = deps.engine.languages;
+    const known = deps.engine?.languages;
     const unknown = known && (options.languages ?? []).filter((code) => !known.includes(code));
     if (unknown && unknown.length > 0) {
       throw new NotetakerError("STT_LANGUAGE_UNSUPPORTED", `Unknown language code: ${unknown.join(", ")}.`);
@@ -82,8 +86,8 @@ export class RecordingSession {
       profile: this.options.profile,
       status: this.status,
       channels: [...this.options.channels],
-      sttEngine: this.deps.engine.id,
-      ...(this.deps.engine.model !== undefined && { sttModel: this.deps.engine.model }),
+      sttEngine: this.deps.engine?.id ?? NO_STT_ENGINE,
+      ...(this.deps.engine?.model !== undefined && { sttModel: this.deps.engine.model }),
       languages: [...(this.options.languages ?? [])],
       createdAt: this.createdAt,
       ...(this.options.workspaceId !== undefined && { workspaceId: this.options.workspaceId }),
@@ -96,7 +100,7 @@ export class RecordingSession {
   async start(): Promise<void> {
     this.assertCanMove("recording");
     try {
-      this.stream = await this.deps.engine.open(
+      this.stream = await this.deps.engine?.open(
         {
           sampleRate: this.options.sampleRate ?? DEFAULT_SAMPLE_RATE,
           channels: this.options.channels,
@@ -119,13 +123,11 @@ export class RecordingSession {
   /** Audio while paused is dropped on purpose: paused means "don't listen". */
   pushAudio(frame: AudioFrame): void {
     if (this.status === "paused") return;
-    if (this.status !== "recording" || !this.stream) {
-      throw new NotetakerError("SESSION_NOT_RECORDING");
-    }
+    if (this.status !== "recording") throw new NotetakerError("SESSION_NOT_RECORDING");
     if (!this.options.channels.includes(frame.channel)) {
       throw new NotetakerError("STT_BAD_CHANNEL");
     }
-    this.stream.push(frame);
+    this.stream?.push(frame);
   }
 
   pause(): void {

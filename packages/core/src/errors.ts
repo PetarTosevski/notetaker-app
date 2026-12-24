@@ -35,6 +35,7 @@ export const captureMessages = {
   MIC_NOT_FOUND: "No microphone was found.",
   MIC_FAILED: "The microphone couldn't be opened.",
   SYSTEM_AUDIO_FAILED: "The computer's sound (call audio) couldn't be captured.",
+  CAPTURE_LOST: "The microphone stopped. Trying to record again.",
 } as const satisfies Record<string, string>;
 
 export const summaryMessages = {
@@ -46,6 +47,8 @@ export const summaryMessages = {
 
 export const storeMessages = {
   STORE_WRITE_FAILED: "Part of the session couldn't be saved to disk.",
+  RECORDING_WRITE_FAILED: "The recording couldn't be saved to disk.",
+  RECORDING_NOT_FOUND: "That session has no recording.",
   EXPORT_FAILED: "The file couldn't be saved.",
 } as const satisfies Record<string, string>;
 

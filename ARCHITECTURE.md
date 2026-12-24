@@ -96,6 +96,14 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   chunks are appended to disk every few seconds with a manifest, and an
   interrupted session can be resumed or processed as it is. 4 h of Opus is
   roughly 60–115 MB per track.
+  Built (2026-12-24, mnt-2b1.1): the renderer's `MediaRecorder` makes 5 s
+  chunks (`audio/capture.ts`), `ChunkSender` hands them to main in order and
+  repeats one that couldn't be written, and `RecordingStore` fsyncs each
+  before acknowledging it. A pause, lost device or stall ends the part and a
+  new one starts; parts keep their wall-clock start. `finalizeWebm` rewrites
+  the container with a duration and index, without re-encoding and without
+  ffmpeg. A record-only session has no `SttEngine` (`sttEngine: "none"`).
+  Noise suppression is off for recordings: it removes people far from the mic.
 - **Processing** is a resumable job per session (each step's output is saved,
   so a crash restarts at the failed step) with progress shown in the app.
 - **Import:** an existing audio or video file goes through the same processing.

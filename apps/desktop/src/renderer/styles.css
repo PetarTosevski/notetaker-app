@@ -330,3 +330,11 @@ button.big { height: 56px; padding: 0 24px; border-radius: 12px; font-size: 18px
 .shortcuts > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .shortcuts dd { margin: 0; color: var(--ink2); }
 button kbd { font-weight: 500; opacity: 0.85; }
+
+/* ------------------------------------------------------------ recording */
+.recording { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.recording p { margin: 0; }
+.recording .panel { display: flex; flex-direction: column; gap: 12px; }
+.level-row { display: flex; align-items: center; gap: 16px; }
+.level { flex: 1; height: 14px; border-radius: 7px; background: var(--sunken); overflow: hidden; }
+.level > span { display: block; height: 100%; border-radius: 7px; background: var(--accent); transition: width 0.1s linear; }

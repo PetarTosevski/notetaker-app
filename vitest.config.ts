@@ -8,9 +8,9 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["packages/*/src/**/*.ts", "packages/integrations/*/src/**/*.ts", "apps/*/src/**/*.ts"],
-      // Entry points and browser-only glue (getUserMedia, AudioWorklet) are
+      // Entry points and browser-only glue (getUserMedia, AudioWorklet, MediaRecorder) are
       // exercised by running the app, not by unit tests.
-      exclude: ["**/testing/**", "**/index.ts", "**/*.d.ts", "apps/desktop/src/renderer/audio/mic.ts"],
+      exclude: ["**/testing/**", "**/index.ts", "**/*.d.ts", "apps/desktop/src/renderer/audio/mic.ts", "apps/desktop/src/renderer/audio/capture.ts"],
       reporter: ["text-summary", "html"],
       reportsDirectory: "coverage",
       thresholds: { lines: 90, branches: 85, functions: 90, statements: 90 },

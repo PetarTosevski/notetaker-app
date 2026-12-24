@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { NO_STT_ENGINE } from "@notetaker/core";
 import type { SettingsView } from "@notetaker/protocol";
 import { channelLabel, segmentStarts } from "./live-view.js";
 import { Sections } from "./NotesPanel.js";
@@ -19,6 +20,7 @@ const time = (ms: number | undefined) => (ms === undefined ? "–" : new Date(ms
 export function SummaryPage({ state, settings, canRetry, onRetrySummary }: Props) {
   const { session, summary, notes, segments } = state;
   const starts = useMemo(() => segmentStarts(segments), [segments]);
+  const [recordingMessage, setRecordingMessage] = useState<string>();
   const [exportMessage, setExportMessage] = useState<string>();
   if (!session) return null;
 
@@ -33,6 +35,12 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary }: Props
     const r = await window.notetaker.exportSession({ sessionId: session!.id, format });
     if (!r.ok) setExportMessage(errorCopy(r.code));
     else if (r.saved) setExportMessage(format === "markdown" ? "Markdown file saved." : "JSON file saved.");
+  }
+
+  async function showRecording() {
+    setRecordingMessage(undefined);
+    const r = await window.notetaker.recording({ type: "recording.reveal", sessionId: session!.id });
+    if (!r.ok) setRecordingMessage(errorCopy(r.code));
   }
 
   return (
@@ -68,7 +76,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary }: Props
             ) : state.status === "finalizing" ? (
               <p className="muted">Writing the summary…</p>
             ) : (
-              <p className="muted">{settings?.claudeKeySet === false ? "No summary: notes were off (no Claude API key)." : "This session has no summary."}</p>
+              <p className="muted">{session.sttEngine === NO_STT_ENGINE ? "Recorded only: no transcript or summary yet." : settings?.claudeKeySet === false ? "No summary: notes were off (no Claude API key)." : "This session has no summary."}</p>
             )}
           </section>
 
@@ -106,6 +114,15 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary }: Props
         </div>
 
         <aside className="side">
+          <section className="panel">
+            <h2>Recording</h2>
+            <button onClick={() => void showRecording()}>Show audio files</button>
+            {recordingMessage && (
+              <p role="status" className="muted small">
+                {recordingMessage}
+              </p>
+            )}
+          </section>
           <section className="panel">
             <h2>Export</h2>
             <div className="export-actions">

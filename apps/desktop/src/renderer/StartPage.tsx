@@ -7,6 +7,8 @@ export interface StartForm {
   title: string;
   profile: string;
   callAudio: boolean;
+  /** Transcribe while recording (the older path, English-leaning). */
+  liveTranscript: boolean;
   languages: string;
   /** Integration ids; empty = private. */
   shareWith: string[];
@@ -18,6 +20,8 @@ interface Props {
   onStart: () => void;
   busy: boolean;
   settings: SettingsView | undefined;
+  /** A speech model is installed. */
+  whisperReady: boolean;
   onOpenSession: (id: string) => void;
   onShowHistory: () => void;
 }
@@ -28,7 +32,7 @@ const PROFILE_HINTS: Record<string, string> = {
 };
 
 /** The new-session form, with where the data goes beside it. */
-export function StartPage({ form, onChange, onStart, busy, settings, onOpenSession, onShowHistory }: Props) {
+export function StartPage({ form, onChange, onStart, busy, settings, whisperReady, onOpenSession, onShowHistory }: Props) {
   const [recent, setRecent] = useState<Session[]>();
   useEffect(() => {
     void listSessions(3).then((r) => setRecent("sessions" in r ? r.sessions : []));
@@ -87,11 +91,33 @@ export function StartPage({ form, onChange, onStart, busy, settings, onOpenSessi
               </button>
               <span>
                 <strong id="call-label">Call audio</strong>
-                <span className="muted">Also capture what this computer plays, so the other side of a video call is in the transcript.</span>
+                <span className="muted">Also capture what this computer plays, so the other side of a video call is recorded.</span>
                 <span className="call-hint">Use headphones, or the mic hears the call twice.</span>
               </span>
             </div>
           )}
+
+          <div className="switch-row">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={form.liveTranscript}
+              aria-labelledby="live-label"
+              className="switch"
+              disabled={!whisperReady && !form.liveTranscript}
+              onClick={() => set({ liveTranscript: !form.liveTranscript })}
+            >
+              <span />
+            </button>
+            <span>
+              <strong id="live-label">Live transcript</strong>
+              <span className="muted">
+                {whisperReady
+                  ? "Also turn speech into text while recording. Weak for Macedonian, and heavy on the battery."
+                  : "Needs a speech model: download one in Settings. Recording works without it."}
+              </span>
+            </span>
+          </div>
 
           <div className="field">
             <label htmlFor="langs">Language</label>
@@ -130,7 +156,7 @@ export function StartPage({ form, onChange, onStart, busy, settings, onOpenSessi
 
           <div className="start-row">
             <button type="submit" className="record big" disabled={busy} aria-keyshortcuts="Control+Shift+R">
-              Start listening <kbd>{keysFor("start")}</kbd>
+              Start recording <kbd>{keysFor("start")}</kbd>
             </button>
             <span className="muted">The mic turns on when you press Start, and the red bar stays visible while it is on.</span>
           </div>
@@ -141,9 +167,13 @@ export function StartPage({ form, onChange, onStart, busy, settings, onOpenSessi
             <h2>Private by default</h2>
             <ul className="facts">
               <li>
-                <strong>Audio stays on this laptop.</strong> Speech is turned into text here, by a local model.
+                <strong>Audio stays on this laptop.</strong> The recording is saved in Notetaker's data folder.
               </li>
-              <li>{settings?.claudeKeySet ? "Transcript text goes to Claude to write the notes and the summary." : "Notes are off until you add a Claude API key in Settings."}</li>
+              <li>{!form.liveTranscript
+                  ? "Only the audio is saved for now; transcripts and summaries of recordings come later."
+                  : settings?.claudeKeySet
+                    ? "Transcript text goes to Claude to write the notes and the summary."
+                    : "Notes are off until you add a Claude API key in Settings."}</li>
               <li className={sharedTitles.length > 0 ? "send" : ""}>
                 {sharedTitles.length > 0 ? `${sharedTitles.join(", ")} receives this session's notes and summary.` : "No app receives this session."}
               </li>

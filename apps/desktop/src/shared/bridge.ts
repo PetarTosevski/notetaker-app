@@ -1,4 +1,4 @@
-import type { AudioChunk, NotetakerEvent, Session, SessionRecord, SettingsView, WhisperStatus } from "@notetaker/protocol";
+import type { AudioChunk, NotetakerEvent, RecordingChunk, Session, SessionRecord, SettingsView, WhisperStatus } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
 import type { ShortcutAction } from "./shortcuts.js";
 
@@ -6,6 +6,8 @@ import type { ShortcutAction } from "./shortcuts.js";
 export const IPC = {
   command: "notetaker:command",
   audio: "notetaker:audio",
+  recordingChunk: "notetaker:recording-chunk",
+  recording: "notetaker:recording",
   event: "notetaker:event",
   settings: "notetaker:settings",
   query: "notetaker:query",
@@ -23,6 +25,8 @@ export type QueryResult =
   | { ok: true; sessions: Session[] }
   | { ok: true; record: SessionRecord }
   | { ok: false; code: NotetakerErrorCode; message: string };
+
+export type RecordingResult = { ok: true } | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type WhisperResult =
   | { ok: true; status: WhisperStatus }
@@ -43,6 +47,10 @@ export interface NotetakerBridge {
   /** A NotetakerCommand (its input shape: defaults may be left out). */
   command(command: unknown): Promise<CommandResult>;
   pushAudio(chunk: AudioChunk): void;
+  /** Resolves once the chunk is safely on disk. */
+  pushRecording(chunk: RecordingChunk): Promise<RecordingResult>;
+  /** A RecordingCommand: show a stored recording's files. */
+  recording(command: unknown): Promise<RecordingResult>;
   /** A NotetakerQuery: stored sessions. */
   query(query: unknown): Promise<QueryResult>;
   /** A SettingsCommand. Secrets go in; only whether they are set comes out. */

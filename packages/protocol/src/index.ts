@@ -330,6 +330,52 @@ export const AudioChunk = z.object({
 });
 export type AudioChunk = z.infer<typeof AudioChunk>;
 
+/** The next few seconds of a compressed recording, from a capture window to
+ *  the main process (IPC). A channel is recorded as one or more parts: a new
+ *  part starts after a pause, a lost microphone or a sleeping laptop. */
+export const RecordingChunk = z
+  .object({
+    sessionId: Id,
+    channel: Channel,
+    /** Chosen by the capture window, new for every part. */
+    partId: Id,
+    /** 0, 1, 2, ... within the part, so a repeated chunk isn't stored twice. */
+    seq: z.number().int().nonnegative(),
+    /** When the part's first sample was recorded. */
+    startedAt: EpochMs,
+    data: z.instanceof(Uint8Array).refine((d) => d.length <= 8_000_000, { message: "at most 8 MB" }),
+    /** Nothing follows in this part. */
+    last: z.boolean(),
+  })
+  .refine((c) => c.last || c.data.length > 0, { message: "only the last chunk may be empty", path: ["data"] });
+export type RecordingChunk = z.infer<typeof RecordingChunk>;
+
+export const RecordingPart = z.object({
+  id: Id,
+  channel: Channel,
+  /** File name inside the session's folder (never a path). */
+  file: z.string().regex(/^[a-z0-9-]{1,80}\.webm$/, "file name"),
+  startedAt: EpochMs,
+  /** open: being written, or cut off by a crash; ready: complete and
+   *  seekable; damaged: kept as it was, but couldn't be completed. */
+  status: z.enum(["open", "ready", "damaged"]),
+  durationMs: OffsetMs.optional(),
+});
+export type RecordingPart = z.infer<typeof RecordingPart>;
+
+/** recording.json in a session's folder (rule D2). */
+export const RecordingManifest = z.discriminatedUnion("schemaVersion", [
+  z.object({ schemaVersion: z.literal(1), sessionId: Id, parts: z.array(RecordingPart) }),
+]);
+export type RecordingManifest = z.infer<typeof RecordingManifest>;
+
+/** Desktop UI requests about a stored recording (IPC). */
+export const RecordingCommand = z.discriminatedUnion("type", [
+  /** Show the session's audio files in the file manager. */
+  z.object({ type: z.literal("recording.reveal"), sessionId: Id }),
+]);
+export type RecordingCommand = z.infer<typeof RecordingCommand>;
+
 // ------------------------------------------------------------------ commands
 
 /** Commands an integration or UI can send to the app (local API). */
@@ -341,6 +387,9 @@ export const NotetakerCommand = z.discriminatedUnion("type", [
     profile: z.string().min(1).max(64).default("meeting"),
     channels: z.array(Channel).min(1).default(["mic"]),
     languages: SessionLanguages.default([]),
+    /** Transcribe while recording (the 2026-11 live path). false = only
+     *  record; the session's sttEngine is then "none". */
+    liveTranscript: z.boolean().default(true),
     /** Installed integrations that receive this session; [] = private. */
     shareWith: z.array(IntegrationId).max(16).default([]),
   }),

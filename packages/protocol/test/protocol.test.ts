@@ -54,6 +54,7 @@ describe("protocol schemas", () => {
       profile: "meeting",
       channels: ["mic"],
       languages: [],
+      liveTranscript: true,
       shareWith: [],
     });
   });

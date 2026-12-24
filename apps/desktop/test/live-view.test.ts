@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelLabel, elapsedMs, FOLLOWING, isAtEnd, newLinesSince, onScrolled, segmentStarts } from "../src/renderer/live-view.js";
+import { channelLabel, elapsedMs, FOLLOWING, isAtEnd, newLinesSince, onScrolled, segmentStarts, levelPercent } from "../src/renderer/live-view.js";
 
 describe("elapsedMs", () => {
   it("counts from the start to now, or to the end once ended", () => {
@@ -66,5 +66,15 @@ describe("history filters", async () => {
     expect(countByProfile(list).get("meeting")).toBe(2);
     expect(statusLabel({ status: "done" }).label).toBe("Done");
     expect(statusLabel({ status: "recording" })).toEqual({ label: "Interrupted", tone: "warn" });
+  });
+});
+
+describe("levelPercent", () => {
+  it("shows quiet speech clearly and stays within 0..100", () => {
+    expect(levelPercent(0)).toBe(0);
+    expect(levelPercent(0.0001)).toBe(0);
+    expect(levelPercent(0.03)).toBeGreaterThan(40);
+    expect(levelPercent(1)).toBe(100);
+    expect(levelPercent(2)).toBe(100);
   });
 });

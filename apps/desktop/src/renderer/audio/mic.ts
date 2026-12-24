@@ -3,28 +3,26 @@ import { PcmFramer } from "./pcm.js";
 export const CAPTURE_RATE = 16_000;
 const FRAME_MS = 100;
 
-export interface MicCapture {
+export interface PcmCapture {
   stop(): Promise<void>;
 }
 
 /**
- * Records the default microphone as 16 kHz mono PCM. Chromium resamples
- * the device to the AudioContext's rate, so no resampler is needed here.
+ * Opens the default microphone. A recording keeps the room as it sounds:
+ * noise suppression is made for one person close to the mic and removes
+ * people further away, and echo cancellation is only needed when a call
+ * plays through the speakers. Auto gain stays on for quiet voices.
  */
-export async function startMic(onFrame: (samples: Int16Array<ArrayBuffer>) => void, processing = true): Promise<MicCapture> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: processing, noiseSuppression: processing, autoGainControl: processing },
-    video: false,
-  });
-  return captureStream(stream, onFrame);
+export function openMic(processing: { echoCancellation: boolean; noiseSuppression: boolean; autoGainControl: boolean }): Promise<MediaStream> {
+  return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, ...processing }, video: false });
 }
 
 /**
- * Records what the computer plays (the other side of a video call) as
- * 16 kHz mono PCM. Main answers getDisplayMedia with Windows loopback
- * audio; the screen track it has to include is stopped at once.
+ * Opens what the computer plays (the other side of a video call). Main
+ * answers getDisplayMedia with Windows loopback audio; the screen track it
+ * has to include is stopped at once.
  */
-export async function startSystemAudio(onFrame: (samples: Int16Array<ArrayBuffer>) => void): Promise<MicCapture> {
+export async function openSystemAudio(): Promise<MediaStream> {
   const stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
   for (const track of stream.getVideoTracks()) {
     track.stop();
@@ -33,15 +31,16 @@ export async function startSystemAudio(onFrame: (samples: Int16Array<ArrayBuffer
   if (stream.getAudioTracks().length === 0) {
     throw new DOMException("No system audio track", "NotFoundError");
   }
-  return captureStream(stream, onFrame);
+  return stream;
 }
 
-async function captureStream(stream: MediaStream, onFrame: (samples: Int16Array<ArrayBuffer>) => void): Promise<MicCapture> {
+/** Turns a stream into 16 kHz mono PCM for live transcription. Chromium
+ *  resamples to the AudioContext's rate. The stream stays open on stop. */
+export async function capturePcm(stream: MediaStream, onFrame: (samples: Int16Array<ArrayBuffer>) => void): Promise<PcmCapture> {
   const ctx = new AudioContext({ sampleRate: CAPTURE_RATE });
   try {
     await ctx.audioWorklet.addModule(new URL("capture-worklet.js", document.baseURI).href);
   } catch (e) {
-    stream.getTracks().forEach((t) => t.stop());
     await ctx.close();
     throw e;
   }
@@ -62,7 +61,6 @@ async function captureStream(stream: MediaStream, onFrame: (samples: Int16Array<
       framer.flush();
       source.disconnect();
       node.disconnect();
-      stream.getTracks().forEach((t) => t.stop());
       await ctx.close();
     },
   };

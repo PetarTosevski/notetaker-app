@@ -1,5 +1,5 @@
-import { systemClock, type NotetakerErrorCode } from "@notetaker/core";
-import type { SettingsView } from "@notetaker/protocol";
+import { NO_STT_ENGINE, systemClock, type NotetakerErrorCode } from "@notetaker/core";
+import type { Channel, RecordingChunk, SettingsView } from "@notetaker/protocol";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { HistoryPage } from "./HistoryPage.js";
 import { StartPage, type StartForm } from "./StartPage.js";
@@ -8,17 +8,19 @@ import { keysFor, shortcutFor, type ShortcutAction } from "../shared/shortcuts.j
 import { loadSession } from "./sessions.js";
 import { NotesPanel } from "./NotesPanel.js";
 import { SettingsPage } from "./SettingsPage.js";
-import { useWhisperStatus, WhisperPanel } from "./WhisperPanel.js";
+import { useWhisperStatus } from "./WhisperPanel.js";
 import { errorCopy, micErrorCode } from "./errors.js";
-import { startMic, startSystemAudio, CAPTURE_RATE, type MicCapture } from "./audio/mic.js";
-import { channelLabel, elapsedMs, FOLLOWING, isAtEnd, newLinesSince, onScrolled, type Follow } from "./live-view.js";
+import { startCapture, type Capture } from "./audio/capture.js";
+import { CAPTURE_RATE, openMic, openSystemAudio } from "./audio/mic.js";
+import { NEW_METER, RecordingPanel, type ChannelMeter } from "./RecordingPanel.js";
+import { channelLabel, elapsedMs, FOLLOWING, isAtEnd, newLinesSince, onScrolled, SILENCE_PEAK, SILENCE_WARN_MS, type Follow } from "./live-view.js";
 import { formatOffset, initialTranscript, parseLanguages, reduceTranscript } from "./transcript-state.js";
 
 type LocalError = { code: NotetakerErrorCode; fatal: boolean } | undefined;
 
 export function App() {
   const [state, dispatch] = useReducer(reduceTranscript, initialTranscript);
-  const [form, setForm] = useState<StartForm>({ title: "", profile: "meeting", callAudio: false, languages: "", shareWith: [] });
+  const [form, setForm] = useState<StartForm>({ title: "", profile: "meeting", callAudio: false, liveTranscript: false, languages: "", shareWith: [] });
   /** The start form, or the open session (live, or opened from history). */
   const [page, setPage] = useState<"start" | "session" | "history" | "settings">("start");
   const [settings, setSettings] = useState<SettingsView>();
@@ -26,7 +28,8 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<LocalError>();
   /** Open captures: the mic, plus call audio when the session records it. */
-  const mic = useRef<MicCapture | undefined>(undefined);
+  const mic = useRef<Capture | undefined>(undefined);
+  const [meters, setMeters] = useState<Partial<Record<Channel, ChannelMeter>>>({});
   const transcript = useRef<HTMLElement>(null);
   const [follow, setFollow] = useState<Follow>(FOLLOWING);
   const [tab, setTab] = useState<"transcript" | "notes">("transcript");
@@ -63,6 +66,13 @@ export function App() {
       void m.stop();
     }
   }, [live]);
+  // Paused means the microphone is off, however the pause was asked for.
+  const statusRef = useRef(state.status);
+  statusRef.current = state.status;
+  useEffect(() => {
+    if (state.status === "paused") void mic.current?.pause();
+    else if (state.status === "recording") mic.current?.resume();
+  }, [state.status]);
 
   const sessionId = state.session?.id;
 
@@ -88,7 +98,7 @@ export function App() {
     if (!live || mic.current || micStarting.current || !sessionId) return;
     micStarting.current = true;
     const wantsSystem = state.session?.channels.includes("system") ?? false;
-    void openCaptures(sessionId, wantsSystem).finally(() => {
+    void openCaptures(sessionId, wantsSystem, state.session?.sttEngine !== NO_STT_ENGINE).finally(() => {
       micStarting.current = false;
     });
     // Opening depends only on the session; its channels don't change.
@@ -96,36 +106,76 @@ export function App() {
 
   /** The mic is required; call audio is best effort (the session goes on
    *  with the mic alone if it can't be captured). */
-  async function openCaptures(id: string, wantsSystem: boolean) {
-    let micCapture: MicCapture;
+  async function openCaptures(id: string, wantsSystem: boolean, liveTranscript: boolean) {
+    const options = (channel: Channel) => {
+      const patch = (change: Partial<ChannelMeter>) => setMeters((m) => ({ ...m, [channel]: { ...(m[channel] ?? NEW_METER), ...change } }));
+      let heardAt = systemClock.now();
+      return {
+        sessionId: id,
+        channel,
+        send: (chunk: RecordingChunk) => window.notetaker.pushRecording(chunk),
+        onDevice: (ok: boolean) => {
+          patch({ deviceOk: ok });
+          setProblem("CAPTURE_LOST", !ok);
+        },
+        onSaving: (ok: boolean) => setProblem("RECORDING_WRITE_FAILED", !ok),
+        onSaved: (savedBytes: number) => patch({ savedBytes }),
+        onLevel: (peak: number) => {
+          const at = systemClock.now();
+          if (peak > SILENCE_PEAK) heardAt = at;
+          patch({ peak, silent: at - heardAt > SILENCE_WARN_MS });
+        },
+        ...(liveTranscript && {
+          onPcm: (samples: Int16Array<ArrayBuffer>) => window.notetaker.pushAudio({ channel, sampleRate: CAPTURE_RATE, samples }),
+        }),
+      };
+    };
+    setMeters({});
+    let micCapture: Capture;
     try {
-      micCapture = await startMic(
-        (samples) => window.notetaker.pushAudio({ channel: "mic", sampleRate: CAPTURE_RATE, samples }),
-        settings?.micProcessing ?? true,
-      );
+      // Live transcription keeps the processing it was tuned with.
+      const all = settings?.micProcessing ?? true;
+      const processing = liveTranscript
+        ? { echoCancellation: all, noiseSuppression: all, autoGainControl: all }
+        : { echoCancellation: all && wantsSystem, noiseSuppression: false, autoGainControl: all };
+      micCapture = await startCapture({ ...options("mic"), open: () => openMic(processing) });
     } catch (e) {
       console.warn("microphone failed to start", e);
       setLocalError({ code: micErrorCode(e), fatal: true });
       await window.notetaker.command({ type: "session.stop", sessionId: id });
       return;
     }
-    let system: MicCapture | undefined;
+    let system: Capture | undefined;
     if (wantsSystem) {
       try {
-        system = await startSystemAudio((samples) => window.notetaker.pushAudio({ channel: "system", sampleRate: CAPTURE_RATE, samples }));
+        system = await startCapture({ ...options("system"), open: openSystemAudio });
       } catch (e) {
         console.warn("system audio failed to start", e);
         setLocalError({ code: "SYSTEM_AUDIO_FAILED", fatal: false });
       }
     }
-    const both: MicCapture = {
+    const both: Capture = {
+      pause: async () => {
+        await Promise.all([micCapture.pause(), system?.pause()]);
+      },
+      resume: () => {
+        micCapture.resume();
+        system?.resume();
+      },
       stop: async () => {
         await Promise.all([micCapture.stop(), system?.stop()]);
       },
     };
-    // The session may have ended while the devices were opening.
-    if (liveRef.current) mic.current = both;
-    else void both.stop();
+    // The session may have ended or been paused while the devices were opening.
+    if (!liveRef.current) return void both.stop();
+    mic.current = both;
+    if (statusRef.current === "paused") void both.pause();
+  }
+
+  /** Shows a capture problem while it lasts. */
+  function setProblem(code: "CAPTURE_LOST" | "RECORDING_WRITE_FAILED", on: boolean) {
+    if (on) setLocalError({ code, fatal: false });
+    else setLocalError((e) => (e?.code === code ? undefined : e));
   }
 
   async function start() {
@@ -138,6 +188,7 @@ export function App() {
         channels: form.callAudio && settings?.systemAudio ? ["mic", "system"] : ["mic"],
         profile: form.profile,
         languages: parseLanguages(form.languages),
+        liveTranscript: form.liveTranscript,
         shareWith: form.shareWith,
       });
       // The mic starts when the session does (below), however it was started.
@@ -176,6 +227,7 @@ export function App() {
   const canRetry = ended && !state.summary && state.error?.code === "SUMMARY_FAILED";
   const session = state.session;
   const open = session !== undefined;
+  const recordOnly = session?.sttEngine === NO_STT_ENGINE;
   const elapsed = elapsedMs(session, now);
   const callLost = localError?.code === "SYSTEM_AUDIO_FAILED";
   const newLines = newLinesSince(follow, state.segments.length);
@@ -198,7 +250,7 @@ export function App() {
   function runShortcut(action: ShortcutAction) {
     switch (action) {
       case "start":
-        if (!live && state.status !== "finalizing" && whisper?.ready && !busy) void start();
+        if (!live && state.status !== "finalizing" && !busy) void start();
         break;
       case "pause-resume":
         if (state.status === "recording") void send("session.pause");
@@ -323,27 +375,20 @@ export function App() {
       ) : page === "history" ? (
         <HistoryPage settings={settings} onOpen={(id) => void openStored(id)} />
       ) : !onSessionPage ? (
-        whisper && !whisper.ready ? (
-          <div className="page">
-            <div className="setup">
-              <h1>Set up speech recognition</h1>
-              <p className="muted">Notetaker turns speech into text on this laptop, so your audio never has to leave it. That needs one download; after that, listening works offline.</p>
-              <WhisperPanel status={whisper} onStatus={setWhisper} />
-            </div>
-          </div>
-        ) : (
-          <StartPage
-            form={form}
-            onChange={setForm}
-            onStart={() => void start()}
-            busy={busy}
-            settings={settings}
-            onOpenSession={(id) => void openStored(id)}
-            onShowHistory={() => setPage("history")}
-          />
-        )
+        <StartPage
+          form={form}
+          onChange={setForm}
+          onStart={() => void start()}
+          busy={busy}
+          settings={settings}
+          whisperReady={whisper?.ready ?? false}
+          onOpenSession={(id) => void openStored(id)}
+          onShowHistory={() => setPage("history")}
+        />
       ) : ended ? (
         <SummaryPage state={state} settings={settings} canRetry={canRetry} onRetrySummary={() => void retrySummary()} />
+      ) : recordOnly ? (
+        <RecordingPanel channels={session.channels.filter((c) => c === "mic" || !callLost)} meters={meters} paused={state.status === "paused"} />
       ) : (
         <>
         <div className="tabs" role="tablist" aria-label="View">
@@ -410,7 +455,9 @@ export function App() {
       )}
       <footer className="footer">
         <span className="local">Audio stays on this laptop.</span>
-        <span>Speech is turned into text locally{settings?.claudeKeySet ? "; transcript text goes to Claude for notes." : "."}</span>
+        {!(onSessionPage && recordOnly) && (
+          <span>Speech is turned into text locally{settings?.claudeKeySet ? "; transcript text goes to Claude for notes." : "."}</span>
+        )}
         {onSessionPage && <span className={sharedWith.length > 0 ? "send" : ""}>{sharedWith.length > 0 ? `Sending notes to ${sharedWith.join(", ")}` : "No app receives this session"}</span>}
       </footer>
     </div>
