@@ -5,12 +5,14 @@ import { errorCopy } from "./errors.js";
 interface Props {
   sessionId: string;
   speakers: SessionSpeakers | undefined;
+  /** The names, shown once there are speakers. */
+  children?: React.ReactNode;
   /** Who spoke when was stored: load the session again. */
   onDone: () => void;
 }
 
 /** Tells a recording's speakers apart, given how many people there were. */
-export function SpeakersPanel({ sessionId, speakers, onDone }: Props) {
+export function SpeakersPanel({ sessionId, speakers, onDone, children }: Props) {
   const [status, setStatus] = useState<SpeakersStatus>();
   const [people, setPeople] = useState(String(speakers?.expected ?? ""));
   const [error, setError] = useState<string>();
@@ -41,6 +43,7 @@ export function SpeakersPanel({ sessionId, speakers, onDone }: Props) {
   return (
     <section className="panel">
       <h2>Speakers</h2>
+      {status.state === "done" && children}
       {status.state === "running" ? (
         <div className="transcription">
           <div className="progress-row">

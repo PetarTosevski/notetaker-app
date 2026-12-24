@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
-import { NO_STT_ENGINE, speakerOf } from "@notetaker/core";
+import { NO_STT_ENGINE, speakerNames, speakerOf } from "@notetaker/core";
 import type { SettingsView } from "@notetaker/protocol";
 import { channelLabel, segmentStarts } from "./live-view.js";
 import { Sections } from "./NotesPanel.js";
 import { lineAt } from "./playback.js";
 import { usePlayer } from "./usePlayer.js";
+import { SpeakerNames } from "./SpeakerNames.js";
 import { SpeakersPanel } from "./SpeakersPanel.js";
+import { Chapters } from "./Chapters.js";
+import { SummaryPanel } from "./SummaryPanel.js";
 import { TranscriptionPanel } from "./TranscriptionPanel.js";
 import { errorCopy } from "./errors.js";
 import { durationMs, formatDuration, statusLabel } from "./sessions.js";
@@ -27,6 +30,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
   const { session, summary, notes, segments } = state;
   const starts = useMemo(() => segmentStarts(segments), [segments]);
   const speakers = state.speakers;
+  const names = useMemo(() => (speakers ? speakerNames(speakers) : new Map<number, string>()), [speakers]);
   const voices = useMemo(() => segments.map((s) => speakers && speakerOf(s, speakers.turns)), [segments, speakers]);
   const [recordingMessage, setRecordingMessage] = useState<string>();
   const [exportMessage, setExportMessage] = useState<string>();
@@ -34,6 +38,11 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
   const playing = player.now && lineAt(segments, player.now.channel, player.now.ms);
   if (!session) return null;
 
+  /** A citation: show the line, and play it when there is audio. */
+  const showSource = (segmentId: string) => {
+    const line = segments.find((l) => l.id === segmentId);
+    if (line && player.available) player.playFrom(line.channel, line.startMs);
+  };
   const status = statusLabel(session);
   const ms = durationMs(session);
   const story = session.profile === "ttrpg-session";
@@ -71,12 +80,20 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
 
           <section className="panel" aria-labelledby="summary-h">
             <h2 id="summary-h">Summary</h2>
-            {summary ? (
+            {summary && (
               <>
-                <p className="overview">{summary.overview}</p>
-                <Sections sections={summary.sections} starts={starts} onShowSource={() => undefined} />
+                {summary.keynote !== undefined && <p className="keynote">{summary.keynote}</p>}
+                {summary.overview
+                  .split(/\n{2,}/)
+                  .filter((p) => p.trim() !== "")
+                  .map((p, i) => (
+                    <p key={i} className="overview">
+                      {p}
+                    </p>
+                  ))}
               </>
-            ) : canRetry ? (
+            )}
+            {canRetry ? (
               <div className="failed">
                 <p>The summary couldn't be written. The transcript and notes are safe.</p>
                 <button className="primary" onClick={onRetrySummary}>
@@ -85,15 +102,28 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
               </div>
             ) : state.status === "finalizing" ? (
               <p className="muted">Writing the summary…</p>
+            ) : session.sttEngine === NO_STT_ENGINE ? (
+              <p className="muted">Recorded only: no transcript or summary yet.</p>
+            ) : segments.length > 0 ? (
+              <SummaryPanel key={session.id} sessionId={session.id} written={summary} keySet={settings?.claudeKeySet ?? false} onDone={onTranscribed} />
             ) : (
-              <p className="muted">{session.sttEngine === NO_STT_ENGINE ? "Recorded only: no transcript or summary yet." : settings?.claudeKeySet === false ? "No summary: notes were off (no Claude API key)." : "This session has no summary."}</p>
+              !summary && <p className="muted">This session has no summary.</p>
             )}
           </section>
+
+          {summary?.chapters && summary.chapters.length > 0 && <Chapters chapters={summary.chapters} starts={starts} onShowSource={showSource} />}
+
+          {summary && summary.sections.some((s) => s.items.length > 0) && (
+            <section className="panel" aria-labelledby="lists-h">
+              <h2 id="lists-h">Key points</h2>
+              <Sections sections={summary.sections} starts={starts} onShowSource={showSource} />
+            </section>
+          )}
 
           {!summary && notes && (
             <section className="panel" aria-labelledby="notes-h">
               <h2 id="notes-h">Notes</h2>
-              <Sections sections={notes.sections} starts={starts} onShowSource={() => undefined} />
+              <Sections sections={notes.sections} starts={starts} onShowSource={showSource} />
             </section>
           )}
 
@@ -112,7 +142,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
               <div className="transcript-doc">
                 {segments.map((s, i) => {
                   const speaker = voices[i];
-                  const who = speaker === undefined ? channelLabel(s.channel) : { label: `Speaker ${speaker}`, className: `voice-${((speaker - 1) % 6) + 1}` };
+                  const who = speaker === undefined ? channelLabel(s.channel) : { label: names.get(speaker) ?? `Speaker ${speaker}`, className: `voice-${((speaker - 1) % 6) + 1}` };
                   // The name is shown when the speaker changes.
                   const same = speaker !== undefined && i > 0 && voices[i - 1] === speaker;
                   return (
@@ -147,7 +177,13 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
               </p>
             )}
           </section>
-          {segments.length > 0 && <SpeakersPanel key={session.id} sessionId={session.id} speakers={speakers} onDone={onTranscribed} />}
+          {segments.length > 0 && (
+            <SpeakersPanel key={session.id} sessionId={session.id} speakers={speakers} onDone={onTranscribed}>
+              {speakers && (
+                <SpeakerNames sessionId={session.id} speakers={speakers} segments={segments} keySet={settings?.claudeKeySet ?? false} onPlay={(s) => player.playFrom(s.channel, s.startMs)} onChanged={onTranscribed} />
+              )}
+            </SpeakersPanel>
+          )}
           <section className="panel">
             <h2>Export</h2>
             <div className="export-actions">
@@ -163,7 +199,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
           <section className="panel">
             <h2>{sharedWith.length > 0 ? `Sent to ${sharedWith.join(", ")}` : "Not shared"}</h2>
             <p className="muted small">
-              {sharedWith.length > 0 ? "Notes went out live and the summary after the session. Audio never left this laptop." : "This session never left this laptop."}
+              {sharedWith.length > 0 ? "Notes went out live and the summary after the session. Audio never left this laptop." : summary || notes ? "No app received this session. Its transcript text went to Claude for the summary; the audio never left this laptop." : "No app received this session, and its audio never left this laptop."}
             </p>
           </section>
           <section className="panel">

@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import { analyzeVoices, errorCode, linkVoices, NotetakerError, type Clock, type DoneBlock, type SessionStore, type VoiceAnalyzer } from "@notetaker/core";
-import { SpeakersCommand, type RecordingPart, type SessionRecord, type SpeakersStatus } from "@notetaker/protocol";
+import { analyzeVoices, carryNames, errorCode, linkVoices, NotetakerError, speakerLabels, spokenLines, usableSuggestions, type SpeakerNamer, type Clock, type DoneBlock, type SessionStore, type VoiceAnalyzer } from "@notetaker/core";
+import { SpeakersCommand, type RecordingPart, type NameSuggestion, type SessionRecord, type SpeakersStatus } from "@notetaker/protocol";
 import type { SpeakersResult } from "../shared/bridge.js";
 import { completeParts, recordingSource } from "./recording-source.js";
 import type { RecordingStore } from "./recording-store.js";
@@ -24,6 +24,8 @@ export interface SpeakerServiceDeps {
   /** Downloads the voice models when they are missing. */
   prepare(onProgress: (fraction: number) => void, signal: AbortSignal): Promise<void>;
   open(): Promise<{ analyzer: VoiceAnalyzer; close(): void }>;
+  /** Suggests names; undefined without a Claude API key. */
+  makeNamer(): Promise<SpeakerNamer | undefined>;
   delay(ms: number): Promise<void>;
   publish(status: SpeakersStatus): void;
   warn(message: string): void;
@@ -57,7 +59,9 @@ export class SpeakerService {
     try {
       if (command.type === "speakers.start") await this.start(command.sessionId, command.expected);
       if (command.type === "speakers.stop" && this.job?.sessionId === command.sessionId) await this.shutdown();
-      return { ok: true, status: await this.status(command.sessionId) };
+      if (command.type === "speakers.rename") await this.rename(command.sessionId, command.speaker, command.name);
+      const suggestions = command.type === "speakers.suggest" ? await this.suggest(command.sessionId, command.expectedNames) : undefined;
+      return { ok: true, status: await this.status(command.sessionId), ...(suggestions && { suggestions }) };
     } catch (e) {
       if (e instanceof NotetakerError) return failure(e);
       throw e;
@@ -74,6 +78,30 @@ export class SpeakerService {
   }
 
   // ------------------------------------------------------------- internals
+
+  private async rename(sessionId: string, speaker: number, name: string): Promise<void> {
+    if (this.job?.sessionId === sessionId) throw new NotetakerError("TRANSCRIPTION_BUSY");
+    const { speakers } = await this.named(sessionId);
+    if (!speakers.turns.some((t) => t.speaker === speaker)) throw new NotetakerError("SPEAKERS_MISSING");
+    await this.deps.store.putSpeakers({ ...speakers, renames: [...speakers.renames, { speaker, name, at: this.deps.clock.now() }] });
+  }
+
+  private async suggest(sessionId: string, expectedNames: string[]): Promise<NameSuggestion[]> {
+    const { record, speakers } = await this.named(sessionId);
+    const namer = await this.deps.makeNamer();
+    if (!namer) throw new NotetakerError("SUMMARY_UNAVAILABLE");
+    const numbers = [...new Set(speakers.turns.map((t) => t.speaker))].sort((a, b) => a - b);
+    // By number: names given so far must not steer the answer.
+    const lines = spokenLines(record.segments, speakerLabels(record.segments, { ...speakers, renames: [] }));
+    return usableSuggestions(await namer.suggest({ lines, speakers: numbers, expectedNames }), numbers, lines);
+  }
+
+  private async named(sessionId: string) {
+    const record = await this.deps.store.get(sessionId);
+    if (!record) throw new NotetakerError("SESSION_NOT_FOUND");
+    if (!record.speakers) throw new NotetakerError("SPEAKERS_MISSING");
+    return { record, speakers: record.speakers };
+  }
 
   private async start(sessionId: string, expected: number | undefined): Promise<void> {
     if (this.job || this.deps.isBusy()) throw new NotetakerError("TRANSCRIPTION_BUSY");
@@ -105,14 +133,17 @@ export class SpeakerService {
       });
   }
 
-  private async run(job: Job, { session }: SessionRecord, parts: RecordingPart[], expected: number | undefined): Promise<void> {
+  private async run(job: Job, { session, speakers: before }: SessionRecord, parts: RecordingPart[], expected: number | undefined): Promise<void> {
     const found = await voiceLog.read(this.logPath(session.id));
     const blocks = found && covers(found.items, parts) ? inOrder(found.items, parts) : await this.analyze(job, session, parts);
+    const turns = linkVoices(blocks, expected);
+    const at = this.deps.clock.now();
     await this.deps.store.putSpeakers({
       sessionId: session.id,
       ...(expected !== undefined && { expected }),
-      turns: linkVoices(blocks, expected),
-      createdAt: this.deps.clock.now(),
+      turns,
+      renames: before ? carryNames(before, turns, at) : [],
+      createdAt: at,
     });
   }
 
@@ -154,11 +185,12 @@ export class SpeakerService {
     if (this.job?.sessionId === sessionId) return running(this.job);
     const record = await this.deps.store.get(sessionId);
     if (!record) throw new NotetakerError("SESSION_NOT_FOUND");
-    const parts = await this.parts(sessionId);
-    if (parts.length === 0 || record.segments.length === 0) return { sessionId, state: "none", progress: 0 };
     const lastError = this.errors.get(sessionId);
     const problem = lastError !== undefined ? { lastError } : {};
+    // Also without the audio: the speakers can still be named.
     if (record.speakers) return { sessionId, state: "done", progress: 1, ...problem };
+    const parts = await this.parts(sessionId);
+    if (parts.length === 0 || record.segments.length === 0) return { sessionId, state: "none", progress: 0 };
     const items = (await voiceLog.read(this.logPath(sessionId)))?.items ?? [];
     const done = items.reduce((n, b) => n + b.endMs - b.startMs, 0);
     const total = parts.reduce((n, p) => n + (p.durationMs ?? 0), 0);

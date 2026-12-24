@@ -1,7 +1,7 @@
 import { open, readFile } from "node:fs/promises";
 import type { z } from "zod";
 import type { DoneClip } from "@notetaker/core";
-import { TranscriptionLogClip, TranscriptionLogHeader, VoiceLogBlock, VoiceLogHeader } from "@notetaker/protocol";
+import { SummaryLogHeader, SummaryLogStep, TranscriptionLogClip, TranscriptionLogHeader, VoiceLogBlock, VoiceLogHeader } from "@notetaker/protocol";
 
 /**
  * Finished pieces of a long job, one JSON line each after a header that says
@@ -50,6 +50,7 @@ class WorkLog<Header, Item> {
 // The schemas describe the same shapes as core's types; zod only writes
 // optional fields as `| undefined`.
 export const clipLog = new WorkLog(TranscriptionLogHeader, TranscriptionLogClip as unknown as z.ZodType<DoneClip>);
+export const summaryLog = new WorkLog(SummaryLogHeader, SummaryLogStep);
 export const voiceLog = new WorkLog(VoiceLogHeader, VoiceLogBlock);
 
 async function write(path: string, flags: "w" | "a", text: string): Promise<void> {

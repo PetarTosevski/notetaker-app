@@ -7,3 +7,4 @@ export * from "./outbox-contract.js";
 export * from "./fake-integration.js";
 export * from "./batch-transcriber-contract.js";
 export * from "./voice-analyzer-contract.js";
+export * from "./recording-summarizer-contract.js";

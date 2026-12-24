@@ -133,11 +133,33 @@ export const NotesUpdate = z.object({
 });
 export type NotesUpdate = z.infer<typeof NotesUpdate>;
 
+/** One stretch of a session (some minutes on one subject or scene). */
+export const Chapter = z.object({
+  title: z.string().min(1),
+  /** The transcript lines it covers, by seq. Chapters follow each other
+   *  without gaps and together cover the whole transcript. */
+  firstSeq: z.number().int().nonnegative(),
+  lastSeq: z.number().int().nonnegative(),
+  startMs: OffsetMs,
+  endMs: OffsetMs,
+  /** One or two lines. */
+  brief: z.string(),
+  /** What happened, in detail. */
+  details: z.array(NoteItem),
+});
+export type Chapter = z.infer<typeof Chapter>;
+
 export const Summary = z.object({
   sessionId: Id,
-  /** Short prose overview of the whole session. */
+  /** The whole session in one or two lines. Absent before 2026-12-24. */
+  keynote: z.string().optional(),
+  /** Prose overview of the whole session. */
   overview: z.string(),
   sections: z.array(NoteSection),
+  /** Only in summaries made from a recording. */
+  chapters: z.array(Chapter).optional(),
+  /** The model that wrote it. */
+  model: z.string().max(80).optional(),
   createdAt: EpochMs,
 });
 export type Summary = z.infer<typeof Summary>;
@@ -188,6 +210,9 @@ export const SessionSpeakers = z.object({
   expected: z.number().int().positive().max(20).optional(),
   /** In time order. */
   turns: z.array(SpeakerTurn),
+  /** Names the user gave, oldest first; the last one for a speaker counts
+   *  (rule D3: a rename is a new entry). An empty name takes it back. */
+  renames: z.array(z.object({ speaker: z.number().int().positive(), name: z.string().trim().max(80), at: EpochMs })).default([]),
   createdAt: EpochMs,
 });
 export type SessionSpeakers = z.infer<typeof SessionSpeakers>;
@@ -457,8 +482,53 @@ export const SpeakersCommand = z.discriminatedUnion("type", [
    *  only regroups the voices already found. */
   z.object({ type: z.literal("speakers.start"), sessionId: Id, expected: SessionSpeakers.shape.expected }),
   z.object({ type: z.literal("speakers.stop"), sessionId: Id }),
+  /** An empty name takes the name back. */
+  z.object({ type: z.literal("speakers.rename"), sessionId: Id, speaker: z.number().int().positive(), name: z.string().trim().max(80) }),
+  /** Ask Claude who is who. Nothing is applied: the user confirms with a rename. */
+  z.object({ type: z.literal("speakers.suggest"), sessionId: Id, expectedNames: z.array(z.string().trim().min(1).max(80)).max(20) }),
 ]);
 export type SpeakersCommand = z.infer<typeof SpeakersCommand>;
+
+/** Who a speaker might be, with the line that says so. */
+export const NameSuggestion = z.object({
+  speaker: z.number().int().positive(),
+  name: z.string().trim().min(1).max(80),
+  confident: z.boolean(),
+  segmentId: Id,
+});
+export type NameSuggestion = z.infer<typeof NameSuggestion>;
+
+/** summary.jsonl in a session's folder: the finished steps of a summary, so
+ *  a failed one goes on without paying for them again (rule D2). */
+export const SummaryLogHeader = z.object({
+  schemaVersion: z.literal(1),
+  model: z.string().min(1).max(80),
+  profile: z.string().min(1).max(64),
+  /** Fingerprint of the transcript and speaker names it was made from. */
+  input: z.string().min(1).max(128),
+});
+export const SummaryLogStep = z.discriminatedUnion("step", [
+  z.object({ step: z.literal("outline"), chapters: z.array(z.object({ title: z.string().min(1), firstSeq: z.number().int().nonnegative() })).min(1) }),
+  z.object({ step: z.literal("chapter"), index: z.number().int().nonnegative(), brief: z.string(), details: z.array(NoteItem), sections: z.array(NoteSection) }),
+]);
+export type SummaryLogStep = z.infer<typeof SummaryLogStep>;
+
+/** Summarizing a transcribed recording, as the desktop UI shows it. */
+export const SummaryStatus = z.object({
+  sessionId: Id,
+  state: z.enum(["none", "ready", "running", "done"]),
+  progress: z.number().min(0).max(1).default(0),
+  lastError: z.string().optional(),
+});
+export type SummaryStatus = z.infer<typeof SummaryStatus>;
+
+export const SummaryCommand = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("summary.status"), sessionId: Id }),
+  /** standard: the default model; best: a stronger, dearer one. */
+  z.object({ type: z.literal("summary.start"), sessionId: Id, quality: z.enum(["standard", "best"]).default("standard") }),
+  z.object({ type: z.literal("summary.stop"), sessionId: Id }),
+]);
+export type SummaryCommand = z.infer<typeof SummaryCommand>;
 
 /** Transcribing a stored recording, as the desktop UI shows it. */
 export const TranscriptionStatus = z.object({

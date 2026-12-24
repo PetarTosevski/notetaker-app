@@ -149,6 +149,20 @@ another number it only regroups the voices, which takes a moment.
 `voices.jsonl` in the session's folder holds the voice fingerprints; they
 identify people, stay on the laptop and go away with the session's folder.
 
+## Names and summaries
+
+Under **Speakers**, type a name for each speaker; every line, the summary and
+the export then use it. **Suggest names** asks Claude who is who: each
+suggestion shows the line it rests on, and nothing is applied until you
+accept it. Grouping the voices again keeps the names with the people.
+
+**Write the summary** has Claude (Sonnet, or Opus on request) summarize the
+transcript on three levels: a keynote of a line or two, the full story, and
+chapters with details. Citations jump to the line and play it. Only text is
+sent, only when you press the button, and it uses your Claude API credits.
+Finished steps are kept in `summary.jsonl`, so trying again after a failure
+doesn't pay for them twice.
+
 ## Tuning transcription (development)
 
 Three switches, read only by unpackaged builds:

@@ -44,7 +44,7 @@ export function describeSessionStoreContract(name: string, fixture: SessionStore
       await store.putNotes({ sessionId: "ses_a", version: 1, coversThroughSeq: 1, sections: [], createdAt: 200 });
       await store.putNotes({ sessionId: "ses_a", version: 2, coversThroughSeq: 1, sections: [], createdAt: 300 });
       await store.putSummary({ sessionId: "ses_a", overview: "Done.", sections: [], createdAt: 400 });
-      await store.putSpeakers({ sessionId: "ses_a", expected: 2, turns: [{ channel: "mic", startMs: 0, endMs: 900, speaker: 1 }], createdAt: 450 });
+      await store.putSpeakers({ sessionId: "ses_a", expected: 2, turns: [{ channel: "mic", startMs: 0, endMs: 900, speaker: 1 }], renames: [], createdAt: 450 });
       await store.putSession(contractSession("ses_a", 100, { status: "done", endedAt: 500 }));
 
       const record = SessionRecord.parse(await store.get("ses_a"));

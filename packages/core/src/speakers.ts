@@ -1,4 +1,4 @@
-import type { Channel, SpeakerTurn } from "@notetaker/protocol";
+import type { Channel, SessionSpeakers, SpeakerTurn, TranscriptSegment } from "@notetaker/protocol";
 import { NotetakerError } from "./errors.js";
 import { BATCH_SAMPLE_RATE, type RecordingSource } from "./recording-transcription.js";
 
@@ -215,4 +215,49 @@ export function speakerOf(line: { channel: Channel; startMs: number; endMs: numb
   }
   if (spoken.size === 0) return nearest;
   return [...spoken].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+}
+
+/** The names given so far, by speaker number. */
+export function speakerNames(speakers: Pick<SessionSpeakers, "renames">): Map<number, string> {
+  const names = new Map<number, string>();
+  for (const r of speakers.renames) {
+    if (r.name === "") names.delete(r.speaker);
+    else names.set(r.speaker, r.name);
+  }
+  return names;
+}
+
+/** What to call the speaker of a line: a name, "Speaker 2", or undefined
+ *  when nobody was found for it. */
+export function speakerLabels(segments: readonly TranscriptSegment[], speakers: SessionSpeakers | undefined): (string | undefined)[] {
+  if (!speakers) return segments.map((s) => s.speaker);
+  const names = speakerNames(speakers);
+  return segments.map((s) => {
+    const n = speakerOf(s, speakers.turns);
+    return n === undefined ? s.speaker : (names.get(n) ?? `Speaker ${n}`);
+  });
+}
+
+/** Names for regrouped speakers: each keeps the name of the person whose
+ *  turns it shares the most time with; a name goes to one speaker only. */
+export function carryNames(before: SessionSpeakers, turns: readonly SpeakerTurn[], at: number): SessionSpeakers["renames"] {
+  const shared: { speaker: number; name: string; ms: number }[] = [];
+  for (const [old, name] of speakerNames(before)) {
+    const own = before.turns.filter((t) => t.speaker === old);
+    const perSpeaker = new Map<number, number>();
+    for (const t of turns) {
+      for (const o of own) {
+        if (o.channel !== t.channel) continue;
+        const ms = Math.min(o.endMs, t.endMs) - Math.max(o.startMs, t.startMs);
+        if (ms > 0) perSpeaker.set(t.speaker, (perSpeaker.get(t.speaker) ?? 0) + ms);
+      }
+    }
+    for (const [speaker, ms] of perSpeaker) shared.push({ speaker, name, ms });
+  }
+  const out: SessionSpeakers["renames"] = [];
+  for (const s of shared.sort((a, b) => b.ms - a.ms)) {
+    if (out.some((r) => r.speaker === s.speaker || r.name === s.name)) continue;
+    out.push({ speaker: s.speaker, name: s.name, at });
+  }
+  return out;
 }

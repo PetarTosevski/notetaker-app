@@ -14,7 +14,7 @@ import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, rand
 import { WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
 import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, type NotetakerEvent } from "@notetaker/protocol";
-import { createClaudeSummarizer } from "@notetaker/summarizer-claude";
+import { createClaudeRecordingSummarizer, createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { DUALITYHEART_ID, DualityheartIntegration, HttpPushClient, parseConnectionCode } from "@notetaker/integration-dualityheart";
 import { IPC, RECORDING_SCHEME, type PartsResult, type RecordingResult } from "../shared/bridge.js";
 import { SHORTCUTS } from "../shared/shortcuts.js";
@@ -31,6 +31,7 @@ import { Preferences } from "./preferences.js";
 import { PushConnections } from "./push-connections.js";
 import { locateBatchWhisper, modelName } from "./whisper-install.js";
 import { AudioDecoderWindow } from "./audio-decoder.js";
+import { SummaryService } from "./summary-service.js";
 import { SpeakerService } from "./speaker-service.js";
 import { provisionSpeakerModels } from "./speaker-models.js";
 import { openVoiceWorker } from "./voice-worker-process.js";
@@ -331,9 +332,31 @@ const speakers = () =>
     decode: (webm) => decoder.decode(webm),
     prepare: (onProgress, signal) => provisionSpeakerModels({ dir: speakersDir(), exists: existsSync }, onProgress, signal),
     open: async () => openVoiceWorker(speakersDir(), Math.max(2, Math.floor(availableParallelism() / 2))),
+    makeNamer: async () => {
+      const key = await secrets().claudeKey();
+      return key === undefined ? undefined : createClaudeRecordingSummarizer(key, "standard");
+    },
     delay: (ms) => new Promise((r) => setTimeout(r, ms)),
     publish: (status) => {
       if (win && !win.isDestroyed()) win.webContents.send(IPC.speakersStatus, status);
+    },
+    warn: (m) => console.warn(m),
+  }));
+
+let summaryService: SummaryService | undefined;
+const summaries = () =>
+  (summaryService ??= new SummaryService({
+    root: join(app.getPath("userData"), "sessions"),
+    store: sessionStore(),
+    profiles,
+    clock: systemClock,
+    activeSessionId: () => controller.activeSessionId,
+    makeSummarizer: async (quality, signal) => {
+      const key = await secrets().claudeKey();
+      return key === undefined ? undefined : createClaudeRecordingSummarizer(key, quality, signal);
+    },
+    publish: (status) => {
+      if (win && !win.isDestroyed()) win.webContents.send(IPC.summaryStatus, status);
     },
     warn: (m) => console.warn(m),
   }));
@@ -375,6 +398,11 @@ ipcMain.handle(IPC.import, async (e, raw: unknown) => {
 ipcMain.handle(IPC.importChunk, async (e, raw: unknown) => {
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
   return imports().chunk(raw);
+});
+
+ipcMain.handle(IPC.summary, async (e, raw: unknown) => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  return summaries().handle(raw);
 });
 
 ipcMain.handle(IPC.attach, async (e) => {
@@ -553,6 +581,7 @@ app.on("before-quit", (e) => {
   void apiServer?.close();
   void transcriptionService?.shutdown();
   void speakerService?.shutdown();
+  void summaryService?.shutdown();
   void controller
     .shutdown(win !== undefined && !win.isDestroyed())
     .catch((err: unknown) => console.error("shutdown failed", err))

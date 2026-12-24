@@ -1,4 +1,4 @@
-import type { AudioChunk, NotetakerEvent, RecordingChunk, RecordingPart, Session, SessionRecord, SettingsView, SpeakersStatus, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
+import type { AudioChunk, NameSuggestion, NotetakerEvent, RecordingChunk, RecordingPart, Session, SessionRecord, SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
 import type { ShortcutAction } from "./shortcuts.js";
 
@@ -13,6 +13,8 @@ export const IPC = {
   attach: "notetaker:attach",
   transcription: "notetaker:transcription",
   transcriptionStatus: "notetaker:transcription-status",
+  summary: "notetaker:summary",
+  summaryStatus: "notetaker:summary-status",
   speakers: "notetaker:speakers",
   speakersStatus: "notetaker:speakers-status",
   event: "notetaker:event",
@@ -46,7 +48,9 @@ export type RecordingResult = { ok: true } | { ok: false; code: NotetakerErrorCo
 
 export type TranscriptionResult = { ok: true; status: TranscriptionStatus } | { ok: false; code: NotetakerErrorCode; message: string };
 
-export type SpeakersResult = { ok: true; status: SpeakersStatus } | { ok: false; code: NotetakerErrorCode; message: string };
+export type SpeakersResult = { ok: true; status: SpeakersStatus; /** Reply to speakers.suggest. */ suggestions?: NameSuggestion[] } | { ok: false; code: NotetakerErrorCode; message: string };
+
+export type SummaryResult = { ok: true; status: SummaryStatus } | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type WhisperResult =
   | { ok: true; status: WhisperStatus }
@@ -86,6 +90,9 @@ export interface NotetakerBridge {
   /** A SpeakersCommand: work out who spoke when. */
   speakers(command: unknown): Promise<SpeakersResult>;
   onSpeakers(listener: (status: SpeakersStatus) => void): () => void;
+  /** A SummaryCommand: summarize a transcribed recording. */
+  summary(command: unknown): Promise<SummaryResult>;
+  onSummary(listener: (status: SummaryStatus) => void): () => void;
   /** A NotetakerQuery: stored sessions. */
   query(query: unknown): Promise<QueryResult>;
   /** A SettingsCommand. Secrets go in; only whether they are set comes out. */

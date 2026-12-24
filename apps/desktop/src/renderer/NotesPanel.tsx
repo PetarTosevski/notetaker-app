@@ -1,5 +1,5 @@
 import type { NoteSection } from "@notetaker/protocol";
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { segmentStarts } from "./live-view.js";
 import { formatOffset, type TranscriptState } from "./transcript-state.js";
 
@@ -21,14 +21,15 @@ function showSource(segmentId: string) {
   setTimeout(() => line?.classList.remove("flash"), 1200);
 }
 
-export function Sections({ sections, starts, onShowSource }: { sections: readonly NoteSection[]; starts: ReadonlyMap<string, number>; onShowSource: () => void }) {
+export function Sections({ sections, starts, onShowSource }: { sections: readonly NoteSection[]; starts: ReadonlyMap<string, number>; onShowSource: (segmentId: string) => void }) {
+  const id = useId(); // several lists can be on one page
   const filled = sections.filter((s) => s.items.length > 0);
   if (filled.length === 0) return <p className="muted">Nothing noted yet.</p>;
   return (
     <>
       {filled.map((s) => (
-        <section key={s.key} className="note-section" aria-labelledby={`notes-${s.key}`}>
-          <h3 id={`notes-${s.key}`}>
+        <section key={s.key} className="note-section" aria-labelledby={`${id}-${s.key}`}>
+          <h3 id={`${id}-${s.key}`}>
             {s.title}
             <span className="count" aria-label={`${s.items.length} items`}>
               {s.items.length}
@@ -46,7 +47,7 @@ export function Sections({ sections, starts, onShowSource }: { sections: readonl
                       className="at"
                       aria-label={`Show in transcript at ${formatOffset(at)}`}
                       onClick={() => {
-                        onShowSource();
+                        onShowSource(source);
                         // After a tab switch the line has to be laid out first.
                         requestAnimationFrame(() => showSource(source));
                       }}

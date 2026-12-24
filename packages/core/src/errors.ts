@@ -27,6 +27,7 @@ export const sttMessages = {
   TRANSCRIPTION_BUSY: "Another recording is being transcribed.",
   TRANSCRIPTION_EXISTS: "This session already has a transcript.",
   SPEAKERS_FAILED: "The speakers couldn't be told apart. What is done so far is kept.",
+  SPEAKERS_MISSING: "The speakers haven't been told apart yet.",
   SPEAKERS_UNSUPPORTED: "Speakers can't be told apart on this system.",
   TRANSCRIPT_MISSING: "The recording has to be transcribed first.",
   WHISPER_DOWNLOAD_FAILED: "The Whisper download stopped. Try again to continue where it left off.",
@@ -48,6 +49,7 @@ export const summaryMessages = {
   SUMMARY_UNAVAILABLE: "Notes are off: no Claude API key is set.",
   SUMMARY_KEY_INVALID: "The Claude API key was rejected.",
   SUMMARY_FAILED: "The notes couldn't be updated. They'll be retried.",
+  SUMMARY_BUSY: "Another summary is being written.",
   SUMMARY_PROFILE_UNKNOWN: "That summary profile doesn't exist.",
 } as const satisfies Record<string, string>;
 

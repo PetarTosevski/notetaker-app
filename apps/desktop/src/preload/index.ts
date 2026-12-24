@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { NotetakerEvent, SessionRecord, SpeakersStatus, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
+import type { NotetakerEvent, SessionRecord, SpeakersStatus, SummaryStatus, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
 import type { ShortcutAction } from "../shared/shortcuts.js";
-import { IPC, type CommandResult, type ExportResult, type NotetakerBridge, type PartsResult, type QueryResult, type RecordingResult, type SettingsResult, type SpeakersResult, type TranscriptionResult, type WhisperResult } from "../shared/bridge.js";
+import { IPC, type CommandResult, type ExportResult, type NotetakerBridge, type PartsResult, type QueryResult, type RecordingResult, type SettingsResult, type SpeakersResult, type SummaryResult, type TranscriptionResult, type WhisperResult } from "../shared/bridge.js";
 
 const bridge: NotetakerBridge = {
   command: (command) => ipcRenderer.invoke(IPC.command, command) as Promise<CommandResult>,
@@ -32,6 +32,12 @@ const bridge: NotetakerBridge = {
     const handler = (_: unknown, status: SpeakersStatus) => listener(status);
     ipcRenderer.on(IPC.speakersStatus, handler);
     return () => void ipcRenderer.removeListener(IPC.speakersStatus, handler);
+  },
+  summary: (command) => ipcRenderer.invoke(IPC.summary, command) as Promise<SummaryResult>,
+  onSummary: (listener) => {
+    const handler = (_: unknown, status: SummaryStatus) => listener(status);
+    ipcRenderer.on(IPC.summaryStatus, handler);
+    return () => void ipcRenderer.removeListener(IPC.summaryStatus, handler);
   },
   onShortcut: (listener) => {
     const handler = (_: unknown, action: ShortcutAction) => listener(action);

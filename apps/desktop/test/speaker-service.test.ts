@@ -54,6 +54,7 @@ async function setup(analyzer: VoiceAnalyzer, over: Partial<SpeakerServiceDeps> 
     decode: async () => new Int16Array(16 * 30_000).fill(5),
     prepare: async (onProgress) => onProgress(1),
     open: async () => ({ analyzer, close: () => undefined }),
+    makeNamer: async () => undefined,
     delay: async () => undefined,
     publish: (s) => published.push(SpeakersStatus.parse(s)),
     warn: () => undefined,
@@ -81,6 +82,42 @@ describe("SpeakerService", () => {
     await service.idle();
     expect(analyzer.calls).toBe(2);
     expect(new Set((await store.get("ses_1"))!.speakers!.turns.map((t) => t.speaker))).toEqual(new Set([1]));
+  });
+
+  it("names speakers, keeps names when regrouping, and only suggests", async () => {
+    let asked: unknown;
+    const namer = {
+      suggest: async (r: { lines: readonly { who: string }[]; speakers: readonly number[]; expectedNames: readonly string[] }) => {
+        asked = { who: r.lines.map((l) => l.who), speakers: r.speakers, expectedNames: r.expectedNames };
+        return [{ speaker: 2, name: "Boro", confident: true, segmentId: "s0" }, { speaker: 1, name: "X", confident: true, segmentId: "gone" }];
+      },
+    };
+    const { service, store } = await setup(new TwoPeople(), { makeNamer: async () => namer });
+    const rename = { type: "speakers.rename", sessionId: "ses_1", speaker: 1, name: "Ana" };
+    expect(await service.handle(rename)).toMatchObject({ ok: false, code: "SPEAKERS_MISSING" });
+    await service.handle(start);
+    await service.idle();
+    expect(await service.handle({ ...rename, speaker: 7 })).toMatchObject({ ok: false, code: "SPEAKERS_MISSING" });
+    expect(await service.handle(rename)).toMatchObject({ ok: true });
+    await service.handle({ ...rename, name: "Ana M." });
+    expect((await store.get("ses_1"))!.speakers!.renames.map((r) => r.name)).toEqual(["Ana", "Ana M."]);
+
+    const suggested = await service.handle({ type: "speakers.suggest", sessionId: "ses_1", expectedNames: ["Boro"] });
+    expect(suggested).toMatchObject({ ok: true, suggestions: [{ speaker: 2, name: "Boro" }] });
+    expect(suggested.ok && suggested.suggestions).toHaveLength(1);
+    expect(asked).toEqual({ who: ["Speaker 1"], speakers: [1, 2], expectedNames: ["Boro"] });
+    expect((await store.get("ses_1"))!.speakers!.renames).toHaveLength(2);
+
+    await service.handle({ ...start, expected: 1 });
+    await service.idle();
+    expect((await store.get("ses_1"))!.speakers!.renames).toEqual([{ speaker: 1, name: "Ana M.", at: 5 }]);
+  });
+
+  it("suggests nothing without a Claude key", async () => {
+    const { service } = await setup(new TwoPeople());
+    await service.handle(start);
+    await service.idle();
+    expect(await service.handle({ type: "speakers.suggest", sessionId: "ses_1", expectedNames: [] })).toMatchObject({ ok: false, code: "SUMMARY_UNAVAILABLE" });
   });
 
   it("continues after a failure and reports it by code", async () => {

@@ -122,6 +122,15 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   kept short: they end at pauses found in the audio (Whisper's segments also
   break mid-word) and after 8 s. sherpa-onnx runs in an Electron
   utility process.
+  Built for names and summaries (2026-12-24, mnt-2b1.5, mnt-2b1.6):
+  `summarizeRecording` (core) asks a `RecordingSummarizer` for an outline of
+  the full transcript, then for each chapter from its own lines, then for the
+  whole from the chapter notes. Only the outline reads everything, which is
+  cheaper than sending a cached transcript with every step. The result is the
+  protocol's `Summary` with an optional `keynote` and `chapters`, so
+  integrations keep working. Renames are appended to `SessionSpeakers`;
+  `SpeakerNamer` only suggests. Not built yet: delivering these summaries to
+  integrations (mnt-kzr).
 - **Import:** an existing audio or video file goes through the same processing.
   Built (2026-12-24, mnt-2b1.8): the window converts the file with
   `mediabunny` and hands it over in the same chunks a recording is made of
