@@ -1,4 +1,4 @@
-import { AudioChunk, NotetakerCommand, NotetakerQuery, RecordingChunk, type NotetakerEvent, type Session } from "@notetaker/protocol";
+import { AudioChunk, NotetakerCommand, NotetakerQuery, RecordingChunk, type NotetakerEvent, type Session, type SessionRecord } from "@notetaker/protocol";
 import {
   DEFAULT_SAMPLE_RATE,
   NotetakerError,
@@ -123,6 +123,19 @@ export class DesktopController {
       if (e instanceof NotetakerError) return failure(e);
       throw e;
     }
+  }
+
+  /** The running session, for a window that has just loaded. After a crash
+   *  or reload of the window this is how it picks the recording up again:
+   *  the files the old window was writing are completed first. */
+  async attach(): Promise<SessionRecord | undefined> {
+    const session = this.session;
+    if (!session || !isLive(session)) return undefined;
+    await this.deps.recordings.close();
+    await this.recorder.flushed();
+    const stored = await this.deps.store.get(session.id);
+    // It may have been stopped (local API) in the meantime.
+    return isLive(session) ? { segments: [], ...stored, session: session.snapshot() } : undefined;
   }
 
   /** A session is being recorded (or paused) right now. */

@@ -294,6 +294,11 @@ ipcMain.handle(IPC.recordingChunk, async (e, raw: unknown) => {
   return controller.recordingChunk(raw);
 });
 
+ipcMain.handle(IPC.attach, async (e) => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  return controller.attach();
+});
+
 ipcMain.handle(IPC.recording, async (e, raw: unknown): Promise<RecordingResult> => {
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
   const parsed = RecordingCommand.safeParse(raw);
@@ -356,6 +361,14 @@ function createWindow(): BrowserWindow {
       // The recording is watched by a timer, also while the window is hidden.
       backgroundThrottling: false,
     },
+  });
+  // A crashed window is loaded again; it then attaches to the running session.
+  w.webContents.on("render-process-gone", (_e, details) => {
+    if (quitting || details.reason === "clean-exit") return;
+    console.warn(`window: ${details.reason}, loading it again`);
+    setTimeout(() => {
+      if (!w.isDestroyed()) w.webContents.reload();
+    }, 500);
   });
   w.on("close", (e) => {
     if (!controller.isRecording || quitting) return;

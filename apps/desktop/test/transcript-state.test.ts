@@ -138,3 +138,11 @@ describe("opening a stored session", () => {
     expect(stateFromRecord({ session, segments: [] }).status).toBe("failed"); // stored as "recording": interrupted
   });
 });
+
+describe("session.attached", () => {
+  it("keeps the running status, unlike a session opened from history", () => {
+    const record = { session: { ...session, status: "paused" as const }, segments: [] };
+    expect(reduceTranscript(initialTranscript, { type: "session.attached", record }).status).toBe("paused");
+    expect(reduceTranscript(initialTranscript, { type: "record.loaded", record }).status).toBe("failed");
+  });
+});

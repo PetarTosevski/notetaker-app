@@ -24,7 +24,9 @@ export const initialTranscript: TranscriptState = {
 };
 
 /** A live event, or a stored session opened from history. */
-export type TranscriptAction = NotetakerEvent | { type: "record.loaded"; record: SessionRecord };
+export type TranscriptAction = NotetakerEvent | { type: "record.loaded"; record: SessionRecord }
+  /** The session that was already running when the window loaded. */
+  | { type: "session.attached"; record: SessionRecord };
 
 /** A stored session that never reached done/failed was interrupted (the
  *  app quit or crashed); it is shown as failed, never as live. */
@@ -37,6 +39,7 @@ export function stateFromRecord(record: SessionRecord): TranscriptState {
 /** Folds the session's events into what the transcript view shows. */
 export function reduceTranscript(state: TranscriptState, event: TranscriptAction): TranscriptState {
   if (event.type === "record.loaded") return stateFromRecord(event.record);
+  if (event.type === "session.attached") return { ...stateFromRecord(event.record), session: event.record.session, status: event.record.session.status };
   if (state.session && event.sessionId !== state.session.id && event.type !== "session.started") return state;
   switch (event.type) {
     case "session.started":

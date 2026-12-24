@@ -84,6 +84,22 @@ describe("record-only sessions", () => {
     expect(controller.isRecording).toBe(false);
   });
 
+  it("hands the running session to a window that loads again", async () => {
+    const { controller, recorded } = setup();
+    expect(await controller.attach()).toBeUndefined();
+    const r = await controller.command({ type: "session.start", title: "Game", liveTranscript: false });
+    if (!r.ok) throw new Error(r.code);
+    await controller.recordingChunk(part(r.session.id, 0));
+    await controller.command({ type: "session.pause", sessionId: r.session.id });
+    expect(await controller.attach()).toMatchObject({ session: { id: r.session.id, title: "Game", status: "paused" }, segments: [] });
+    // The old window's part is finished; the new window records a new one.
+    await controller.command({ type: "session.resume", sessionId: r.session.id });
+    expect(await controller.recordingChunk({ ...part(r.session.id, 0), partId: "p2" })).toEqual({ ok: true });
+    expect(recorded.map((c) => c.partId)).toEqual(["p1", "p2"]);
+    await controller.command({ type: "session.stop", sessionId: r.session.id });
+    expect(await controller.attach()).toBeUndefined();
+  });
+
   it("refuses invalid chunks, other sessions, and new parts after the end", async () => {
     const { controller, recorded } = setup();
     const { id } = await started(controller);

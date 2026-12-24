@@ -103,7 +103,8 @@ an hour per channel:
   order they started.
 
 Audio is written to disk every 5 seconds, so a crash loses at most that; the
-cut-off file is completed at the next start. While a session records, the
+cut-off file is completed at the next start. If only the window crashes, it
+loads again and carries on in a new part. While a session records, the
 app keeps Windows from going to sleep by itself (closing the lid still
 suspends it, unless Windows is set to do nothing). **Show audio files** on a
 finished session opens its folder. Nothing deletes recordings yet: remove a

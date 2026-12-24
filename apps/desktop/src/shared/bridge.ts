@@ -8,6 +8,7 @@ export const IPC = {
   audio: "notetaker:audio",
   recordingChunk: "notetaker:recording-chunk",
   recording: "notetaker:recording",
+  attach: "notetaker:attach",
   event: "notetaker:event",
   settings: "notetaker:settings",
   query: "notetaker:query",
@@ -49,6 +50,8 @@ export interface NotetakerBridge {
   pushAudio(chunk: AudioChunk): void;
   /** Resolves once the chunk is safely on disk. */
   pushRecording(chunk: RecordingChunk): Promise<RecordingResult>;
+  /** The session that is already running when the window loads, if any. */
+  attach(): Promise<SessionRecord | undefined>;
   /** A RecordingCommand: show a stored recording's files. */
   recording(command: unknown): Promise<RecordingResult>;
   /** A NotetakerQuery: stored sessions. */

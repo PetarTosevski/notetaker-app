@@ -37,6 +37,9 @@ export function App() {
 
   useEffect(() => {
     const off = window.notetaker.onEvent(dispatch);
+    void window.notetaker.attach().then((record) => {
+      if (record) dispatch({ type: "session.attached", record });
+    });
     return () => off();
   }, []);
   // Loaded at start, and again whenever Settings opens (delivery status moves).
@@ -95,14 +98,15 @@ export function App() {
   const liveRef = useRef(live);
   liveRef.current = live;
   useEffect(() => {
-    if (!live || mic.current || micStarting.current || !sessionId) return;
+    // Not while paused: a window that loads then opens the mic on resume.
+    if (state.status !== "recording" || mic.current || micStarting.current || !sessionId) return;
     micStarting.current = true;
     const wantsSystem = state.session?.channels.includes("system") ?? false;
     void openCaptures(sessionId, wantsSystem, state.session?.sttEngine !== NO_STT_ENGINE).finally(() => {
       micStarting.current = false;
     });
     // Opening depends only on the session; its channels don't change.
-  }, [live, sessionId]);
+  }, [state.status, sessionId]);
 
   /** The mic is required; call audio is best effort (the session goes on
    *  with the mic alone if it can't be captured). */
