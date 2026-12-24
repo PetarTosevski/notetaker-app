@@ -1,5 +1,6 @@
 import type { Session, SettingsView } from "@notetaker/protocol";
 import { useEffect, useState } from "react";
+import { ImportPanel } from "./ImportPanel.js";
 import { keysFor } from "../shared/shortcuts.js";
 import { durationMs, formatDuration, listSessions } from "./sessions.js";
 
@@ -179,6 +180,7 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
               </li>
             </ul>
           </section>
+          <ImportPanel title={form.title} profile={form.profile} languages={form.languages} onImported={onOpenSession} />
           <section className="panel">
             <div className="panel-head">
               <h2>Recent sessions</h2>

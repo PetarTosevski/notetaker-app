@@ -1,4 +1,4 @@
-import type { AudioChunk, NotetakerEvent, RecordingChunk, Session, SessionRecord, SettingsView, SpeakersStatus, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
+import type { AudioChunk, NotetakerEvent, RecordingChunk, RecordingPart, Session, SessionRecord, SettingsView, SpeakersStatus, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
 import type { ShortcutAction } from "./shortcuts.js";
 
@@ -7,6 +7,8 @@ export const IPC = {
   command: "notetaker:command",
   audio: "notetaker:audio",
   recordingChunk: "notetaker:recording-chunk",
+  import: "notetaker:import",
+  importChunk: "notetaker:import-chunk",
   recording: "notetaker:recording",
   attach: "notetaker:attach",
   transcription: "notetaker:transcription",
@@ -30,6 +32,15 @@ export type QueryResult =
   | { ok: true; sessions: Session[] }
   | { ok: true; record: SessionRecord }
   | { ok: false; code: NotetakerErrorCode; message: string };
+
+/** Stored audio, playable in our window: `<RECORDING_SCHEME>://<session>/<part>`. */
+export const RECORDING_SCHEME = "notetaker-audio";
+export function recordingUrl(sessionId: string, partId: string): string {
+  // Ids go in the path: a host name would be lower-cased.
+  return `${RECORDING_SCHEME}://recording/${encodeURIComponent(sessionId)}/${encodeURIComponent(partId)}`;
+}
+
+export type PartsResult = { ok: true; parts: RecordingPart[] } | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type RecordingResult = { ok: true } | { ok: false; code: NotetakerErrorCode; message: string };
 
@@ -62,6 +73,12 @@ export interface NotetakerBridge {
   attach(): Promise<SessionRecord | undefined>;
   /** A RecordingCommand: show a stored recording's files. */
   recording(command: unknown): Promise<RecordingResult>;
+  /** The parts of a stored recording, in the order they started. */
+  recordingParts(sessionId: string): Promise<PartsResult>;
+  /** An ImportCommand; the session is the one being filled. */
+  import(command: unknown): Promise<CommandResult>;
+  /** A RecordingChunk of the file being imported. */
+  pushImport(chunk: RecordingChunk): Promise<RecordingResult>;
   /** A TranscriptionCommand: turn a stored recording into a transcript. */
   transcription(command: unknown): Promise<TranscriptionResult>;
   /** Progress and the end of the job; returns the unsubscribe function. */

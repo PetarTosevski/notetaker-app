@@ -123,6 +123,10 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   break mid-word) and after 8 s. sherpa-onnx runs in an Electron
   utility process.
 - **Import:** an existing audio or video file goes through the same processing.
+  Built (2026-12-24, mnt-2b1.8): the window converts the file with
+  `mediabunny` and hands it over in the same chunks a recording is made of
+  (`ImportService`). Playback reads parts through the `notetaker-audio:`
+  scheme (`recording-protocol.ts`), by session and part id, never by path.
 - The 2026-11 live path (below) stays in the code until the new path replaces
   it, then is removed.
 

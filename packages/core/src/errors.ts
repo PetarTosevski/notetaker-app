@@ -55,6 +55,8 @@ export const storeMessages = {
   STORE_WRITE_FAILED: "Part of the session couldn't be saved to disk.",
   RECORDING_WRITE_FAILED: "The recording couldn't be saved to disk.",
   RECORDING_NOT_FOUND: "That session has no recording.",
+  IMPORT_FAILED: "The file couldn't be read as audio.",
+  IMPORT_BUSY: "Another file is being imported.",
   EXPORT_FAILED: "The file couldn't be saved.",
 } as const satisfies Record<string, string>;
 

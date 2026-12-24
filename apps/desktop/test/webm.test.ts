@@ -49,7 +49,7 @@ function inspect(file: Buffer) {
 describe("finalizeWebm", () => {
   it("makes a 4 h recording complete and seekable", () => {
     const fourHours = 4 * 3_600_000;
-    const live = liveWebm(fourHours);
+    const live = liveWebm(fourHours, 500);
     const done = finalizeWebm(live)!;
     expect(done.durationMs).toBe(fourHours);
 
@@ -61,7 +61,7 @@ describe("finalizeWebm", () => {
     expect(f.cues[479]!.time).toBe(fourHours - 30_000);
     for (const s of f.seeks) expect(only(f.segment, s.id).at).toBe(s.at);
     // Not one block is lost.
-    expect(f.clusters.reduce((n, c) => n + read(c.data).filter((x) => x.id === "a3").length, 0)).toBe(fourHours / 60);
+    expect(f.clusters.reduce((n, c) => n + read(c.data).filter((x) => x.id === "a3").length, 0)).toBe(fourHours / 500);
   });
 
   it("keeps everything up to the last complete block of a cut-off file", () => {

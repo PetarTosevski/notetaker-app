@@ -113,6 +113,16 @@ session's folder by hand.
 **Live transcript** on the Start screen also runs the older live
 transcription; it is off by default, and recording doesn't need Whisper.
 
+## Importing a recording
+
+**Import a recording** on the Start screen makes a session of an audio or
+video file (m4a, mp3, wav, ogg, flac, mp4, ...), for example from a phone,
+with the title, profile and language of the form. The sound is converted to
+the same Opus files as a recording made here (mediabunny, with Chromium's
+decoders), as a stream, so long files are fine.
+
+On a finished session, a line's time plays the recording from there.
+
 ## Transcribing a recording
 
 Open a finished session and press **Transcribe recording**. The job runs

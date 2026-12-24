@@ -3,6 +3,8 @@ import { NO_STT_ENGINE, speakerOf } from "@notetaker/core";
 import type { SettingsView } from "@notetaker/protocol";
 import { channelLabel, segmentStarts } from "./live-view.js";
 import { Sections } from "./NotesPanel.js";
+import { lineAt } from "./playback.js";
+import { usePlayer } from "./usePlayer.js";
 import { SpeakersPanel } from "./SpeakersPanel.js";
 import { TranscriptionPanel } from "./TranscriptionPanel.js";
 import { errorCopy } from "./errors.js";
@@ -28,6 +30,8 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
   const voices = useMemo(() => segments.map((s) => speakers && speakerOf(s, speakers.turns)), [segments, speakers]);
   const [recordingMessage, setRecordingMessage] = useState<string>();
   const [exportMessage, setExportMessage] = useState<string>();
+  const player = usePlayer(session);
+  const playing = player.now && lineAt(segments, player.now.channel, player.now.ms);
   if (!session) return null;
 
   const status = statusLabel(session);
@@ -112,8 +116,14 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
                   // The name is shown when the speaker changes.
                   const same = speaker !== undefined && i > 0 && voices[i - 1] === speaker;
                   return (
-                    <p key={s.id} id={`line-${s.id}`} className="line">
-                      <time>{formatOffset(s.startMs)}</time>
+                    <p key={s.id} id={`line-${s.id}`} className={`line ${playing === s ? "playing" : ""}`}>
+                      {player.available ? (
+                        <button className="time" aria-label={`Play from ${formatOffset(s.startMs)}`} onClick={() => player.playFrom(s.channel, s.startMs)}>
+                          {formatOffset(s.startMs)}
+                        </button>
+                      ) : (
+                        <time>{formatOffset(s.startMs)}</time>
+                      )}
                       <span className={`who ${who.className}`}>{same ? "" : who.label}</span>
                       <span className="text">{s.text}</span>
                     </p>
@@ -127,7 +137,10 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
         <aside className="side">
           <section className="panel">
             <h2>Recording</h2>
-            <button onClick={() => void showRecording()}>Show audio files</button>
+            <div className="buttons">
+              {player.available && <button onClick={() => player.playFrom("mic", 0)}>Play from the start</button>}
+              <button onClick={() => void showRecording()}>Show audio files</button>
+            </div>
             {recordingMessage && (
               <p role="status" className="muted small">
                 {recordingMessage}
@@ -172,6 +185,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
           </section>
         </aside>
       </div>
+      {player.bar}
     </div>
   );
 }

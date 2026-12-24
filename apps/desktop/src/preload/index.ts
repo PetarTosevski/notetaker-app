@@ -1,12 +1,15 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { NotetakerEvent, SessionRecord, SpeakersStatus, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
 import type { ShortcutAction } from "../shared/shortcuts.js";
-import { IPC, type CommandResult, type ExportResult, type NotetakerBridge, type QueryResult, type RecordingResult, type SettingsResult, type SpeakersResult, type TranscriptionResult, type WhisperResult } from "../shared/bridge.js";
+import { IPC, type CommandResult, type ExportResult, type NotetakerBridge, type PartsResult, type QueryResult, type RecordingResult, type SettingsResult, type SpeakersResult, type TranscriptionResult, type WhisperResult } from "../shared/bridge.js";
 
 const bridge: NotetakerBridge = {
   command: (command) => ipcRenderer.invoke(IPC.command, command) as Promise<CommandResult>,
   pushAudio: (chunk) => ipcRenderer.send(IPC.audio, chunk),
   pushRecording: (chunk) => ipcRenderer.invoke(IPC.recordingChunk, chunk) as Promise<RecordingResult>,
+  recordingParts: (sessionId) => ipcRenderer.invoke(IPC.recording, { type: "recording.parts", sessionId }) as Promise<PartsResult>,
+  import: (command) => ipcRenderer.invoke(IPC.import, command) as Promise<CommandResult>,
+  pushImport: (chunk) => ipcRenderer.invoke(IPC.importChunk, chunk) as Promise<RecordingResult>,
   attach: () => ipcRenderer.invoke(IPC.attach) as Promise<SessionRecord | undefined>,
   recording: (command) => ipcRenderer.invoke(IPC.recording, command) as Promise<RecordingResult>,
   query: (query) => ipcRenderer.invoke(IPC.query, query) as Promise<QueryResult>,

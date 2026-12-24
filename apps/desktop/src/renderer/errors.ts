@@ -24,6 +24,8 @@ const COPY: Partial<Record<NotetakerErrorCode, string>> = {
   SPEAKERS_UNSUPPORTED: "Speakers can't be told apart on this system.",
   TRANSCRIPT_MISSING: "Transcribe the recording first.",
   TRANSCRIPTION_EXISTS: "This session already has a transcript.",
+  IMPORT_FAILED: "That file couldn't be read. Use an audio or video file such as m4a, mp3, wav or mp4.",
+  IMPORT_BUSY: "Another file is being imported. Wait for it to finish.",
   RECORDING_NOT_FOUND: "This session has no recording.",
   SUMMARY_FAILED: "The notes couldn't be updated just now. They'll be retried; the transcript is safe.",
   SUMMARY_KEY_INVALID: "Claude rejected the API key. Check it in Settings.",

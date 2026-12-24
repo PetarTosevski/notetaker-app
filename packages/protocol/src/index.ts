@@ -410,6 +410,22 @@ export const TranscriptionLogClip = z.object({
   lines: z.array(z.object({ channel: Channel, text: z.string().min(1), startMs: OffsetMs, endMs: OffsetMs, language: LanguageCode.optional() })),
 });
 
+/** Turning an audio or video file into a session (desktop UI → main). The
+ *  window converts the file and hands it over in RecordingChunks. */
+export const ImportCommand = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("import.start"),
+    title: z.string().max(200),
+    profile: z.string().min(1).max(64),
+    languages: SessionLanguages,
+    /** When the recording was made, as far as the file tells. */
+    recordedAt: EpochMs,
+  }),
+  /** complete: false = cancelled or failed; the session is then marked so. */
+  z.object({ type: z.literal("import.finish"), sessionId: Id, complete: z.boolean() }),
+]);
+export type ImportCommand = z.infer<typeof ImportCommand>;
+
 /** voices.jsonl in a session's folder: the voices found so far, one line per
  *  block after the header (rule D2). Voice embeddings identify people: they
  *  stay in this file and are never sent anywhere. */
@@ -472,6 +488,8 @@ export type TranscriptionCommand = z.infer<typeof TranscriptionCommand>;
 export const RecordingCommand = z.discriminatedUnion("type", [
   /** Show the session's audio files in the file manager. */
   z.object({ type: z.literal("recording.reveal"), sessionId: Id }),
+  /** The parts, to play them (see RECORDING_URL). */
+  z.object({ type: z.literal("recording.parts"), sessionId: Id }),
 ]);
 export type RecordingCommand = z.infer<typeof RecordingCommand>;
 

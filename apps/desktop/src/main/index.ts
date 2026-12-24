@@ -9,14 +9,14 @@ import { promisify } from "node:util";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, powerSaveBlocker, safeStorage, shell, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, powerSaveBlocker, protocol, safeStorage, shell, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
 import { WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
 import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { DUALITYHEART_ID, DualityheartIntegration, HttpPushClient, parseConnectionCode } from "@notetaker/integration-dualityheart";
-import { IPC, type RecordingResult } from "../shared/bridge.js";
+import { IPC, RECORDING_SCHEME, type PartsResult, type RecordingResult } from "../shared/bridge.js";
 import { SHORTCUTS } from "../shared/shortcuts.js";
 import { DesktopController } from "./controller.js";
 import { FileOutboxStore } from "./file-outbox-store.js";
@@ -24,6 +24,8 @@ import { jsonFile } from "./json-file.js";
 import { WavFileTap } from "./audio-tap.js";
 import { FileSessionStore } from "./file-session-store.js";
 import { SecretStore } from "./secrets.js";
+import { ImportService } from "./import-service.js";
+import { serveRecording } from "./recording-protocol.js";
 import { RecordingStore } from "./recording-store.js";
 import { Preferences } from "./preferences.js";
 import { PushConnections } from "./push-connections.js";
@@ -282,6 +284,9 @@ const controller = new DesktopController({
   },
 });
 
+let importService: ImportService | undefined;
+const imports = () => (importService ??= new ImportService({ recordings: recordings(), store: sessionStore(), clock: systemClock, ids: randomIds, hasProfile: (id) => profiles.has(id) }));
+
 /** One clip may take minutes on a slow or throttled laptop. */
 const BATCH_CLIP_TIMEOUT_MS = 20 * 60_000;
 const decoder = new AudioDecoderWindow();
@@ -362,16 +367,28 @@ ipcMain.handle(IPC.speakers, async (e, raw: unknown) => {
   return speakers().handle(raw);
 });
 
+ipcMain.handle(IPC.import, async (e, raw: unknown) => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  return imports().handle(raw);
+});
+
+ipcMain.handle(IPC.importChunk, async (e, raw: unknown) => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  return imports().chunk(raw);
+});
+
 ipcMain.handle(IPC.attach, async (e) => {
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
   return controller.attach();
 });
 
-ipcMain.handle(IPC.recording, async (e, raw: unknown): Promise<RecordingResult> => {
+ipcMain.handle(IPC.recording, async (e, raw: unknown): Promise<RecordingResult | PartsResult> => {
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
   const parsed = RecordingCommand.safeParse(raw);
   if (!parsed.success) return { ok: false, code: "INPUT_INVALID", message: "" };
-  const part = (await recordings().get(parsed.data.sessionId))?.[0];
+  const parts = await recordings().get(parsed.data.sessionId);
+  if (parsed.data.type === "recording.parts") return { ok: true, parts: parts ?? [] };
+  const part = parts?.[0];
   if (!part) return { ok: false, code: "RECORDING_NOT_FOUND", message: "" };
   shell.showItemInFolder(recordings().path(parsed.data.sessionId, part));
   return { ok: true };
@@ -463,7 +480,12 @@ function createWindow(): BrowserWindow {
   return w;
 }
 
+// Has to happen before the app is ready. `stream` lets <audio> seek, but
+// only for a `standard` scheme: without it, seeking ends in a read error.
+protocol.registerSchemesAsPrivileged([{ scheme: RECORDING_SCHEME, privileges: { standard: true, secure: true, stream: true } }]);
+
 void app.whenReady().then(async () => {
+  protocol.handle(RECORDING_SCHEME, (request) => serveRecording(request, recordings()));
   // Choices from Settings: theme ("system" follows Windows), background shortcuts.
   const prefs = await preferences().load().catch(() => undefined);
   nativeTheme.themeSource = prefs?.theme ?? "system";
