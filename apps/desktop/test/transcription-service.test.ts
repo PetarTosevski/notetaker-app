@@ -1,0 +1,166 @@
+import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { BatchTranscriber } from "@notetaker/core";
+import { TranscriptionStatus, type Session } from "@notetaker/protocol";
+import { FileSessionStore } from "../src/main/file-session-store.js";
+import { RecordingStore } from "../src/main/recording-store.js";
+import { TranscriptionService, type TranscriptionServiceDeps } from "../src/main/transcription-service.js";
+import { liveWebm } from "./webm-fixture.js";
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "transcription-"));
+});
+afterEach(() => rm(root, { recursive: true, force: true }));
+
+const session: Session = { id: "ses_1", title: "Game", profile: "ttrpg-session", status: "done", channels: ["mic"], sttEngine: "none", languages: [], createdAt: 1_000, startedAt: 1_000, endedAt: 200_000 };
+
+class Scripted implements BatchTranscriber {
+  readonly id = "fake";
+  calls = 0;
+  /** Runs before the nth clip is answered. */
+  constructor(private readonly on: (n: number) => void | Promise<void> = () => undefined) {}
+  async transcribe() {
+    await this.on(++this.calls);
+    return [{ text: `Line ${this.calls}`, startMs: 0, endMs: 1_000, language: "mk" }];
+  }
+}
+
+async function setup(transcriber: BatchTranscriber, over: Partial<TranscriptionServiceDeps> = {}) {
+  const store = new FileSessionStore(root);
+  const recordings = new RecordingStore(root);
+  if (!(await store.get("ses_1"))) {
+    await store.putSession(session);
+    const chunk = { sessionId: "ses_1", channel: "mic" as const, seq: 0, last: true };
+    await recordings.write({ ...chunk, partId: "p1", startedAt: 1_000, data: liveWebm(60_000) });
+    await recordings.write({ ...chunk, partId: "p2", startedAt: 101_000, data: liveWebm(30_000) });
+  }
+  const published: TranscriptionStatus[] = [];
+  let open = 0;
+  const service = new TranscriptionService({
+    root,
+    recordings,
+    store,
+    activeSessionId: () => undefined,
+    // One block of the fixture is 60 ms; loud, so no clip counts as silent.
+    decode: async (webm) => new Int16Array(countBlocks(webm) * 960).fill(5_000),
+    locate: (languages) => ({ model: "large", languages }),
+    open: async () => {
+      open++;
+      return { transcriber, close: async () => void open-- };
+    },
+    delay: async () => undefined,
+    publish: (s) => published.push(TranscriptionStatus.parse(s)),
+    warn: () => undefined,
+    ...over,
+  });
+  return { service, store, published, openEngines: () => open };
+}
+function countBlocks(webm: Buffer): number {
+  let n = 0;
+  for (let at = webm.indexOf(Buffer.from("a31000000781", "hex")); at >= 0; at = webm.indexOf(Buffer.from("a31000000781", "hex"), at + 1)) n++;
+  return n;
+}
+const start = { type: "transcription.start", sessionId: "ses_1", languages: ["mk"] };
+const status = { type: "transcription.status", sessionId: "ses_1" };
+
+describe("TranscriptionService", () => {
+  it("turns a recording with a pause into a transcript on the session's timeline", async () => {
+    const { service, store, published, openEngines } = await setup(new Scripted());
+    expect(await service.handle(status)).toMatchObject({ ok: true, status: { state: "ready", languages: ["mk"], model: "large" } });
+    expect(await service.handle(start)).toMatchObject({ ok: true, status: { state: "running" } });
+    await service.idle();
+    const record = (await store.get("ses_1"))!;
+    expect(record.session).toMatchObject({ status: "done", endedAt: 200_000, sttEngine: "fake", sttModel: "large" });
+    expect(record.segments.map((s) => s.seq)).toEqual(record.segments.map((_, i) => i));
+    expect(record.segments[0]).toMatchObject({ text: "Line 1", startMs: 0, language: "mk" });
+    // The second part was recorded 100 s into the session.
+    expect(record.segments.some((s) => s.startMs === 100_000)).toBe(true);
+    expect(published.at(-1)).toMatchObject({ state: "done" });
+    expect(openEngines()).toBe(0);
+    expect(await service.handle(start)).toMatchObject({ ok: false, code: "TRANSCRIPTION_EXISTS" });
+  });
+
+  it("goes on after the app was killed, also with a torn last line", async () => {
+    // Never answers the third clip: the app dies while it waits.
+    const first = await setup(new Scripted((n) => (n === 3 ? new Promise<void>(() => undefined) : undefined)));
+    await first.service.handle(start);
+    const log = join(root, "ses_1", "transcription.jsonl");
+    await expect.poll(async () => (await readFile(log, "utf8").catch(() => "")).split("\n").filter(Boolean).length).toBe(3);
+    await appendFile(log, '\n{"partId":"p1","sta');
+
+    const transcriber = new Scripted();
+    const second = await setup(transcriber);
+    expect(await second.service.handle(status)).toMatchObject({ ok: true, status: { state: "partial" } });
+    await second.service.handle(start);
+    await second.service.idle();
+    const { segments } = (await second.store.get("ses_1"))!;
+    expect(segments).toHaveLength(transcriber.calls + 2);
+    expect(new Set(segments.map((s) => s.startMs)).size).toBe(segments.length);
+  });
+
+  it("starts over when the language changes", async () => {
+    const first = await setup(new Scripted((n) => { if (n > 1) throw new Error("down"); }));
+    await first.service.handle(start);
+    await first.service.idle();
+    expect(await first.service.handle(status)).toMatchObject({ ok: true, status: { state: "partial", lastError: "TRANSCRIPTION_FAILED" } });
+    const again = new Scripted();
+    const second = await setup(again);
+    await second.service.handle({ ...start, languages: ["en"] });
+    await second.service.idle();
+    expect((await second.store.get("ses_1"))!.segments).toHaveLength(again.calls);
+  });
+
+  it("stops on request, keeps the work, and frees the engine", async () => {
+    let reached!: () => void;
+    const second = new Promise<void>((r) => (reached = r));
+    let fail!: (e: Error) => void;
+    const { service, openEngines } = await setup(
+      new Scripted((n) => {
+        if (n !== 2) return n > 2 ? Promise.reject(new Error("engine is gone")) : undefined;
+        reached();
+        return new Promise<void>((_, reject) => (fail = reject));
+      }),
+    );
+    await service.handle(start);
+    await second;
+    const stop = service.handle({ type: "transcription.stop", sessionId: "ses_1" });
+    fail(new Error("engine was closed"));
+    const stopped = await stop;
+    expect(stopped).toMatchObject({ ok: true, status: { state: "partial" } });
+    expect(stopped.ok && stopped.status.lastError).toBeUndefined();
+    expect(openEngines()).toBeLessThanOrEqual(0);
+  });
+
+  it("waits while another session is recorded", async () => {
+    let recording: string | undefined = "ses_2";
+    let waits = 0;
+    const { service, store } = await setup(new Scripted(), {
+      activeSessionId: () => recording,
+      delay: async () => {
+        if (++waits === 3) recording = undefined;
+      },
+    });
+    await service.handle(start);
+    await service.idle();
+    expect(waits).toBe(3);
+    expect((await store.get("ses_1"))!.segments.length).toBeGreaterThan(0);
+  });
+
+  it("refuses by code what it can't do", async () => {
+    const live = await setup(new Scripted(), { activeSessionId: () => "ses_1" });
+    expect(await live.service.handle(start)).toMatchObject({ ok: false, code: "RECORDING_NOT_FOUND" });
+    expect(await live.service.handle(status)).toMatchObject({ ok: true, status: { state: "none" } });
+    const { service } = await setup(new Scripted());
+    expect(await service.handle({ type: "transcription.start" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    expect(await service.handle({ ...start, sessionId: "ses_x" })).toMatchObject({ ok: false, code: "SESSION_NOT_FOUND" });
+    const [one, two] = await Promise.all([service.handle(start), service.handle(start)]);
+    expect(one).toMatchObject({ ok: true });
+    expect(two).toMatchObject({ ok: false, code: "TRANSCRIPTION_BUSY" });
+    await service.idle();
+    const bare = await setup(new Scripted(), { locate: () => undefined });
+    expect(await bare.service.handle(start)).toMatchObject({ ok: false, code: "STT_ENGINE_MISSING" });
+  });
+});

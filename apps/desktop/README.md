@@ -113,6 +113,21 @@ session's folder by hand.
 **Live transcript** on the Start screen also runs the older live
 transcription; it is off by default, and recording doesn't need Whisper.
 
+## Transcribing a recording
+
+Open a finished session and press **Transcribe recording**. The job runs
+whisper.cpp at low priority and can take longer than the session itself.
+**Stop**, quitting or a crash keeps the finished clips
+(`transcription.jsonl` next to the audio), and **Continue transcribing** goes
+on from there; another language starts over. While a session is being
+recorded the job waits.
+
+The best installed model for the first language is used. For Macedonian that
+is the BuzzASR fine-tune, which can't be downloaded in the app yet: put
+`ggml-buzzasr-mk-large-v3-q8_0.bin` (made with
+`packages/stt-whisper/bench/convert-hf-to-ggml.py` and quantized) into the
+`whisper/` folder described above.
+
 ## Tuning transcription (development)
 
 Three switches, read only by unpackaged builds:

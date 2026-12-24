@@ -88,6 +88,33 @@ export function finalizeWebm(input: Buffer): FinalizedWebm | undefined {
   return { bytes: Buffer.concat([source.header, segment]), durationMs: Math.round((durationTicks * scale) / 1e6) };
 }
 
+export interface WebmSlice {
+  /** Where the slice starts in the file. */
+  startMs: number;
+  /** A complete WebM file of its own, starting at 0. */
+  bytes: Buffer;
+}
+
+/** Splits a file into short ones (whole clusters, about `sliceMs` each), so
+ *  hours of audio can be decoded without holding them in memory. */
+export function sliceWebm(input: Buffer, sliceMs: number): WebmSlice[] {
+  const source = parse(input);
+  if (!source?.info || !source.tracks) return [];
+  const { header, info, tracks, timestampScale } = source;
+  const toMs = (ticks: number) => (ticks * timestampScale) / 1e6;
+  const groups: Cluster[][] = [];
+  for (const cluster of source.clusters) {
+    const group = groups.at(-1);
+    if (group && toMs(cluster.timestamp - group[0]!.timestamp) < sliceMs) group.push(cluster);
+    else groups.push([cluster]);
+  }
+  return groups.map((group) => {
+    const start = group[0]!.timestamp;
+    const clusters = group.map((c) => element(ID.cluster, element(ID.timestamp, uint(c.timestamp - start)), ...c.blocks));
+    return { startMs: Math.round(toMs(start)), bytes: Buffer.concat([header, element(ID.segment, element(ID.info, info), element(ID.tracks, tracks), ...clusters)]) };
+  });
+}
+
 // ------------------------------------------------------------------- reading
 
 interface Cluster {

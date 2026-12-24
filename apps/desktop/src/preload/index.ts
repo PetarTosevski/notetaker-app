@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { NotetakerEvent, SessionRecord, WhisperStatus } from "@notetaker/protocol";
+import type { NotetakerEvent, SessionRecord, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
 import type { ShortcutAction } from "../shared/shortcuts.js";
-import { IPC, type CommandResult, type ExportResult, type NotetakerBridge, type QueryResult, type RecordingResult, type SettingsResult, type WhisperResult } from "../shared/bridge.js";
+import { IPC, type CommandResult, type ExportResult, type NotetakerBridge, type QueryResult, type RecordingResult, type SettingsResult, type TranscriptionResult, type WhisperResult } from "../shared/bridge.js";
 
 const bridge: NotetakerBridge = {
   command: (command) => ipcRenderer.invoke(IPC.command, command) as Promise<CommandResult>,
@@ -17,6 +17,12 @@ const bridge: NotetakerBridge = {
     const handler = (_: unknown, status: WhisperStatus) => listener(status);
     ipcRenderer.on(IPC.whisperStatus, handler);
     return () => void ipcRenderer.removeListener(IPC.whisperStatus, handler);
+  },
+  transcription: (command) => ipcRenderer.invoke(IPC.transcription, command) as Promise<TranscriptionResult>,
+  onTranscription: (listener) => {
+    const handler = (_: unknown, status: TranscriptionStatus) => listener(status);
+    ipcRenderer.on(IPC.transcriptionStatus, handler);
+    return () => void ipcRenderer.removeListener(IPC.transcriptionStatus, handler);
   },
   onShortcut: (listener) => {
     const handler = (_: unknown, action: ShortcutAction) => listener(action);

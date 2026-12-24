@@ -338,3 +338,5 @@ button kbd { font-weight: 500; opacity: 0.85; }
 .level-row { display: flex; align-items: center; gap: 16px; }
 .level { flex: 1; height: 14px; border-radius: 7px; background: var(--sunken); overflow: hidden; }
 .level > span { display: block; height: 100%; border-radius: 7px; background: var(--accent); transition: width 0.1s linear; }
+.transcription { display: flex; flex-direction: column; gap: 12px; }
+.transcription p { margin: 0; }

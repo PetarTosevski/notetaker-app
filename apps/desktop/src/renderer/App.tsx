@@ -390,7 +390,7 @@ export function App() {
           onShowHistory={() => setPage("history")}
         />
       ) : ended ? (
-        <SummaryPage state={state} settings={settings} canRetry={canRetry} onRetrySummary={() => void retrySummary()} />
+        <SummaryPage state={state} settings={settings} canRetry={canRetry} onRetrySummary={() => void retrySummary()} onTranscribed={() => session && void openStored(session.id)} />
       ) : recordOnly ? (
         <RecordingPanel channels={session.channels.filter((c) => c === "mic" || !callLost)} meters={meters} paused={state.status === "paused"} />
       ) : (

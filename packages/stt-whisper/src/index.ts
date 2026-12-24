@@ -6,3 +6,4 @@ export * from "./server-process.js";
 export * from "./streaming.js";
 export * from "./transcriber.js";
 export * from "./wav.js";
+export * from "./batch.js";

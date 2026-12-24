@@ -10,7 +10,9 @@ export const PROTOCOL_VERSION = 1;
 // ---------------------------------------------------------------- primitives
 
 export const Id = z.string().min(1).max(128);
-/** Milliseconds since the session started (audio timeline, excludes pauses). */
+/** Milliseconds since the session started. Live transcripts count recorded
+ *  audio only (without pauses); transcripts made from a recording count wall
+ *  time, so both channels and the recording's parts line up. */
 export const OffsetMs = z.number().int().nonnegative();
 /** Wall-clock time, ms since the Unix epoch. */
 export const EpochMs = z.number().int().nonnegative();
@@ -368,6 +370,46 @@ export const RecordingManifest = z.discriminatedUnion("schemaVersion", [
   z.object({ schemaVersion: z.literal(1), sessionId: Id, parts: z.array(RecordingPart) }),
 ]);
 export type RecordingManifest = z.infer<typeof RecordingManifest>;
+
+/** transcription.jsonl in a session's folder: the work done so far, one line
+ *  per clip after a header that says how it was made (rule D2). */
+export const TranscriptionLogHeader = z.object({
+  schemaVersion: z.literal(1),
+  engine: z.string().min(1).max(64),
+  model: z.string().max(80).nullable(),
+  languages: SessionLanguages,
+});
+export type TranscriptionLogHeader = z.infer<typeof TranscriptionLogHeader>;
+export const TranscriptionLogClip = z.object({
+  partId: Id,
+  startMs: OffsetMs,
+  endMs: OffsetMs,
+  lines: z.array(z.object({ channel: Channel, text: z.string().min(1), startMs: OffsetMs, endMs: OffsetMs, language: LanguageCode.optional() })),
+});
+
+/** Transcribing a stored recording, as the desktop UI shows it. */
+export const TranscriptionStatus = z.object({
+  sessionId: Id,
+  /** none: no recording; ready: can start; partial: can continue. */
+  state: z.enum(["none", "ready", "partial", "running", "done"]),
+  /** 0..1 while running. */
+  progress: z.number().min(0).max(1).default(0),
+  /** The model it runs (or would run) with; null when none is installed. */
+  model: z.string().nullable(),
+  /** The languages it continues with, or a suggestion for the start. */
+  languages: SessionLanguages,
+  /** Code of the last failure, until the next attempt. */
+  lastError: z.string().optional(),
+});
+export type TranscriptionStatus = z.infer<typeof TranscriptionStatus>;
+
+export const TranscriptionCommand = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("transcription.status"), sessionId: Id }),
+  /** Start, or continue where it stopped. */
+  z.object({ type: z.literal("transcription.start"), sessionId: Id, languages: SessionLanguages }),
+  z.object({ type: z.literal("transcription.stop"), sessionId: Id }),
+]);
+export type TranscriptionCommand = z.infer<typeof TranscriptionCommand>;
 
 /** Desktop UI requests about a stored recording (IPC). */
 export const RecordingCommand = z.discriminatedUnion("type", [

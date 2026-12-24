@@ -17,6 +17,37 @@ export function modelName(path: string): string {
   return file.replace(/^ggml-/, "").replace(/\.bin$/, "");
 }
 
+/** Models for finished recordings, best first; these may be slower than
+ *  real time. A model with `languages` is a fine-tune: it is used only when
+ *  the first language asked for is one of them, and then only in that one. */
+export const BATCH_MODELS: readonly { file: string; languages?: readonly string[] }[] = [
+  { file: "ggml-buzzasr-mk-large-v3-q8_0.bin", languages: ["mk"] },
+  { file: "ggml-buzzasr-mk-large-v3-q5_0.bin", languages: ["mk"] },
+  { file: "ggml-buzzasr-mk-large-v3.bin", languages: ["mk"] },
+  ...MODEL_PREFERENCE.map((file) => ({ file })),
+];
+
+export interface BatchInstall {
+  binary: string;
+  model: string;
+  /** What to ask the model for. */
+  languages: readonly string[];
+}
+
+/** whisper-server and the best installed model for a recording. */
+export function locateBatchWhisper({ dir, platform, env, exists }: Omit<LocateOptions, "preferred">, languages: readonly string[]): BatchInstall | undefined {
+  const binary = env.NOTETAKER_WHISPER_BIN ?? join(dir, platform === "win32" ? "whisper-server.exe" : "whisper-server");
+  if (!exists(binary)) return undefined;
+  if (env.NOTETAKER_WHISPER_MODEL !== undefined) return { binary, model: env.NOTETAKER_WHISPER_MODEL, languages };
+  const first = languages[0];
+  for (const m of BATCH_MODELS) {
+    if (m.languages && (first === undefined || !m.languages.includes(first))) continue;
+    const model = join(dir, m.file);
+    if (exists(model)) return { binary, model, languages: m.languages && first !== undefined ? [first] : languages };
+  }
+  return undefined;
+}
+
 export type WhisperInstall =
   | { found: true; binary: string; model: string }
   | { found: false; dir: string; missing: ("binary" | "model")[] };

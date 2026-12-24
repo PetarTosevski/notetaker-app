@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { finalizeWebm } from "../src/main/webm.js";
+import { finalizeWebm, sliceWebm } from "../src/main/webm.js";
 import { block, clusterStart, liveHeader, liveWebm } from "./webm-fixture.js";
 
 interface Node { id: string; at: number; data: Buffer }
@@ -89,5 +89,14 @@ describe("finalizeWebm", () => {
     expect(finalizeWebm(Buffer.from("not a webm file"))).toBeUndefined();
     expect(finalizeWebm(liveHeader)).toBeUndefined();
     expect(finalizeWebm(liveHeader.subarray(0, 40))).toBeUndefined();
+  });
+});
+
+describe("sliceWebm", () => {
+  it("splits into files of their own that together hold everything", () => {
+    const slices = sliceWebm(finalizeWebm(liveWebm(300_000))!.bytes, 120_000);
+    expect(slices.map((s) => s.startMs)).toEqual([0, 120_000, 240_000]);
+    expect(slices.map((s) => finalizeWebm(s.bytes)!.durationMs)).toEqual([120_000, 120_000, 60_000]);
+    expect(sliceWebm(Buffer.from("noise"), 1_000)).toEqual([]);
   });
 });

@@ -138,6 +138,11 @@ export class DesktopController {
     return isLive(session) ? { segments: [], ...stored, session: session.snapshot() } : undefined;
   }
 
+  /** Id of the session being recorded (or paused) right now. */
+  get activeSessionId(): string | undefined {
+    return this.isRecording ? this.session?.id : undefined;
+  }
+
   /** A session is being recorded (or paused) right now. */
   get isRecording(): boolean {
     return this.session !== undefined && isLive(this.session);

@@ -1,4 +1,4 @@
-import type { AudioChunk, NotetakerEvent, RecordingChunk, Session, SessionRecord, SettingsView, WhisperStatus } from "@notetaker/protocol";
+import type { AudioChunk, NotetakerEvent, RecordingChunk, Session, SessionRecord, SettingsView, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
 import type { ShortcutAction } from "./shortcuts.js";
 
@@ -9,6 +9,8 @@ export const IPC = {
   recordingChunk: "notetaker:recording-chunk",
   recording: "notetaker:recording",
   attach: "notetaker:attach",
+  transcription: "notetaker:transcription",
+  transcriptionStatus: "notetaker:transcription-status",
   event: "notetaker:event",
   settings: "notetaker:settings",
   query: "notetaker:query",
@@ -28,6 +30,8 @@ export type QueryResult =
   | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type RecordingResult = { ok: true } | { ok: false; code: NotetakerErrorCode; message: string };
+
+export type TranscriptionResult = { ok: true; status: TranscriptionStatus } | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type WhisperResult =
   | { ok: true; status: WhisperStatus }
@@ -54,6 +58,10 @@ export interface NotetakerBridge {
   attach(): Promise<SessionRecord | undefined>;
   /** A RecordingCommand: show a stored recording's files. */
   recording(command: unknown): Promise<RecordingResult>;
+  /** A TranscriptionCommand: turn a stored recording into a transcript. */
+  transcription(command: unknown): Promise<TranscriptionResult>;
+  /** Progress and the end of the job; returns the unsubscribe function. */
+  onTranscription(listener: (status: TranscriptionStatus) => void): () => void;
   /** A NotetakerQuery: stored sessions. */
   query(query: unknown): Promise<QueryResult>;
   /** A SettingsCommand. Secrets go in; only whether they are set comes out. */

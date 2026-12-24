@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { locateWhisper, modelName } from "../src/main/whisper-install.js";
+import { locateBatchWhisper, locateWhisper, modelName } from "../src/main/whisper-install.js";
 
 const dir = join("data", "whisper");
 const has = (...files: string[]) => (p: string) => files.map((f) => join(dir, f)).includes(p) || files.includes(p);
@@ -40,5 +40,18 @@ describe("locateWhisper", () => {
     expect(locateWhisper({ dir, platform: "win32", env: {}, exists: has("whisper-server.exe") })).toMatchObject({ missing: ["model"] });
     const badOverride = { NOTETAKER_WHISPER_MODEL: "/nope.bin" };
     expect(locateWhisper({ dir, platform: "win32", env: badOverride, exists: has("whisper-server.exe") })).toMatchObject({ missing: ["model"] });
+  });
+});
+
+describe("locateBatchWhisper", () => {
+  const find = (files: string[], languages: string[]) =>
+    locateBatchWhisper({ dir: "/w", platform: "linux", env: {}, exists: (p) => ["/w/whisper-server", ...files.map((f) => `/w/${f}`)].includes(p) }, languages);
+  const mk = "ggml-buzzasr-mk-large-v3-q8_0.bin";
+
+  it("uses the Macedonian fine-tune only for Macedonian, and only in it", () => {
+    expect(find([mk, "ggml-base.bin"], ["mk", "en"])).toMatchObject({ model: `/w/${mk}`, languages: ["mk"] });
+    expect(find([mk, "ggml-base.bin"], ["en", "mk"])).toMatchObject({ model: "/w/ggml-base.bin", languages: ["en", "mk"] });
+    expect(find([mk, "ggml-base.bin"], [])).toMatchObject({ model: "/w/ggml-base.bin", languages: [] });
+    expect(find([mk], ["en"])).toBeUndefined();
   });
 });

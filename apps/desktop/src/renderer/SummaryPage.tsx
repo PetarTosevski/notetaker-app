@@ -3,6 +3,7 @@ import { NO_STT_ENGINE } from "@notetaker/core";
 import type { SettingsView } from "@notetaker/protocol";
 import { channelLabel, segmentStarts } from "./live-view.js";
 import { Sections } from "./NotesPanel.js";
+import { TranscriptionPanel } from "./TranscriptionPanel.js";
 import { errorCopy } from "./errors.js";
 import { durationMs, formatDuration, statusLabel } from "./sessions.js";
 import { formatOffset, type TranscriptState } from "./transcript-state.js";
@@ -12,12 +13,14 @@ interface Props {
   settings: SettingsView | undefined;
   canRetry: boolean;
   onRetrySummary: () => void;
+  /** A recording was turned into a transcript. */
+  onTranscribed: () => void;
 }
 
 const time = (ms: number | undefined) => (ms === undefined ? "–" : new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }));
 
 /** A finished session: summary, notes, transcript, export. */
-export function SummaryPage({ state, settings, canRetry, onRetrySummary }: Props) {
+export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTranscribed }: Props) {
   const { session, summary, notes, segments } = state;
   const starts = useMemo(() => segmentStarts(segments), [segments]);
   const [recordingMessage, setRecordingMessage] = useState<string>();
@@ -94,7 +97,9 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary }: Props
                 {segments.length} {segments.length === 1 ? "line" : "lines"}
               </span>
             </div>
-            {segments.length === 0 ? (
+            {segments.length === 0 && session.sttEngine === NO_STT_ENGINE ? (
+              <TranscriptionPanel key={session.id} sessionId={session.id} onDone={onTranscribed} />
+            ) : segments.length === 0 ? (
               <p className="muted">Nothing was transcribed.</p>
             ) : (
               <div className="transcript-doc">

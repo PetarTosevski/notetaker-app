@@ -4,13 +4,14 @@
  */
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { promisify } from "node:util";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, powerSaveBlocker, safeStorage, shell, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
-import { WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
+import { WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
 import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeSummarizer } from "@notetaker/summarizer-claude";
@@ -26,7 +27,9 @@ import { SecretStore } from "./secrets.js";
 import { RecordingStore } from "./recording-store.js";
 import { Preferences } from "./preferences.js";
 import { PushConnections } from "./push-connections.js";
-import { modelName } from "./whisper-install.js";
+import { locateBatchWhisper, modelName } from "./whisper-install.js";
+import { AudioDecoderWindow } from "./audio-decoder.js";
+import { TranscriptionService } from "./transcription-service.js";
 import { SessionExporter } from "./session-export.js";
 import { SettingsService } from "./settings.js";
 import { WhisperSetup } from "./whisper-setup.js";
@@ -275,6 +278,36 @@ const controller = new DesktopController({
   },
 });
 
+/** One clip may take minutes on a slow or throttled laptop. */
+const BATCH_CLIP_TIMEOUT_MS = 20 * 60_000;
+const decoder = new AudioDecoderWindow();
+let transcriptionService: TranscriptionService | undefined;
+const transcription = () =>
+  (transcriptionService ??= new TranscriptionService({
+    root: join(app.getPath("userData"), "sessions"),
+    recordings: recordings(),
+    store: sessionStore(),
+    activeSessionId: () => controller.activeSessionId,
+    decode: (webm) => decoder.decode(webm),
+    locate: (languages) => {
+      const install = locateBatchWhisper({ dir: join(app.getPath("userData"), "whisper"), platform: process.platform, env: app.isPackaged ? {} : process.env, exists: existsSync }, languages);
+      return install && { model: modelName(install.model), languages: install.languages };
+    },
+    open: async (languages) => {
+      const install = locateBatchWhisper({ dir: join(app.getPath("userData"), "whisper"), platform: process.platform, env: app.isPackaged ? {} : process.env, exists: existsSync }, languages);
+      if (!install) throw new NotetakerError("STT_ENGINE_MISSING");
+      const batchServer = new WhisperServerProcess({ binary: install.binary, model: install.model, threads: availableParallelism(), lowPriority: true });
+      await batchServer.start();
+      const client = new WhisperServerClient({ baseUrl: batchServer.baseUrl, timeoutMs: BATCH_CLIP_TIMEOUT_MS });
+      return { transcriber: new WhisperBatchTranscriber(client, modelName(install.model)), close: () => batchServer.stop() };
+    },
+    delay: (ms) => new Promise((r) => setTimeout(r, ms)),
+    publish: (status) => {
+      if (win && !win.isDestroyed()) win.webContents.send(IPC.transcriptionStatus, status);
+    },
+    warn: (m) => console.warn(m),
+  }));
+
 /** IPC is accepted only from our own window's main frame. */
 function fromOurWindow(e: IpcMainEvent | IpcMainInvokeEvent): boolean {
   return win !== undefined && e.sender === win.webContents && e.senderFrame === win.webContents.mainFrame;
@@ -292,6 +325,11 @@ ipcMain.on(IPC.audio, (e, raw: unknown) => {
 ipcMain.handle(IPC.recordingChunk, async (e, raw: unknown) => {
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
   return controller.recordingChunk(raw);
+});
+
+ipcMain.handle(IPC.transcription, async (e, raw: unknown) => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  return transcription().handle(raw);
 });
 
 ipcMain.handle(IPC.attach, async (e) => {
@@ -370,6 +408,7 @@ function createWindow(): BrowserWindow {
       if (!w.isDestroyed()) w.webContents.reload();
     }, 500);
   });
+  w.on("closed", () => decoder.close());
   w.on("close", (e) => {
     if (!controller.isRecording || quitting) return;
     const choice = dialog.showMessageBoxSync(w, {
@@ -460,6 +499,7 @@ app.on("before-quit", (e) => {
   quitting = true;
   e.preventDefault();
   void apiServer?.close();
+  void transcriptionService?.shutdown();
   void controller
     .shutdown(win !== undefined && !win.isDestroyed())
     .catch((err: unknown) => console.error("shutdown failed", err))
@@ -468,5 +508,6 @@ app.on("before-quit", (e) => {
     });
 });
 
+// The decoder's hidden window must not keep the app running.
 app.on("window-all-closed", () => app.quit());
 app.on("will-quit", () => globalShortcut.unregisterAll());

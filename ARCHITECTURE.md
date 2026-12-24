@@ -106,6 +106,12 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   Noise suppression is off for recordings: it removes people far from the mic.
 - **Processing** is a resumable job per session (each step's output is saved,
   so a crash restarts at the failed step) with progress shown in the app.
+  Built for transcription (2026-12-24, mnt-2b1.3): `transcribeRecording`
+  (core) cuts each part into clips of up to 28 s at the quietest moment,
+  because Whisper spends a full 30 s window on any clip, and sends them to a
+  `BatchTranscriber`. Finished clips go to `transcription.jsonl`; the
+  transcript is appended at the end, in time order. Chromium decodes the Opus
+  audio in a hidden sandboxed window, in 2-minute slices.
 - **Import:** an existing audio or video file goes through the same processing.
 - The 2026-11 live path (below) stays in the code until the new path replaces
   it, then is removed.
