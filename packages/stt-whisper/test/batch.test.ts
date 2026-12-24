@@ -17,7 +17,8 @@ describe("WhisperBatchTranscriber", () => {
     expect(toLines(words, 5_000)).toEqual([
       { text: "Добар ден.", startMs: 200, endMs: 900 },
       { text: "Почнуваме сега", startMs: 950, endMs: 1_800 },
-      { text: "па крај", startMs: 4_000, endMs: 5_000 },
+      { text: "па", startMs: 4_000, endMs: 4_200 },
+      { text: "крај", startMs: 4_900, endMs: 5_000 },
     ]);
   });
 

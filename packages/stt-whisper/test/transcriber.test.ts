@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { audioContextFor, cleanText, toWords, WhisperServerClient } from "../src/index.js";
+import { audioContextFor, cleanText, toWords, WhisperServerClient, toLines } from "../src/index.js";
 
 function server(status: number, body: unknown) {
   const calls: { url: string; form: FormData }[] = [];
@@ -87,5 +87,21 @@ describe("cleanText", () => {
   it("removes Whisper's non-speech markers and squeezes whitespace", () => {
     expect(cleanText(" [BLANK_AUDIO] ")).toBe("");
     expect(cleanText("(music) Hello  *laughs*  world [Music]")).toBe("Hello world");
+  });
+});
+
+describe("words across segments", () => {
+  it("keeps the last word of one and the first of the next apart", async () => {
+    // As the Macedonian fine-tune answers when another person starts talking.
+    const s = server(200, {
+      text: " вистинскиот животсателитот во",
+      segments: [
+        { words: [{ word: " вистинскиот", start: 18.3, end: 19.3 }, { word: " живот", start: 19.3, end: 19.7 }] },
+        { words: [{ word: "сател", start: 20, end: 20.6 }, { word: "итот", start: 20.6, end: 21 }, { word: " во", start: 21, end: 21.1 }] },
+      ],
+    });
+    const { words } = await new WhisperServerClient({ baseUrl: "http://x", fetch: s.fetch }).transcribe(req);
+    expect(words?.map((w) => w.text)).toEqual(["вистинскиот", "живот", "сателитот", "во"]);
+    expect(toLines(words!, 28_000).map((l) => l.text)).toEqual(["вистинскиот живот", "сателитот во"]);
   });
 });

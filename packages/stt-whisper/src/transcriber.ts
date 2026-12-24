@@ -15,6 +15,8 @@ export interface TimedWord {
   text: string;
   startMs: number;
   endMs: number;
+  /** Whisper began a new segment here: often a pause or another speaker. */
+  startsSegment?: true;
 }
 
 export interface TranscribeResult {
@@ -80,7 +82,12 @@ export class WhisperServerClient implements WhisperTranscriber {
     if (!res.ok) throw new Error(`whisper-server answered ${res.status}`);
     const body = VerboseJson.parse(await res.json());
     const probs = body.language_probabilities;
-    const words = body.segments && toWords(body.segments.flatMap((seg) => seg.words ?? []));
+    const words = body.segments?.flatMap((seg, i) => {
+      // Per segment: the first token of one may lack its leading space, and
+      // would be glued to the last word of the segment before.
+      const [first, ...rest] = toWords(seg.words ?? []);
+      return first ? [i > 0 ? { ...first, startsSegment: true as const } : first, ...rest] : [];
+    });
     return {
       text: cleanText(body.text),
       ...(words && { words }),

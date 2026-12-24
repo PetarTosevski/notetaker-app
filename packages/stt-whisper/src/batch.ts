@@ -3,9 +3,11 @@ import { transcribeInLanguages } from "./language.js";
 import type { TimedWord, WhisperTranscriber } from "./transcriber.js";
 import { encodeWav } from "./wav.js";
 
-/** A line ends after a sentence, at a pause, or when it gets this long. */
-const PAUSE_MS = 1_000;
-const MAX_LINE_MS = 15_000;
+/** A line ends with a Whisper segment or a sentence, at a pause, or when it gets this long.
+ *  Short on purpose: a line gets one speaker, and people take turns at
+ *  pauses. The Macedonian fine-tune writes no punctuation to go by. */
+const PAUSE_MS = 400;
+const MAX_LINE_MS = 8_000;
 const SENTENCE_END = /[.!?…]["'”“»)]*$/;
 
 /** Transcribes finished recordings over whisper.cpp. */
@@ -42,7 +44,7 @@ export function toLines(words: readonly TimedWord[], durationMs: number): ClipLi
     const endMs = Math.min(durationMs, Math.max(startMs, w.endMs));
     floor = startMs;
     const line = lines.at(-1);
-    if (open && line && startMs - line.endMs < PAUSE_MS && endMs - line.startMs <= MAX_LINE_MS) {
+    if (open && line && !w.startsSegment && startMs - line.endMs < PAUSE_MS && endMs - line.startMs <= MAX_LINE_MS) {
       line.text += ` ${w.text}`;
       line.endMs = Math.max(line.endMs, endMs);
     } else {
