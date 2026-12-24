@@ -7,6 +7,12 @@ packages:
 # weeks ago. Pick an older version rather than adding an exclusion.
 minimumReleaseAge: 20160
 
+# sherpa-onnx's native binaries for Windows too, so a build made in WSL also
+# runs with a Windows Electron.
+supportedArchitectures:
+  os: [current, win32]
+  cpu: [current, x64]
+
 # Install scripts are blocked unless listed. electron's downloads its binary.
 allowBuilds:
   electron: true

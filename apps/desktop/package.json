@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@notetaker/core": "workspace:*",
+    "@notetaker/diarize-sherpa": "workspace:*",
     "@notetaker/integration-dualityheart": "workspace:*",
     "@notetaker/local-api": "workspace:*",
     "@notetaker/protocol": "workspace:*",

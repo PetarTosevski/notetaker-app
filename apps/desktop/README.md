@@ -26,7 +26,7 @@ through electron-builder's `CSC_LINK`/`CSC_KEY_PASSWORD` (or Azure Trusted
 Signing) environment variables, never committed.
 
 Main, preload and renderer are fully bundled, so the installer carries no
-`node_modules`. The icon is drawn by `pnpm --filter @notetaker/desktop icon`
+`node_modules`; only sherpa-onnx's native files are copied, to `out/native`. The icon is drawn by `pnpm --filter @notetaker/desktop icon`
 (`scripts/make-icon.ts` → `build/icon.png`).
 
 Run it as a Windows program for real microphone access (see `ARCHITECTURE.md`,
@@ -127,6 +127,17 @@ is the BuzzASR fine-tune, which can't be downloaded in the app yet: put
 `ggml-buzzasr-mk-large-v3-q8_0.bin` (made with
 `packages/stt-whisper/bench/convert-hf-to-ggml.py` and quantized) into the
 `whisper/` folder described above.
+
+## Telling speakers apart
+
+On a transcribed recording, enter how many people talked under **Speakers**
+and press **Find speakers**. The first time it downloads two voice models
+(46 MB) into `speakers/` in the app's data folder. It runs locally with
+sherpa-onnx in a process of its own, can be stopped and continued, and marks
+lines *Speaker 1*, *Speaker 2*, ... in the order people first speak. With
+another number it only regroups the voices, which takes a moment.
+`voices.jsonl` in the session's folder holds the voice fingerprints; they
+identify people, stay on the laptop and go away with the session's folder.
 
 ## Tuning transcription (development)
 

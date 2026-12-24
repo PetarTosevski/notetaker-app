@@ -44,6 +44,7 @@ async function setup(transcriber: BatchTranscriber, over: Partial<TranscriptionS
     recordings,
     store,
     activeSessionId: () => undefined,
+    isBusy: () => false,
     // One block of the fixture is 60 ms; loud, so no clip counts as silent.
     decode: async (webm) => new Int16Array(countBlocks(webm) * 960).fill(5_000),
     locate: (languages) => ({ model: "large", languages }),

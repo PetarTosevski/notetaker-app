@@ -61,6 +61,7 @@ describe("SessionRecorder", () => {
       appendSegment: (s) => (failing ? Promise.reject(new Error("disk full")) : inner.appendSegment(s)),
       putNotes: (n) => inner.putNotes(n),
       putSummary: (s) => inner.putSummary(s),
+      putSpeakers: (s) => inner.putSpeakers(s),
       list: (n) => inner.list(n),
       get: (id) => inner.get(id),
     };

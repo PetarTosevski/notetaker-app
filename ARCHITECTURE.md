@@ -112,6 +112,15 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   `BatchTranscriber`. Finished clips go to `transcription.jsonl`; the
   transcript is appended at the end, in time order. Chromium decodes the Opus
   audio in a hidden sandboxed window, in 2-minute slices.
+  Built for speakers (2026-12-24, mnt-2b1.4): `analyzeVoices` (core) finds
+  the voices in 10-minute blocks through a `VoiceAnalyzer`, and `linkVoices`
+  matches them across blocks to the number of people the user gives. Only
+  voices with 2 s of speech count as people: sub-second fragments otherwise
+  take a person's place and push two real people together. Speaker turns are
+  a derived view next to the append-only transcript (`SessionSpeakers`);
+  `speakerOf` gives a line the person who talks most during it, so lines are
+  kept short (8 s, or a 400 ms pause). sherpa-onnx runs in an Electron
+  utility process.
 - **Import:** an existing audio or video file goes through the same processing.
 - The 2026-11 live path (below) stays in the code until the new path replaces
   it, then is removed.

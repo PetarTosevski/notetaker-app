@@ -12,6 +12,9 @@ files:
   - package.json
   - "!**/*.map"
 asar: true
+# Native code (sherpa-onnx) has to be real files.
+asarUnpack:
+  - out/native/**
 npmRebuild: false
 win:
   target:

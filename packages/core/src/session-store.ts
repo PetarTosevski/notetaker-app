@@ -1,4 +1,4 @@
-import type { NotesUpdate, NotetakerEvent, Session, SessionRecord, Summary, TranscriptSegment } from "@notetaker/protocol";
+import type { NotesUpdate, NotetakerEvent, Session, SessionRecord, SessionSpeakers, Summary, TranscriptSegment } from "@notetaker/protocol";
 import type { Clock } from "./ports.js";
 
 /**
@@ -13,6 +13,8 @@ export interface SessionStore {
   appendSegment(segment: TranscriptSegment): Promise<void>;
   putNotes(notes: NotesUpdate): Promise<void>;
   putSummary(summary: Summary): Promise<void>;
+  /** Replaces who spoke when. */
+  putSpeakers(speakers: SessionSpeakers): Promise<void>;
   /** Newest first (by createdAt). */
   list(limit: number): Promise<Session[]>;
   get(sessionId: string): Promise<SessionRecord | undefined>;
@@ -37,6 +39,10 @@ export class InMemorySessionStore implements SessionStore {
 
   async putSummary(summary: Summary): Promise<void> {
     this.require(summary.sessionId).summary = structuredClone(summary);
+  }
+
+  async putSpeakers(speakers: SessionSpeakers): Promise<void> {
+    this.require(speakers.sessionId).speakers = structuredClone(speakers);
   }
 
   async list(limit: number): Promise<Session[]> {

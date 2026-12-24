@@ -1,24 +1,20 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  BATCH_SAMPLE_RATE,
   errorCode,
   NO_STT_ENGINE,
   NotetakerError,
   transcribeRecording,
   type BatchTranscriber,
-  type RecordingSource,
   type SessionStore,
   type TranscriptLine,
 } from "@notetaker/core";
-import { TranscriptionCommand, type RecordingPart, type Session, type SessionRecord, type TranscriptionStatus } from "@notetaker/protocol";
+import { TranscriptionCommand, type RecordingPart, type SessionRecord, type TranscriptionStatus } from "@notetaker/protocol";
 import type { TranscriptionResult } from "../shared/bridge.js";
+import { completeParts, recordingSource } from "./recording-source.js";
 import type { RecordingStore } from "./recording-store.js";
-import { openLog, readLog } from "./transcription-log.js";
-import { sliceWebm } from "./webm.js";
+import { clipLog } from "./work-log.js";
 
 const LOG = "transcription.jsonl";
-const SLICE_MS = 120_000;
 const WAIT_MS = 5_000;
 /** Suggested when neither the session nor earlier work names a language. */
 const SUGGESTED = ["mk"];
@@ -31,6 +27,8 @@ export interface TranscriptionServiceDeps {
   /** The session being recorded: it can't be transcribed yet, and while
    *  there is one the job waits, so it never competes with a recording. */
   activeSessionId(): string | undefined;
+  /** Another long job is using the computer. */
+  isBusy(): boolean;
   /** A short WebM file to 16 kHz mono PCM. */
   decode(webm: Buffer): Promise<Int16Array>;
   /** The model and languages that would be used, if one is installed. */
@@ -95,6 +93,10 @@ export class TranscriptionService {
     await job.finished;
   }
 
+  get isRunning(): boolean {
+    return this.job !== undefined;
+  }
+
   /** Resolves when no job is running. */
   async idle(): Promise<void> {
     await this.job?.finished;
@@ -103,7 +105,7 @@ export class TranscriptionService {
   // ------------------------------------------------------------- internals
 
   private async start(sessionId: string, languages: string[]): Promise<void> {
-    if (this.job) throw new NotetakerError("TRANSCRIPTION_BUSY");
+    if (this.job || this.deps.isBusy()) throw new NotetakerError("TRANSCRIPTION_BUSY");
     const found = this.deps.locate(languages);
     if (!found) throw new NotetakerError("STT_ENGINE_MISSING");
     // Claimed before the first await, so two starts can't both run.
@@ -141,8 +143,7 @@ export class TranscriptionService {
   /** Complete parts; none while the session is still being recorded. */
   private async parts(sessionId: string): Promise<RecordingPart[]> {
     if (this.deps.activeSessionId() === sessionId) return [];
-    const parts = (await this.deps.recordings.get(sessionId)) ?? [];
-    return parts.some((p) => p.status === "open") ? [] : parts.filter((p) => p.status === "ready");
+    return completeParts(await this.deps.recordings.get(sessionId));
   }
 
   private async run(job: Job, languages: string[], record: SessionRecord, parts: RecordingPart[]): Promise<void> {
@@ -154,9 +155,9 @@ export class TranscriptionService {
     job.close = () => engine.close();
     try {
       if (job.stopped) return;
-      const log = await openLog(this.logPath(session.id), { schemaVersion: 1, engine: engine.transcriber.id, model: job.model, languages: job.languages });
+      const log = await clipLog.open(this.logPath(session.id), { schemaVersion: 1, engine: engine.transcriber.id, model: job.model, languages: job.languages });
       const lines = await transcribeRecording({
-        source: this.source(session, parts),
+        source: recordingSource(session, parts, (p) => this.deps.recordings.path(session.id, p), (webm) => this.deps.decode(webm)),
         transcriber: engine.transcriber,
         log,
         languages: job.languages,
@@ -172,33 +173,6 @@ export class TranscriptionService {
       await this.save(record, parts, lines, engine.transcriber.id, job.model);
     } finally {
       await engine.close();
-    }
-  }
-
-  private source(session: Session, parts: RecordingPart[]): RecordingSource {
-    const files = new Map(parts.map((p) => [p.id, p]));
-    const start = session.startedAt ?? session.createdAt;
-    return {
-      parts: parts.map((p) => ({ id: p.id, channel: p.channel, startMs: Math.max(0, p.startedAt - start), durationMs: p.durationMs ?? 0 })),
-      pcm: (part) => this.pcm(this.deps.recordings.path(session.id, files.get(part.id)!)),
-    };
-  }
-
-  /** The part's audio. Each slice is placed at its own time, so rounding in
-   *  the decoder can't add up over hours. */
-  private async *pcm(path: string): AsyncGenerator<Int16Array> {
-    const slices = sliceWebm(await readFile(path), SLICE_MS);
-    let at = 0;
-    for (const [i, slice] of slices.entries()) {
-      const samples = await this.deps.decode(slice.bytes);
-      const next = slices[i + 1];
-      const wanted = next ? toSamples(next.startMs) - at : samples.length;
-      if (wanted <= samples.length) yield samples.subarray(0, wanted);
-      else {
-        yield samples;
-        yield new Int16Array(wanted - samples.length);
-      }
-      at += wanted;
     }
   }
 
@@ -220,14 +194,14 @@ export class TranscriptionService {
     const record = await this.deps.store.get(sessionId);
     if (!record) throw new NotetakerError("SESSION_NOT_FOUND");
     const { session } = record;
-    const log = await readLog(this.logPath(sessionId));
+    const log = await clipLog.read(this.logPath(sessionId));
     const languages = log?.header.languages ?? (session.languages.length > 0 ? session.languages : SUGGESTED);
     const base = { sessionId, progress: 0, languages, model: this.deps.locate(languages)?.model ?? null };
     if (session.sttEngine !== NO_STT_ENGINE) return { ...base, state: "done", progress: 1, model: session.sttModel ?? null };
     const parts = await this.parts(sessionId);
     if (parts.length === 0) return { ...base, state: "none" };
     const lastError = this.errors.get(sessionId);
-    const done = (log?.clips ?? []).reduce((n, c) => n + c.endMs - c.startMs, 0);
+    const done = (log?.items ?? []).reduce((n, c) => n + c.endMs - c.startMs, 0);
     const total = parts.reduce((n, p) => n + (p.durationMs ?? 0), 0);
     return {
       ...base,
@@ -249,8 +223,6 @@ export class TranscriptionService {
 function running(job: Job): TranscriptionStatus {
   return { sessionId: job.sessionId, state: "running", progress: job.progress, model: job.model, languages: job.languages };
 }
-
-const toSamples = (ms: number) => Math.round((ms * BATCH_SAMPLE_RATE) / 1000);
 
 function failure(e: NotetakerError): TranscriptionResult {
   return { ok: false, code: e.code, message: e.message };

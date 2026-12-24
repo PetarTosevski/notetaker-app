@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { NotesUpdate, Session, Summary, TranscriptSegment, type SessionRecord } from "@notetaker/protocol";
+import { NotesUpdate, Session, SessionSpeakers, Summary, TranscriptSegment, type SessionRecord } from "@notetaker/protocol";
 import type { SessionStore } from "@notetaker/core";
 
 /** session.json (rule D2: schemaVersion, readers dispatch on it). */
@@ -10,6 +10,7 @@ const SessionFileV1 = z.object({
   session: Session,
   notes: NotesUpdate.optional(),
   summary: Summary.optional(),
+  speakers: SessionSpeakers.optional(),
 });
 const SessionFile = z.discriminatedUnion("schemaVersion", [SessionFileV1]);
 type SessionFile = z.infer<typeof SessionFile>;
@@ -53,6 +54,11 @@ export class FileSessionStore implements SessionStore {
     await this.writeSessionFile({ ...current, summary });
   }
 
+  async putSpeakers(speakers: SessionSpeakers): Promise<void> {
+    const current = await this.requireSessionFile(speakers.sessionId);
+    await this.writeSessionFile({ ...current, speakers });
+  }
+
   async list(limit: number): Promise<Session[]> {
     let ids: string[];
     try {
@@ -76,6 +82,7 @@ export class FileSessionStore implements SessionStore {
       segments: await this.readSegments(sessionId),
       ...(file.notes && { notes: file.notes }),
       ...(file.summary && { summary: file.summary }),
+      ...(file.speakers && { speakers: file.speakers }),
     };
   }
 

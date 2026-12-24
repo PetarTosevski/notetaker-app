@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { NO_STT_ENGINE } from "@notetaker/core";
+import { NO_STT_ENGINE, speakerOf } from "@notetaker/core";
 import type { SettingsView } from "@notetaker/protocol";
 import { channelLabel, segmentStarts } from "./live-view.js";
 import { Sections } from "./NotesPanel.js";
+import { SpeakersPanel } from "./SpeakersPanel.js";
 import { TranscriptionPanel } from "./TranscriptionPanel.js";
 import { errorCopy } from "./errors.js";
 import { durationMs, formatDuration, statusLabel } from "./sessions.js";
@@ -13,7 +14,7 @@ interface Props {
   settings: SettingsView | undefined;
   canRetry: boolean;
   onRetrySummary: () => void;
-  /** A recording was turned into a transcript. */
+  /** The recording was turned into a transcript, or its speakers were found. */
   onTranscribed: () => void;
 }
 
@@ -23,6 +24,8 @@ const time = (ms: number | undefined) => (ms === undefined ? "–" : new Date(ms
 export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTranscribed }: Props) {
   const { session, summary, notes, segments } = state;
   const starts = useMemo(() => segmentStarts(segments), [segments]);
+  const speakers = state.speakers;
+  const voices = useMemo(() => segments.map((s) => speakers && speakerOf(s, speakers.turns)), [segments, speakers]);
   const [recordingMessage, setRecordingMessage] = useState<string>();
   const [exportMessage, setExportMessage] = useState<string>();
   if (!session) return null;
@@ -103,12 +106,15 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
               <p className="muted">Nothing was transcribed.</p>
             ) : (
               <div className="transcript-doc">
-                {segments.map((s) => {
-                  const who = channelLabel(s.channel);
+                {segments.map((s, i) => {
+                  const speaker = voices[i];
+                  const who = speaker === undefined ? channelLabel(s.channel) : { label: `Speaker ${speaker}`, className: `voice-${((speaker - 1) % 6) + 1}` };
+                  // The name is shown when the speaker changes.
+                  const same = speaker !== undefined && i > 0 && voices[i - 1] === speaker;
                   return (
                     <p key={s.id} id={`line-${s.id}`} className="line">
                       <time>{formatOffset(s.startMs)}</time>
-                      <span className={`who ${who.className}`}>{who.label}</span>
+                      <span className={`who ${who.className}`}>{same ? "" : who.label}</span>
                       <span className="text">{s.text}</span>
                     </p>
                   );
@@ -128,6 +134,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
               </p>
             )}
           </section>
+          {segments.length > 0 && <SpeakersPanel key={session.id} sessionId={session.id} speakers={speakers} onDone={onTranscribed} />}
           <section className="panel">
             <h2>Export</h2>
             <div className="export-actions">

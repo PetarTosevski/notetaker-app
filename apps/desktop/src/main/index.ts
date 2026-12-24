@@ -29,6 +29,9 @@ import { Preferences } from "./preferences.js";
 import { PushConnections } from "./push-connections.js";
 import { locateBatchWhisper, modelName } from "./whisper-install.js";
 import { AudioDecoderWindow } from "./audio-decoder.js";
+import { SpeakerService } from "./speaker-service.js";
+import { provisionSpeakerModels } from "./speaker-models.js";
+import { openVoiceWorker } from "./voice-worker-process.js";
 import { TranscriptionService } from "./transcription-service.js";
 import { SessionExporter } from "./session-export.js";
 import { SettingsService } from "./settings.js";
@@ -249,6 +252,7 @@ const controller = new DesktopController({
     appendSegment: (s) => sessionStore().appendSegment(s),
     putNotes: (n) => sessionStore().putNotes(n),
     putSummary: (s) => sessionStore().putSummary(s),
+    putSpeakers: (s) => sessionStore().putSpeakers(s),
     list: (n) => sessionStore().list(n),
     get: (id) => sessionStore().get(id),
   },
@@ -288,6 +292,7 @@ const transcription = () =>
     recordings: recordings(),
     store: sessionStore(),
     activeSessionId: () => controller.activeSessionId,
+    isBusy: () => speakerService?.isRunning ?? false,
     decode: (webm) => decoder.decode(webm),
     locate: (languages) => {
       const install = locateBatchWhisper({ dir: join(app.getPath("userData"), "whisper"), platform: process.platform, env: app.isPackaged ? {} : process.env, exists: existsSync }, languages);
@@ -304,6 +309,26 @@ const transcription = () =>
     delay: (ms) => new Promise((r) => setTimeout(r, ms)),
     publish: (status) => {
       if (win && !win.isDestroyed()) win.webContents.send(IPC.transcriptionStatus, status);
+    },
+    warn: (m) => console.warn(m),
+  }));
+
+let speakerService: SpeakerService | undefined;
+const speakersDir = () => join(app.getPath("userData"), "speakers");
+const speakers = () =>
+  (speakerService ??= new SpeakerService({
+    root: join(app.getPath("userData"), "sessions"),
+    recordings: recordings(),
+    store: sessionStore(),
+    clock: systemClock,
+    activeSessionId: () => controller.activeSessionId,
+    isBusy: () => transcriptionService?.isRunning ?? false,
+    decode: (webm) => decoder.decode(webm),
+    prepare: (onProgress, signal) => provisionSpeakerModels({ dir: speakersDir(), exists: existsSync }, onProgress, signal),
+    open: async () => openVoiceWorker(speakersDir(), Math.max(2, Math.floor(availableParallelism() / 2))),
+    delay: (ms) => new Promise((r) => setTimeout(r, ms)),
+    publish: (status) => {
+      if (win && !win.isDestroyed()) win.webContents.send(IPC.speakersStatus, status);
     },
     warn: (m) => console.warn(m),
   }));
@@ -330,6 +355,11 @@ ipcMain.handle(IPC.recordingChunk, async (e, raw: unknown) => {
 ipcMain.handle(IPC.transcription, async (e, raw: unknown) => {
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
   return transcription().handle(raw);
+});
+
+ipcMain.handle(IPC.speakers, async (e, raw: unknown) => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  return speakers().handle(raw);
 });
 
 ipcMain.handle(IPC.attach, async (e) => {
@@ -500,6 +530,7 @@ app.on("before-quit", (e) => {
   e.preventDefault();
   void apiServer?.close();
   void transcriptionService?.shutdown();
+  void speakerService?.shutdown();
   void controller
     .shutdown(win !== undefined && !win.isDestroyed())
     .catch((err: unknown) => console.error("shutdown failed", err))

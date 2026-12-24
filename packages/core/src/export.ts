@@ -1,4 +1,5 @@
 import type { NoteSection, SessionExportFile, SessionRecord, TranscriptSegment } from "@notetaker/protocol";
+import { speakerOf } from "./speakers.js";
 import { formatOffset } from "./transcript-store.js";
 
 /** "2 h 31 min", "39 min", "45 s". */
@@ -30,6 +31,10 @@ const escape = (text: string) => text.replace(MARKDOWN_SPECIAL, (c) => `\\${c}`)
  */
 export function toMarkdown(record: SessionRecord, opts: { profileTitle?: string } = {}): string {
   const { session, segments, notes, summary } = record;
+  const who = (s: TranscriptSegment) => {
+    const speaker = record.speakers && speakerOf(s, record.speakers.turns);
+    return speaker === undefined ? channelName(s.channel) : `Speaker ${speaker}`;
+  };
   const at = new Map(segments.map((s) => [s.id, s.startMs]));
   const out: string[] = [`# ${escape(session.title || "Untitled session")}`, ""];
 
@@ -63,7 +68,7 @@ export function toMarkdown(record: SessionRecord, opts: { profileTitle?: string 
 
   out.push("## Transcript", "");
   if (segments.length === 0) out.push("_Nothing was transcribed._", "");
-  for (const s of segments) out.push(`**${formatOffset(s.startMs)} ${channelName(s.channel)}:** ${escape(s.text)}`, "");
+  for (const s of segments) out.push(`**${formatOffset(s.startMs)} ${who(s)}:** ${escape(s.text)}`, "");
   return out.join("\n").replace(/\n+$/, "\n");
 }
 

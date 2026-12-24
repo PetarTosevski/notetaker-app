@@ -13,3 +13,4 @@ export * from "./outbox.js";
 export * from "./integration-host.js";
 export * from "./export.js";
 export * from "./recording-transcription.js";
+export * from "./speakers.js";

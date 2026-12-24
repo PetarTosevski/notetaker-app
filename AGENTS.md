@@ -41,6 +41,7 @@ packages/protocol   zod schemas: the contract (events, commands, sessions, notes
 packages/core       framework-free engine: session state machine, ports, transcript store
   src/testing       contract suites and fixtures, exported as @notetaker/core/testing
 packages/stt-whisper  SttEngine over whisper.cpp's whisper-server (segmenter, language rule, server process)
+packages/diarize-sherpa  VoiceAnalyzer over sherpa-onnx (native; runs in a worker process), bench
 packages/summarizer-claude  Summarizer over the Claude API (@anthropic-ai/sdk, structured outputs, prompt caching)
 packages/local-api   the local HTTP API (127.0.0.1, pairing tokens stored hashed, Origin allowlist, SSE events)
 packages/sdk         fetch client for the local API, for wrappers (browser or Node)

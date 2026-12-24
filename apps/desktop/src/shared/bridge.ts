@@ -1,4 +1,4 @@
-import type { AudioChunk, NotetakerEvent, RecordingChunk, Session, SessionRecord, SettingsView, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
+import type { AudioChunk, NotetakerEvent, RecordingChunk, Session, SessionRecord, SettingsView, SpeakersStatus, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
 import type { ShortcutAction } from "./shortcuts.js";
 
@@ -11,6 +11,8 @@ export const IPC = {
   attach: "notetaker:attach",
   transcription: "notetaker:transcription",
   transcriptionStatus: "notetaker:transcription-status",
+  speakers: "notetaker:speakers",
+  speakersStatus: "notetaker:speakers-status",
   event: "notetaker:event",
   settings: "notetaker:settings",
   query: "notetaker:query",
@@ -32,6 +34,8 @@ export type QueryResult =
 export type RecordingResult = { ok: true } | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type TranscriptionResult = { ok: true; status: TranscriptionStatus } | { ok: false; code: NotetakerErrorCode; message: string };
+
+export type SpeakersResult = { ok: true; status: SpeakersStatus } | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type WhisperResult =
   | { ok: true; status: WhisperStatus }
@@ -62,6 +66,9 @@ export interface NotetakerBridge {
   transcription(command: unknown): Promise<TranscriptionResult>;
   /** Progress and the end of the job; returns the unsubscribe function. */
   onTranscription(listener: (status: TranscriptionStatus) => void): () => void;
+  /** A SpeakersCommand: work out who spoke when. */
+  speakers(command: unknown): Promise<SpeakersResult>;
+  onSpeakers(listener: (status: SpeakersStatus) => void): () => void;
   /** A NotetakerQuery: stored sessions. */
   query(query: unknown): Promise<QueryResult>;
   /** A SettingsCommand. Secrets go in; only whether they are set comes out. */

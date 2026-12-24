@@ -3,8 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Local speaker diarization with sherpa-onnx (bench first; Diarizer adapter in mnt-2b1.4).",
+  "description": "Local speaker diarization with sherpa-onnx: VoiceAnalyzer adapter and bench.",
   "dependencies": {
-    "sherpa-onnx-node": "2.0.1"
+    "@notetaker/core": "workspace:*",
+    "sherpa-onnx-node": "2.0.1",
+    "zod": "4.6.7"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
   }
 }

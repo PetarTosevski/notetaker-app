@@ -170,6 +170,28 @@ export type NotetakerEventType = NotetakerEvent["type"];
 
 // ------------------------------------------------------------------- storage
 
+/** Someone talking, from separating the voices in a recording. */
+export const SpeakerTurn = z.object({
+  channel: Channel,
+  startMs: OffsetMs,
+  endMs: OffsetMs,
+  /** 1..N, by who speaks first. */
+  speaker: z.number().int().positive(),
+});
+export type SpeakerTurn = z.infer<typeof SpeakerTurn>;
+
+/** Who spoke when. A derived view (rule 8): it can be made again, with
+ *  another number of people, without touching the transcript. */
+export const SessionSpeakers = z.object({
+  sessionId: Id,
+  /** How many people the user said there were; absent = estimated. */
+  expected: z.number().int().positive().max(20).optional(),
+  /** In time order. */
+  turns: z.array(SpeakerTurn),
+  createdAt: EpochMs,
+});
+export type SessionSpeakers = z.infer<typeof SessionSpeakers>;
+
 /** Everything kept about one session: what a stored session file holds
  *  and what a past-session view shows. The stored files carry
  *  schemaVersion (rule D2); this is their current, validated shape. */
@@ -179,6 +201,7 @@ export const SessionRecord = z.object({
   segments: z.array(TranscriptSegment),
   notes: NotesUpdate.optional(),
   summary: Summary.optional(),
+  speakers: SessionSpeakers.optional(),
 });
 export type SessionRecord = z.infer<typeof SessionRecord>;
 
@@ -386,6 +409,40 @@ export const TranscriptionLogClip = z.object({
   endMs: OffsetMs,
   lines: z.array(z.object({ channel: Channel, text: z.string().min(1), startMs: OffsetMs, endMs: OffsetMs, language: LanguageCode.optional() })),
 });
+
+/** voices.jsonl in a session's folder: the voices found so far, one line per
+ *  block after the header (rule D2). Voice embeddings identify people: they
+ *  stay in this file and are never sent anywhere. */
+export const VoiceLogHeader = z.object({ schemaVersion: z.literal(1), analyzer: z.string().min(1).max(64) });
+export const VoiceLogBlock = z.object({
+  partId: Id,
+  channel: Channel,
+  startMs: OffsetMs,
+  endMs: OffsetMs,
+  voices: z.array(z.object({ embedding: z.array(z.number()).min(1).max(4096), speechMs: z.number().nonnegative() })),
+  turns: z.array(z.object({ startMs: OffsetMs, endMs: OffsetMs, voice: z.number().int().nonnegative() })),
+});
+
+/** Telling a recording's speakers apart, as the desktop UI shows it. */
+export const SpeakersStatus = z.object({
+  sessionId: Id,
+  /** none: not possible yet; ready: can start; partial: can continue. */
+  state: z.enum(["none", "ready", "partial", "running", "done"]),
+  /** What it is doing while running. */
+  phase: z.enum(["download", "analyze"]).optional(),
+  progress: z.number().min(0).max(1).default(0),
+  lastError: z.string().optional(),
+});
+export type SpeakersStatus = z.infer<typeof SpeakersStatus>;
+
+export const SpeakersCommand = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("speakers.status"), sessionId: Id }),
+  /** Start or continue. Again with another `expected` (number of people)
+   *  only regroups the voices already found. */
+  z.object({ type: z.literal("speakers.start"), sessionId: Id, expected: SessionSpeakers.shape.expected }),
+  z.object({ type: z.literal("speakers.stop"), sessionId: Id }),
+]);
+export type SpeakersCommand = z.infer<typeof SpeakersCommand>;
 
 /** Transcribing a stored recording, as the desktop UI shows it. */
 export const TranscriptionStatus = z.object({

@@ -32,6 +32,13 @@ const record: SessionRecord = {
 };
 
 describe("toMarkdown", () => {
+  it("names the speaker where one was found", () => {
+    const speakers = { sessionId: "ses_1", createdAt: 0, turns: [{ channel: "mic" as const, startMs: 6_393_000, endMs: 6_399_000, speaker: 2 }] };
+    const text = toMarkdown({ ...record, speakers });
+    expect(text).toContain("**01:46:34 Speaker 2:** She tells");
+    expect(text).toContain("**01:46:55 Call:**");
+  });
+
   it("writes facts, the summary with source times, and the transcript", () => {
     expect(toMarkdown(record, { profileTitle: "TTRPG session" })).toBe(
       [

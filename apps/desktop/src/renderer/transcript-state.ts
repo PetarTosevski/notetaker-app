@@ -1,5 +1,5 @@
 export { formatOffset } from "@notetaker/core";
-import type { Channel, NotesUpdate, NotetakerEvent, PartialTranscript, Session, SessionRecord, Summary, TranscriptSegment } from "@notetaker/protocol";
+import type { Channel, NotesUpdate, NotetakerEvent, PartialTranscript, Session, SessionRecord, SessionSpeakers, Summary, TranscriptSegment } from "@notetaker/protocol";
 
 export interface TranscriptState {
   session: Session | undefined;
@@ -9,6 +9,8 @@ export interface TranscriptState {
   /** Latest rolling notes (each update replaces the previous one). */
   notes: NotesUpdate | undefined;
   summary: Summary | undefined;
+  /** Who spoke when, once worked out from the recording. */
+  speakers: SessionSpeakers | undefined;
   /** The last error, if any, by code (UI copy keys on the code: rule E3). */
   error: { code: string; fatal: boolean } | undefined;
 }
@@ -20,6 +22,7 @@ export const initialTranscript: TranscriptState = {
   partials: {},
   notes: undefined,
   summary: undefined,
+  speakers: undefined,
   error: undefined,
 };
 
@@ -33,7 +36,7 @@ export type TranscriptAction = NotetakerEvent | { type: "record.loaded"; record:
 export function stateFromRecord(record: SessionRecord): TranscriptState {
   const { session } = record;
   const status = session.status === "done" ? "done" : "failed";
-  return { ...initialTranscript, session: { ...session, status }, status, segments: record.segments, notes: record.notes, summary: record.summary };
+  return { ...initialTranscript, session: { ...session, status }, status, segments: record.segments, notes: record.notes, summary: record.summary, speakers: record.speakers };
 }
 
 /** Folds the session's events into what the transcript view shows. */

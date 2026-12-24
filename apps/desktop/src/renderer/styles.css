@@ -340,3 +340,10 @@ button kbd { font-weight: 500; opacity: 0.85; }
 .level > span { display: block; height: 100%; border-radius: 7px; background: var(--accent); transition: width 0.1s linear; }
 .transcription { display: flex; flex-direction: column; gap: 12px; }
 .transcription p { margin: 0; }
+.transcript-doc .line { grid-template-columns: 74px 82px minmax(0, 1fr); }
+.line .who.voice-1 { color: var(--room); }
+.line .who.voice-2 { color: var(--call); }
+.line .who.voice-3 { color: var(--send); }
+.line .who.voice-4 { color: var(--ok); }
+.line .who.voice-5 { color: var(--rec); }
+.line .who.voice-6 { color: var(--gold); }
