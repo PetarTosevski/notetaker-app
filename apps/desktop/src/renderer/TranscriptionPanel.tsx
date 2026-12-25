@@ -7,16 +7,19 @@ import { parseLanguages } from "./transcript-state.js";
 
 interface Props {
   sessionId: string;
-  lengthMs: number;
+  /** When the session started, to show times of day. */
+  startedAt: number;
   onPlay: (ms: number) => void;
   /** The transcript was written: load the session again. */
   onDone: () => void;
 }
 
 /** Turns a recorded session into a transcript, and shows how far it is. */
-export function TranscriptionPanel({ sessionId, lengthMs, onPlay, onDone }: Props) {
+export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone }: Props) {
   const [status, setStatus] = useState<TranscriptionStatus>();
   const [languages, setLanguages] = useState<string>();
+  /** Audio in the chosen stretch, once known. */
+  const [chosenMs, setChosenMs] = useState<number>();
   const [error, setError] = useState<string>();
 
   useEffect(() => {
@@ -75,17 +78,17 @@ export function TranscriptionPanel({ sessionId, lengthMs, onPlay, onDone }: Prop
       }}
     >
       {problem && <p role="alert" className="warn">{problem}</p>}
-      <TrimPanel sessionId={sessionId} lengthMs={lengthMs} onPlay={onPlay} />
+      <TrimPanel sessionId={sessionId} startedAt={startedAt} onPlay={onPlay} onChosen={setChosenMs} />
       <div className="transcribe-row">
         <button type="submit" className="primary">
-          {status.state === "partial" ? `Continue transcribing (${percent}%)` : "Transcribe recording"}
+          {status.state === "partial" ? `Continue transcribing (${percent}%)` : chosenMs === undefined ? "Transcribe" : `Transcribe ${formatDuration(chosenMs)}`}
         </button>
         <label>
           <span className="muted small">Language</span>
           <input className="mono" value={text} placeholder="auto" title="Main language first, for example mk. Changing it starts over." onChange={(e) => setLanguages(e.target.value)} />
         </label>
       </div>
-      <p className="muted small">Runs on this laptop and takes about as long as the session, or longer.</p>
+      <p className="muted small">Runs on this laptop, and can take longer than what it transcribes.</p>
     </form>
   );
 }

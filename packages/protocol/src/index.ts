@@ -418,11 +418,25 @@ export type RecordingPart = z.infer<typeof RecordingPart>;
 export const Trim = z.object({ startMs: OffsetMs, endMs: OffsetMs }).refine((t) => t.endMs > t.startMs, { message: "end after start", path: ["endMs"] });
 export type Trim = z.infer<typeof Trim>;
 
+/** One way to cut a recording that the app offers. */
+export const TrimOption = z.object({
+  /** null = the whole recording. */
+  trim: Trim.nullable(),
+  /** How long nobody talks after its end. */
+  quietMs: OffsetMs.optional(),
+  /** Audio in it, without the time the laptop slept. */
+  audioMs: OffsetMs,
+  recommended: z.boolean(),
+});
+export type TrimOption = z.infer<typeof TrimOption>;
+
 /** recording.json in a session's folder (rule D2). */
 export const RecordingManifest = z.discriminatedUnion("schemaVersion", [
   z.object({ schemaVersion: z.literal(1), sessionId: Id, parts: z.array(RecordingPart),
     /** null: everything, on purpose; absent: not decided yet. */
-    trim: Trim.nullable().optional() }),
+    trim: Trim.nullable().optional(),
+    /** What the app found when it listened. */
+    trimOptions: z.array(TrimOption).optional() }),
 ]);
 export type RecordingManifest = z.infer<typeof RecordingManifest>;
 
@@ -574,9 +588,9 @@ export const RecordingCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("recording.parts"), sessionId: Id }),
   /** Process only this stretch; null = everything. */
   z.object({ type: z.literal("recording.trim"), sessionId: Id, trim: Trim.nullable() }),
-  /** Listen for where the session really starts and ends and use that
-   *  (takes a minute). again: also when a stretch was chosen before. */
-  z.object({ type: z.literal("recording.autoTrim"), sessionId: Id, again: z.boolean().default(false) }),
+  /** The ways to cut it. Listens first if that wasn't done yet (some
+   *  seconds), and uses the recommended one unless the user chose. */
+  z.object({ type: z.literal("recording.trimOptions"), sessionId: Id }),
 ]);
 export type RecordingCommand = z.infer<typeof RecordingCommand>;
 

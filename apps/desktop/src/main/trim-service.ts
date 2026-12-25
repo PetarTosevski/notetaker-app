@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { minuteLevels, NO_STT_ENGINE, NotetakerError, suggestTrim, type MinuteLevel, type SessionStore } from "@notetaker/core";
-import type { RecordingCommand, Trim } from "@notetaker/protocol";
+import { minuteLevels, NO_STT_ENGINE, NotetakerError, trimOptions, type MinuteLevel, type SessionStore } from "@notetaker/core";
+import type { RecordingCommand, Trim, TrimOption } from "@notetaker/protocol";
 import type { TrimResult } from "../shared/bridge.js";
 import { completeParts } from "./recording-source.js";
 import type { RecordingStore } from "./recording-store.js";
@@ -9,7 +9,7 @@ import { sliceWebm } from "./webm.js";
 const SAMPLE_EVERY_MS = 30_000;
 
 export interface TrimServiceDeps {
-  recordings: Pick<RecordingStore, "get" | "path" | "trim" | "setTrim">;
+  recordings: Pick<RecordingStore, "get" | "path" | "trim" | "setTrim" | "trimOptions" | "setTrimOptions">;
   store: Pick<SessionStore, "get">;
   decode(webm: Buffer): Promise<Int16Array>;
   /** The session is being recorded, or a job may be reading it. */
@@ -19,40 +19,44 @@ export interface TrimServiceDeps {
 /** Decides which stretch of a recording gets processed: by listening for
  *  where people talk, unless the user chose. */
 export class TrimService {
-  /** Listening takes a minute: whoever asks meanwhile shares the answer. */
-  private readonly listening = new Map<string, Promise<Trim | null>>();
+  /** Whoever asks while it is listening shares the answer. */
+  private readonly listening = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: TrimServiceDeps) {}
 
   /** The stretch to process, found and stored now if nobody decided yet. */
-  async decide(sessionId: string, again = false): Promise<Trim | null> {
-    const chosen = await this.deps.recordings.trim(sessionId);
-    if (chosen !== undefined && !again) return chosen;
+  async decide(sessionId: string): Promise<Trim | null> {
+    if ((await this.deps.recordings.trim(sessionId)) === undefined) await this.listen(sessionId);
+    return (await this.deps.recordings.trim(sessionId)) ?? null;
+  }
+
+  private async options(sessionId: string): Promise<TrimOption[]> {
+    if (!(await this.deps.recordings.trimOptions(sessionId))) await this.listen(sessionId);
+    return (await this.deps.recordings.trimOptions(sessionId)) ?? [];
+  }
+
+  private listen(sessionId: string): Promise<void> {
     let work = this.listening.get(sessionId);
     if (!work) {
-      work = this.listen(sessionId, chosen).finally(() => this.listening.delete(sessionId));
+      work = this.measure(sessionId).finally(() => this.listening.delete(sessionId));
       this.listening.set(sessionId, work);
     }
     return work;
   }
 
-  private async listen(sessionId: string, before: Trim | null | undefined): Promise<Trim | null> {
+  private async measure(sessionId: string): Promise<void> {
     const session = (await this.deps.store.get(sessionId))?.session;
     if (!session) throw new NotetakerError("SESSION_NOT_FOUND");
     const parts = completeParts(await this.deps.recordings.get(sessionId));
     if (parts.length === 0) throw new NotetakerError("RECORDING_NOT_FOUND");
     const start = session.startedAt ?? session.createdAt;
     const levels: MinuteLevel[] = [];
-    for (const p of parts) {
+    // One channel is enough to know when people talk, and counts time once.
+    for (const p of parts.filter((x) => x.channel === parts[0]!.channel)) {
       const part = { startMs: Math.max(0, p.startedAt - start), durationMs: p.durationMs ?? 0 };
       levels.push(...(await minuteLevels(part, this.samples(this.deps.recordings.path(sessionId, p)))));
     }
-    const found = suggestTrim(levels.sort((a, b) => a.startMs - b.startMs)) ?? null;
-    // The user may have chosen while this was listening: that wins.
-    const now = await this.deps.recordings.trim(sessionId);
-    if (JSON.stringify(now) !== JSON.stringify(before)) return now ?? null;
-    await this.deps.recordings.setTrim(sessionId, found);
-    return found;
+    await this.deps.recordings.setTrimOptions(sessionId, trimOptions(levels.sort((a, b) => a.startMs - b.startMs)));
   }
 
   /** A few seconds out of every half minute: decoding all of a long
@@ -66,7 +70,7 @@ export class TrimService {
     }
   }
 
-  async handle(command: Extract<RecordingCommand, { type: "recording.trim" | "recording.autoTrim" }>): Promise<TrimResult> {
+  async handle(command: Extract<RecordingCommand, { type: "recording.trim" | "recording.trimOptions" }>): Promise<TrimResult> {
     try {
       const { sessionId } = command;
       if (this.deps.isBusy(sessionId)) throw new NotetakerError("TRANSCRIPTION_BUSY");
@@ -76,10 +80,10 @@ export class TrimService {
         // The transcript is append-only: it can't lose lines afterwards.
         if (session.sttEngine !== NO_STT_ENGINE) throw new NotetakerError("TRANSCRIPTION_EXISTS");
         await this.deps.recordings.setTrim(sessionId, command.trim);
-        return { ok: true, trim: command.trim };
       }
       if (session.sttEngine !== NO_STT_ENGINE) throw new NotetakerError("TRANSCRIPTION_EXISTS");
-      return { ok: true, trim: await this.decide(sessionId, command.again) };
+      const options = await this.options(sessionId);
+      return { ok: true, trim: await this.decide(sessionId), options };
     } catch (e) {
       if (e instanceof NotetakerError) return { ok: false, code: e.code, message: e.message };
       throw e;

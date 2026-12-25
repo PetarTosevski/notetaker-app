@@ -1,111 +1,113 @@
-import type { Trim } from "@notetaker/protocol";
+import type { Trim, TrimOption } from "@notetaker/protocol";
 import { useEffect, useState } from "react";
 import { errorCopy } from "./errors.js";
 import { formatDuration } from "./sessions.js";
-import { formatOffset, parseOffset } from "./transcript-state.js";
+import { clockTime, offsetAt } from "./transcript-state.js";
 
 interface Props {
   sessionId: string;
-  /** Length of the session, pauses included. */
-  lengthMs: number;
+  startedAt: number;
   onPlay: (ms: number) => void;
+  /** Audio in the stretch now in use. */
+  onChosen: (audioMs: number) => void;
 }
 
-/** Which part of a recording gets transcribed. The app listens for where
- *  people start and stop talking and uses that; changing it is optional. */
-export function TrimPanel({ sessionId, lengthMs, onPlay }: Props) {
-  /** undefined while the app is still listening. */
-  const [trim, setTrim] = useState<Trim | null>();
-  const [editing, setEditing] = useState(false);
+const same = (a: Trim | null, b: Trim | null) => (a === null || b === null ? a === b : Math.abs(a.startMs - b.startMs) < 2_000 && Math.abs(a.endMs - b.endMs) < 2_000);
+
+/** Asks how much of a recording to transcribe: up to a long break, up to
+ *  where people stopped, or all of it. One is recommended and preselected. */
+export function TrimPanel({ sessionId, startedAt, onPlay, onChosen }: Props) {
+  const [options, setOptions] = useState<TrimOption[]>();
+  const [trim, setTrim] = useState<Trim | null>(null);
+  const [custom, setCustom] = useState(false);
   const [error, setError] = useState<string>();
 
-  async function find(again: boolean) {
-    setError(undefined);
-    setTrim(undefined);
-    const r = await window.notetaker.autoTrim(sessionId, again);
-    if (r.ok) setTrim(r.trim);
-    else setError(errorCopy(r.code));
-  }
+  const show = (r: { trim: Trim | null; options: TrimOption[] }) => {
+    const match = r.options.find((o) => same(o.trim, r.trim));
+    setOptions(r.options);
+    setTrim(r.trim);
+    setCustom(!match);
+    onChosen(match?.audioMs ?? (r.trim ? r.trim.endMs - r.trim.startMs : 0));
+  };
+  useEffect(() => {
+    void window.notetaker.trimOptions(sessionId).then((r) => (r.ok ? show(r) : setError(errorCopy(r.code))));
+    // onChosen only stores a number.
+  }, [sessionId]);
+
   async function choose(next: Trim | null) {
     setError(undefined);
     const r = await window.notetaker.setTrim(sessionId, next);
-    if (!r.ok) return setError(errorCopy(r.code));
-    setTrim(r.trim);
-    setEditing(false);
+    if (r.ok) show(r);
+    else setError(errorCopy(r.code));
   }
-  useEffect(() => {
-    void find(false);
-  }, [sessionId]);
 
-  if (error) return <p role="alert" className="warn">{error}</p>;
-  if (trim === undefined) {
+  if (!options) {
+    if (error) return <p role="alert" className="warn">{error}</p>;
     return (
       <div className="progress-row">
         <progress aria-label="Listening for dead time" />
-        <span className="muted small">Listening for where the session starts and ends…</span>
+        <span className="muted small">Listening for when people stop talking…</span>
       </div>
     );
   }
-  if (editing) return <TrimEditor trim={trim ?? { startMs: 0, endMs: lengthMs }} onPlay={onPlay} onSave={(t) => void choose(t)} onCancel={() => setEditing(false)} />;
+  // One way only: nothing to ask.
+  if (options.length === 1 && !custom) return null;
+
   return (
-    <div className="trim-line">
-      <span>
-        {trim ? (
-          <>
+    <fieldset className="trim-options">
+      <legend>How much should be transcribed?</legend>
+      {options.map((o, i) => (
+        <label key={i} className={`card ${!custom && same(o.trim, trim) ? "selected" : ""}`}>
+          <input type="radio" name="trim" checked={!custom && same(o.trim, trim)} onChange={() => void choose(o.trim)} />
+          <span>
             <strong>
-              {formatOffset(trim.startMs)} – {formatOffset(trim.endMs)}
-            </strong>{" "}
-            <span className="muted">({formatDuration(trim.endMs - trim.startMs)}). The dead time around it is left out.</span>
-          </>
-        ) : (
-          <span className="muted">The whole recording is used.</span>
-        )}
-      </span>
-      <button type="button" className="link" onClick={() => setEditing(true)}>
-        Adjust
-      </button>
-      {trim ? (
-        <button type="button" className="link" onClick={() => void choose(null)}>
-          Use everything
-        </button>
-      ) : (
-        <button type="button" className="link" onClick={() => void find(true)}>
-          Find dead time
-        </button>
-      )}
-    </div>
+              {o.trim ? `${o.trim.startMs > 0 ? `${clockTime(startedAt, o.trim.startMs)} – ` : "Until "}${clockTime(startedAt, o.trim.endMs)}` : "The whole recording"} · {formatDuration(o.audioMs)}
+            </strong>
+            <span className="muted small">
+              {o.trim === null ? "Including breaks and dead time." : `Nobody talks for ${formatDuration(o.quietMs ?? 0)} after that.`}
+            </span>
+          </span>
+          {o.recommended && <span className="badge ok">Recommended</span>}
+          {o.trim && (
+            <button type="button" className="link" onClick={() => onPlay(Math.max(0, o.trim!.endMs - MARGIN_MS - 10_000))}>
+              Hear the end
+            </button>
+          )}
+        </label>
+      ))}
+      <label className={`card ${custom ? "selected" : ""}`}>
+        <input type="radio" name="trim" checked={custom} onChange={() => setCustom(true)} />
+        <span>
+          <strong>Another time</strong>
+          {custom && <CustomTrim startedAt={startedAt} trim={trim} onSave={(t) => void choose(t)} />}
+        </span>
+      </label>
+      {error && <p role="alert" className="warn">{error}</p>}
+    </fieldset>
   );
 }
 
-function TrimEditor({ trim, onPlay, onSave, onCancel }: { trim: Trim; onPlay: (ms: number) => void; onSave: (trim: Trim) => void; onCancel: () => void }) {
-  const [from, setFrom] = useState(formatOffset(trim.startMs));
-  const [to, setTo] = useState(formatOffset(trim.endMs));
-  const startMs = parseOffset(from);
-  const endMs = parseOffset(to);
+/** The app keeps a minute after the last words. */
+const MARGIN_MS = 60_000;
+
+function CustomTrim({ startedAt, trim, onSave }: { startedAt: number; trim: Trim | null; onSave: (trim: Trim) => void }) {
+  const [from, setFrom] = useState(clockTime(startedAt, trim?.startMs ?? 0));
+  const [to, setTo] = useState(trim ? clockTime(startedAt, trim.endMs) : "");
+  const startMs = offsetAt(startedAt, from);
+  const endMs = offsetAt(startedAt, to);
   const valid = startMs !== undefined && endMs !== undefined && endMs > startMs;
-  const row = (label: string, value: string, set: (v: string) => void, playAt: number | undefined) => (
-    <div className="trim-row">
-      <label>
-        <span>{label}</span>
-        <input className="mono" value={value} aria-invalid={parseOffset(value) === undefined} onChange={(e) => set(e.target.value)} />
-      </label>
-      <button type="button" disabled={playAt === undefined} onClick={() => onPlay(Math.max(0, playAt!))}>
-        Listen
-      </button>
-    </div>
-  );
   return (
-    <div className="trim-editor">
-      {row("Starts at", from, setFrom, startMs)}
-      {row("Ends at", to, setTo, endMs === undefined ? undefined : endMs - 10_000)}
-      <div className="buttons">
-        <button type="button" disabled={!valid} onClick={() => valid && onSave({ startMs, endMs })}>
-          Save
-        </button>
-        <button type="button" className="link" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </div>
+    <span className="trim-row">
+      <label>
+        From <input className="mono" value={from} onChange={(e) => setFrom(e.target.value)} />
+      </label>
+      <label>
+        until <input className="mono" value={to} placeholder="23:30" onChange={(e) => setTo(e.target.value)} />
+      </label>
+      <button type="button" disabled={!valid} onClick={() => valid && onSave({ startMs, endMs })}>
+        Use
+      </button>
+      {valid && <span className="muted small">{formatDuration(endMs - startMs)}</span>}
+    </span>
   );
 }

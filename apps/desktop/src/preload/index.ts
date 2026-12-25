@@ -8,7 +8,7 @@ const bridge: NotetakerBridge = {
   pushAudio: (chunk) => ipcRenderer.send(IPC.audio, chunk),
   pushRecording: (chunk) => ipcRenderer.invoke(IPC.recordingChunk, chunk) as Promise<RecordingResult>,
   recordingParts: (sessionId) => ipcRenderer.invoke(IPC.recording, { type: "recording.parts", sessionId }) as Promise<PartsResult>,
-  autoTrim: (sessionId, again = false) => ipcRenderer.invoke(IPC.recording, { type: "recording.autoTrim", sessionId, again }) as Promise<TrimResult>,
+  trimOptions: (sessionId) => ipcRenderer.invoke(IPC.recording, { type: "recording.trimOptions", sessionId }) as Promise<TrimResult>,
   setTrim: (sessionId, trim) => ipcRenderer.invoke(IPC.recording, { type: "recording.trim", sessionId, trim }) as Promise<TrimResult>,
   import: (command) => ipcRenderer.invoke(IPC.import, command) as Promise<CommandResult>,
   pushImport: (chunk) => ipcRenderer.invoke(IPC.importChunk, chunk) as Promise<RecordingResult>,

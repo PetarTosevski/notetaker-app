@@ -8,7 +8,7 @@ import { completeParts, recordingSource } from "../src/main/recording-source.js"
 import { RecordingStore } from "../src/main/recording-store.js";
 import { TrimService } from "../src/main/trim-service.js";
 import { finalizeWebm } from "../src/main/webm.js";
-import { formatOffset, parseOffset } from "../src/renderer/transcript-state.js";
+import { clockTime, offsetAt } from "../src/renderer/transcript-state.js";
 import { liveWebm } from "./webm-fixture.js";
 
 let root: string;
@@ -70,7 +70,7 @@ describe("TrimService", () => {
     const { recordings, service } = await setup();
     const file = join(root, "ses_1", "mic-001.webm");
     const before = await readFile(file);
-    expect(await service.handle({ type: "recording.trim", sessionId: "ses_1", trim })).toEqual({ ok: true, trim });
+    expect(await service.handle({ type: "recording.trim", sessionId: "ses_1", trim })).toMatchObject({ ok: true, trim });
     expect(await recordings.trim("ses_1")).toEqual(trim);
     expect(await recordings.get("ses_1")).toHaveLength(2);
     expect((await readFile(file)).equals(before)).toBe(true);
@@ -78,22 +78,27 @@ describe("TrimService", () => {
     expect(await recordings.trim("ses_1")).toBeNull();
   });
 
-  it("listens once, by itself, and never overrules the user", async () => {
+  it("listens once, uses the recommendation, and never overrules the user", async () => {
     const { recordings, service } = await setup();
+    const ask = () => service.handle({ type: "recording.trimOptions", sessionId: "ses_1" });
     decoded = 0;
-    const [one, two] = await Promise.all([service.decide("ses_1"), service.handle({ type: "recording.autoTrim", sessionId: "ses_1", again: false })]);
+    const [decided, asked] = await Promise.all([service.decide("ses_1"), ask()]);
     const slices = decoded;
     expect(slices).toBeGreaterThan(0);
-    expect(two).toEqual({ ok: true, trim: one });
-    expect(await recordings.trim("ses_1")).toEqual(one);
-    // Decided, also when that means everything: no second listen.
-    await recordings.setTrim("ses_1", null);
-    expect(await service.decide("ses_1")).toBeNull();
-    expect(decoded).toBe(slices);
-    // Chosen by hand while it was listening: the choice stays.
-    const again = service.decide("ses_1", true);
+    expect(asked).toMatchObject({ ok: true, trim: decided });
+    expect(asked.ok && asked.options.filter((o) => o.recommended)).toHaveLength(1);
     await recordings.setTrim("ses_1", trim);
-    await again;
+    expect(await ask()).toMatchObject({ ok: true, trim });
+    expect(await service.decide("ses_1")).toEqual(trim);
+    expect(decoded).toBe(slices);
+  });
+
+  it("keeps a choice made while it was listening, or before it ever did", async () => {
+    const { recordings, service } = await setup();
+    const deciding = service.decide("ses_1");
+    await recordings.setTrim("ses_1", trim);
+    expect(await deciding).toEqual(trim);
+    await recordings.setTrimOptions("ses_1", [{ trim: null, audioMs: 1, recommended: true }]);
     expect(await recordings.trim("ses_1")).toEqual(trim);
   });
 
@@ -103,13 +108,18 @@ describe("TrimService", () => {
     expect(await service.handle({ type: "recording.trim", sessionId: "nope", trim })).toMatchObject({ ok: false, code: "SESSION_NOT_FOUND" });
     await expect(recordings.setTrim("nope", trim)).rejects.toMatchObject({ code: "RECORDING_NOT_FOUND" });
     setBusy();
-    expect(await service.handle({ type: "recording.autoTrim", sessionId: "ses_1", again: false })).toMatchObject({ ok: false, code: "TRANSCRIPTION_BUSY" });
+    expect(await service.handle({ type: "recording.trimOptions", sessionId: "ses_1" })).toMatchObject({ ok: false, code: "TRANSCRIPTION_BUSY" });
   });
 });
 
-describe("parseOffset", () => {
-  it("reads what formatOffset writes, and nothing else", () => {
-    for (const ms of [0, 43 * 60_000 + 20_000, 4 * 3_600_000 + 5_000]) expect(parseOffset(formatOffset(ms))).toBe(ms);
-    for (const bad of ["", "5", "1:75", "a:10", "1:2:3:4"]) expect(parseOffset(bad)).toBeUndefined();
+describe("clock times", () => {
+  const start = new Date(2026, 11, 24, 20, 21, 46).getTime();
+  it("show a session's moments as the time of day, and read them back past midnight", () => {
+    expect(clockTime(start, 0)).toBe("20:21");
+    expect(clockTime(start, 14_738_000)).toBe("00:27");
+    expect(clockTime(start, offsetAt(start, "00:24")!)).toBe("00:24");
+    expect(offsetAt(start, "20:21")).toBe(0);
+    expect(offsetAt(start, "9:55")).toBeGreaterThan(13 * 3_600_000);
+    for (const bad of ["", "24:00", "12:60", "4:05:38"]) expect(offsetAt(start, bad)).toBeUndefined();
   });
 });

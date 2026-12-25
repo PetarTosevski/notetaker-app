@@ -1,4 +1,4 @@
-import type { AudioChunk, NameSuggestion, NotetakerEvent, RecordingChunk, RecordingPart, Session, SessionRecord, SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus, Trim, WhisperStatus } from "@notetaker/protocol";
+import type { AudioChunk, NameSuggestion, NotetakerEvent, RecordingChunk, RecordingPart, Session, SessionRecord, SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus, Trim, TrimOption, WhisperStatus } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
 import type { ShortcutAction } from "./shortcuts.js";
 
@@ -45,7 +45,7 @@ export function recordingUrl(sessionId: string, partId: string): string {
 export type PartsResult = { ok: true; parts: RecordingPart[]; trim?: Trim | null | undefined } | { ok: false; code: NotetakerErrorCode; message: string };
 
 /** trim: the stretch in use; null when it is the whole recording. */
-export type TrimResult = { ok: true; trim: Trim | null } | { ok: false; code: NotetakerErrorCode; message: string };
+export type TrimResult = { ok: true; trim: Trim | null; options: TrimOption[] } | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type RecordingResult = { ok: true } | { ok: false; code: NotetakerErrorCode; message: string };
 
@@ -82,8 +82,8 @@ export interface NotetakerBridge {
   recording(command: unknown): Promise<RecordingResult>;
   /** The parts of a stored recording, in the order they started. */
   recordingParts(sessionId: string): Promise<PartsResult>;
-  /** Finds where the session really starts and ends, and uses that. */
-  autoTrim(sessionId: string, again?: boolean): Promise<TrimResult>;
+  /** The ways to cut a recording, and the one in use. */
+  trimOptions(sessionId: string): Promise<TrimResult>;
   /** Chooses the stretch by hand; null = everything. */
   setTrim(sessionId: string, trim: Trim | null): Promise<TrimResult>;
   /** An ImportCommand; the session is the one being filled. */

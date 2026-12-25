@@ -123,6 +123,15 @@ decoders), as a stream, so long files are fine.
 
 On a finished session, a line's time plays the recording from there.
 
+## Leaving out dead time
+
+When a recording is opened, the app listens to a few seconds of every half
+minute and offers how much to transcribe: up to each break of 20 minutes or
+more, up to where people stopped talking, the whole recording, or another
+time. It recommends the cut where nobody talked for 3 hours or more, else
+where people stopped for good; a shorter break is only offered. The audio
+itself is never changed.
+
 ## Transcribing a recording
 
 Open a finished session and press **Transcribe recording**. The job runs

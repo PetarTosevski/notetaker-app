@@ -87,9 +87,21 @@ export function parseLanguages(input: string): string[] {
   return [...new Set(codes)];
 }
 
-/** "4:03:20" or "43:20" → ms; undefined when it isn't a time. */
-export function parseOffset(input: string): number | undefined {
-  const m = /^(?:(\d{1,3}):)?(\d{1,3}):([0-5]\d)$/.exec(input.trim());
+/** A moment of a session as the time of day: "00:27". */
+export function clockTime(startedAt: number, offsetMs: number): string {
+  const d = new Date(startedAt + offsetMs);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/** "00:24" → how far into the session that is: the first time the clock
+ *  shows it at or after the start. Undefined when it isn't a time. */
+export function offsetAt(startedAt: number, clock: string): number | undefined {
+  const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(clock.trim());
   if (!m) return undefined;
-  return ((Number(m[1] ?? 0) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000;
+  const at = new Date(startedAt);
+  // The start's own minute counts as the start.
+  const from = new Date(startedAt).setSeconds(0, 0);
+  at.setHours(Number(m[1]), Number(m[2]), 0, 0);
+  if (at.getTime() < from) at.setDate(at.getDate() + 1);
+  return Math.max(0, at.getTime() - startedAt);
 }

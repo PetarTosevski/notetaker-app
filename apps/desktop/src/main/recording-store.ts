@@ -1,7 +1,7 @@
 import { mkdir, open, readdir, readFile, rename, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { NotetakerError } from "@notetaker/core";
-import { RecordingManifest, type RecordingChunk, type RecordingPart, type Trim } from "@notetaker/protocol";
+import { RecordingManifest, type RecordingChunk, type RecordingPart, type Trim, type TrimOption } from "@notetaker/protocol";
 import { jsonFile } from "./json-file.js";
 import { finalizeWebm } from "./webm.js";
 
@@ -124,6 +124,23 @@ export class RecordingStore {
       const manifest = SAFE_ID.test(sessionId) ? await this.manifest(sessionId).load() : undefined;
       if (!manifest) throw new NotetakerError("RECORDING_NOT_FOUND");
       await this.manifest(sessionId).save({ ...manifest, trim });
+    });
+  }
+
+  /** What the app found when it listened; undefined = it didn't yet. */
+  async trimOptions(sessionId: string): Promise<TrimOption[] | undefined> {
+    if (!SAFE_ID.test(sessionId)) return undefined;
+    await this.queue;
+    return (await this.manifest(sessionId).load())?.trimOptions;
+  }
+
+  /** Keeps what was found, and uses the recommended cut unless one was chosen. */
+  setTrimOptions(sessionId: string, trimOptions: TrimOption[]): Promise<void> {
+    return this.run(async () => {
+      const manifest = SAFE_ID.test(sessionId) ? await this.manifest(sessionId).load() : undefined;
+      if (!manifest) throw new NotetakerError("RECORDING_NOT_FOUND");
+      const trim = manifest.trim === undefined ? (trimOptions.find((o) => o.recommended)?.trim ?? null) : manifest.trim;
+      await this.manifest(sessionId).save({ ...manifest, trimOptions, trim });
     });
   }
 
