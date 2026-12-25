@@ -8,6 +8,7 @@ import { usePlayer } from "./usePlayer.js";
 import { SpeakerNames } from "./SpeakerNames.js";
 import { SpeakersPanel } from "./SpeakersPanel.js";
 import { Chapters } from "./Chapters.js";
+import { TrimPanel } from "./TrimPanel.js";
 import { SummaryPanel } from "./SummaryPanel.js";
 import { TranscriptionPanel } from "./TranscriptionPanel.js";
 import { errorCopy } from "./errors.js";
@@ -135,7 +136,10 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
               </span>
             </div>
             {segments.length === 0 && session.sttEngine === NO_STT_ENGINE ? (
-              <TranscriptionPanel key={session.id} sessionId={session.id} onDone={onTranscribed} />
+              <div className="transcription">
+                {player.available && ms !== undefined && <TrimPanel key={session.id} sessionId={session.id} lengthMs={ms} onPlay={(at) => player.playFrom("mic", at)} />}
+                <TranscriptionPanel key={session.id} sessionId={session.id} onDone={onTranscribed} />
+              </div>
             ) : segments.length === 0 ? (
               <p className="muted">Nothing was transcribed.</p>
             ) : (

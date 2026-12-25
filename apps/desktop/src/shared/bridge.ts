@@ -1,4 +1,4 @@
-import type { AudioChunk, NameSuggestion, NotetakerEvent, RecordingChunk, RecordingPart, Session, SessionRecord, SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
+import type { AudioChunk, NameSuggestion, NotetakerEvent, RecordingChunk, RecordingPart, Session, SessionRecord, SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus, Trim, WhisperStatus } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
 import type { ShortcutAction } from "./shortcuts.js";
 
@@ -42,7 +42,10 @@ export function recordingUrl(sessionId: string, partId: string): string {
   return `${RECORDING_SCHEME}://recording/${encodeURIComponent(sessionId)}/${encodeURIComponent(partId)}`;
 }
 
-export type PartsResult = { ok: true; parts: RecordingPart[] } | { ok: false; code: NotetakerErrorCode; message: string };
+export type PartsResult = { ok: true; parts: RecordingPart[]; trim?: Trim | undefined } | { ok: false; code: NotetakerErrorCode; message: string };
+
+/** suggestion: undefined when the whole recording is worth keeping. */
+export type TrimResult = { ok: true; suggestion?: Trim | undefined } | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type RecordingResult = { ok: true } | { ok: false; code: NotetakerErrorCode; message: string };
 
@@ -79,6 +82,8 @@ export interface NotetakerBridge {
   recording(command: unknown): Promise<RecordingResult>;
   /** The parts of a stored recording, in the order they started. */
   recordingParts(sessionId: string): Promise<PartsResult>;
+  /** Listens for where the session really starts and ends. */
+  suggestTrim(sessionId: string): Promise<TrimResult>;
   /** An ImportCommand; the session is the one being filled. */
   import(command: unknown): Promise<CommandResult>;
   /** A RecordingChunk of the file being imported. */

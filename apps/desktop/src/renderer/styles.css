@@ -368,3 +368,5 @@ button kbd { font-weight: 500; opacity: 0.85; }
 .names li { display: flex; flex-direction: column; gap: 4px; }
 .names .inline-form input { flex: 1 1 120px; }
 .suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.time-input { width: 110px; }
+.inline-form { align-items: center; }

@@ -16,7 +16,7 @@ import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/lo
 import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeRecordingSummarizer, createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { DUALITYHEART_ID, DualityheartIntegration, HttpPushClient, parseConnectionCode } from "@notetaker/integration-dualityheart";
-import { IPC, RECORDING_SCHEME, type PartsResult, type RecordingResult } from "../shared/bridge.js";
+import { IPC, RECORDING_SCHEME, type PartsResult, type RecordingResult, type TrimResult } from "../shared/bridge.js";
 import { SHORTCUTS } from "../shared/shortcuts.js";
 import { DesktopController } from "./controller.js";
 import { FileOutboxStore } from "./file-outbox-store.js";
@@ -24,6 +24,7 @@ import { jsonFile } from "./json-file.js";
 import { WavFileTap } from "./audio-tap.js";
 import { FileSessionStore } from "./file-session-store.js";
 import { SecretStore } from "./secrets.js";
+import { TrimService } from "./trim-service.js";
 import { ImportService } from "./import-service.js";
 import { serveRecording } from "./recording-protocol.js";
 import { RecordingStore } from "./recording-store.js";
@@ -285,6 +286,14 @@ const controller = new DesktopController({
   },
 });
 
+let trimService: TrimService | undefined;
+const trims = () =>
+  (trimService ??= new TrimService({
+    recordings: recordings(),
+    store: sessionStore(),
+    decode: (webm) => decoder.decode(webm),
+    isBusy: (id) => controller.activeSessionId === id || (transcriptionService?.isRunning ?? false) || (speakerService?.isRunning ?? false),
+  }));
 let importService: ImportService | undefined;
 const imports = () => (importService ??= new ImportService({ recordings: recordings(), store: sessionStore(), clock: systemClock, ids: randomIds, hasProfile: (id) => profiles.has(id) }));
 
@@ -410,12 +419,13 @@ ipcMain.handle(IPC.attach, async (e) => {
   return controller.attach();
 });
 
-ipcMain.handle(IPC.recording, async (e, raw: unknown): Promise<RecordingResult | PartsResult> => {
+ipcMain.handle(IPC.recording, async (e, raw: unknown): Promise<RecordingResult | PartsResult | TrimResult> => {
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
   const parsed = RecordingCommand.safeParse(raw);
   if (!parsed.success) return { ok: false, code: "INPUT_INVALID", message: "" };
+  if (parsed.data.type === "recording.trim" || parsed.data.type === "recording.suggestTrim") return trims().handle(parsed.data);
   const parts = await recordings().get(parsed.data.sessionId);
-  if (parsed.data.type === "recording.parts") return { ok: true, parts: parts ?? [] };
+  if (parsed.data.type === "recording.parts") return { ok: true, parts: parts ?? [], trim: await recordings().trim(parsed.data.sessionId) };
   const part = parts?.[0];
   if (!part) return { ok: false, code: "RECORDING_NOT_FOUND", message: "" };
   shell.showItemInFolder(recordings().path(parsed.data.sessionId, part));

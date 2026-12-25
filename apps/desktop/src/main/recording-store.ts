@@ -1,7 +1,7 @@
 import { mkdir, open, readdir, readFile, rename, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { NotetakerError } from "@notetaker/core";
-import { RecordingManifest, type RecordingChunk, type RecordingPart } from "@notetaker/protocol";
+import { RecordingManifest, type RecordingChunk, type RecordingPart, type Trim } from "@notetaker/protocol";
 import { jsonFile } from "./json-file.js";
 import { finalizeWebm } from "./webm.js";
 
@@ -109,6 +109,22 @@ export class RecordingStore {
     if (!SAFE_ID.test(sessionId)) return undefined;
     await this.queue;
     return (await this.manifest(sessionId).load())?.parts;
+  }
+
+  /** The stretch to process; undefined = everything. */
+  async trim(sessionId: string): Promise<Trim | undefined> {
+    if (!SAFE_ID.test(sessionId)) return undefined;
+    await this.queue;
+    return (await this.manifest(sessionId).load())?.trim;
+  }
+
+  /** Changes only recording.json, never the audio. */
+  setTrim(sessionId: string, trim: Trim | undefined): Promise<void> {
+    return this.run(async () => {
+      const manifest = SAFE_ID.test(sessionId) ? await this.manifest(sessionId).load() : undefined;
+      if (!manifest) throw new NotetakerError("RECORDING_NOT_FOUND");
+      await this.manifest(sessionId).save({ ...manifest, trim });
+    });
   }
 
   /** Absolute path of a part's file. */

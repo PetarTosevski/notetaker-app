@@ -413,9 +413,14 @@ export const RecordingPart = z.object({
 });
 export type RecordingPart = z.infer<typeof RecordingPart>;
 
+/** The stretch of a session that is worth processing. The audio outside it
+ *  is kept but neither transcribed nor searched for voices. */
+export const Trim = z.object({ startMs: OffsetMs, endMs: OffsetMs }).refine((t) => t.endMs > t.startMs, { message: "end after start", path: ["endMs"] });
+export type Trim = z.infer<typeof Trim>;
+
 /** recording.json in a session's folder (rule D2). */
 export const RecordingManifest = z.discriminatedUnion("schemaVersion", [
-  z.object({ schemaVersion: z.literal(1), sessionId: Id, parts: z.array(RecordingPart) }),
+  z.object({ schemaVersion: z.literal(1), sessionId: Id, parts: z.array(RecordingPart), trim: Trim.optional() }),
 ]);
 export type RecordingManifest = z.infer<typeof RecordingManifest>;
 
@@ -426,6 +431,7 @@ export const TranscriptionLogHeader = z.object({
   engine: z.string().min(1).max(64),
   model: z.string().max(80).nullable(),
   languages: SessionLanguages,
+  trim: Trim.optional(),
 });
 export type TranscriptionLogHeader = z.infer<typeof TranscriptionLogHeader>;
 export const TranscriptionLogClip = z.object({
@@ -454,7 +460,7 @@ export type ImportCommand = z.infer<typeof ImportCommand>;
 /** voices.jsonl in a session's folder: the voices found so far, one line per
  *  block after the header (rule D2). Voice embeddings identify people: they
  *  stay in this file and are never sent anywhere. */
-export const VoiceLogHeader = z.object({ schemaVersion: z.literal(1), analyzer: z.string().min(1).max(64) });
+export const VoiceLogHeader = z.object({ schemaVersion: z.literal(1), analyzer: z.string().min(1).max(64), trim: Trim.optional() });
 export const VoiceLogBlock = z.object({
   partId: Id,
   channel: Channel,
@@ -560,6 +566,10 @@ export const RecordingCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("recording.reveal"), sessionId: Id }),
   /** The parts, to play them (see RECORDING_URL). */
   z.object({ type: z.literal("recording.parts"), sessionId: Id }),
+  /** Process only this stretch; null = everything. */
+  z.object({ type: z.literal("recording.trim"), sessionId: Id, trim: Trim.nullable() }),
+  /** Listen for where the session really starts and ends (takes a minute). */
+  z.object({ type: z.literal("recording.suggestTrim"), sessionId: Id }),
 ]);
 export type RecordingCommand = z.infer<typeof RecordingCommand>;
 

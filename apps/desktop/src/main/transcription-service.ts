@@ -8,7 +8,7 @@ import {
   type SessionStore,
   type TranscriptLine,
 } from "@notetaker/core";
-import { TranscriptionCommand, type RecordingPart, type SessionRecord, type TranscriptionStatus } from "@notetaker/protocol";
+import { TranscriptionCommand, type RecordingPart, type SessionRecord, type TranscriptionStatus, type Trim } from "@notetaker/protocol";
 import type { TranscriptionResult } from "../shared/bridge.js";
 import { completeParts, recordingSource } from "./recording-source.js";
 import type { RecordingStore } from "./recording-store.js";
@@ -22,7 +22,7 @@ const SUGGESTED = ["mk"];
 export interface TranscriptionServiceDeps {
   /** The sessions folder. */
   root: string;
-  recordings: Pick<RecordingStore, "get" | "path">;
+  recordings: Pick<RecordingStore, "get" | "path" | "trim">;
   store: Pick<SessionStore, "get" | "appendSegment" | "putSession">;
   /** The session being recorded: it can't be transcribed yet, and while
    *  there is one the job waits, so it never competes with a recording. */
@@ -148,6 +148,7 @@ export class TranscriptionService {
 
   private async run(job: Job, languages: string[], record: SessionRecord, parts: RecordingPart[]): Promise<void> {
     const { session } = record;
+    const trim = await this.deps.recordings.trim(session.id);
     this.publishProgress(job);
     const engine = await this.deps.open(languages).catch((cause: unknown) => {
       throw cause instanceof NotetakerError ? cause : new NotetakerError("STT_OPEN_FAILED", undefined, { cause });
@@ -155,9 +156,9 @@ export class TranscriptionService {
     job.close = () => engine.close();
     try {
       if (job.stopped) return;
-      const log = await clipLog.open(this.logPath(session.id), { schemaVersion: 1, engine: engine.transcriber.id, model: job.model, languages: job.languages });
+      const log = await clipLog.open(this.logPath(session.id), { schemaVersion: 1, engine: engine.transcriber.id, model: job.model, languages: job.languages, ...(trim && { trim }) });
       const lines = await transcribeRecording({
-        source: recordingSource(session, parts, (p) => this.deps.recordings.path(session.id, p), (webm) => this.deps.decode(webm)),
+        source: recordingSource(session, parts, (p) => this.deps.recordings.path(session.id, p), (webm) => this.deps.decode(webm), trim),
         transcriber: engine.transcriber,
         log,
         languages: job.languages,
@@ -170,7 +171,7 @@ export class TranscriptionService {
           this.publishProgress(job);
         },
       });
-      await this.save(record, parts, lines, engine.transcriber.id, job.model);
+      await this.save(record, parts, lines, engine.transcriber.id, job.model, trim);
     } finally {
       await engine.close();
     }
@@ -178,14 +179,18 @@ export class TranscriptionService {
 
   /** Writes the transcript. Ids and order come from the finished work log,
    *  so after a crash in here the next run adds only what is missing. */
-  private async save({ session, segments }: SessionRecord, parts: RecordingPart[], lines: TranscriptLine[], engine: string, model: string): Promise<void> {
+  private async save({ session, segments }: SessionRecord, parts: RecordingPart[], lines: TranscriptLine[], engine: string, model: string, trim: Trim | undefined): Promise<void> {
     for (let seq = segments.length; seq < lines.length; seq++) {
       const { language, ...line } = lines[seq]!;
       await this.deps.store.appendSegment({ id: `${session.id}_seg_${seq}`, sessionId: session.id, seq, ...line, ...(language !== undefined && { language }) });
     }
     const last = parts.at(-1)!;
     // An interrupted session is complete now: its recording is all there is.
-    await this.deps.store.putSession({ ...session, status: "done", endedAt: session.endedAt ?? last.startedAt + (last.durationMs ?? 0), sttEngine: engine, sttModel: model });
+    // A trimmed one ended where it was cut, not when somebody pressed Stop.
+    const start = session.startedAt ?? session.createdAt;
+    const recorded = session.endedAt ?? last.startedAt + (last.durationMs ?? 0);
+    const endedAt = trim ? Math.min(recorded, start + trim.endMs) : recorded;
+    await this.deps.store.putSession({ ...session, status: "done", endedAt, sttEngine: engine, sttModel: model });
   }
 
   private async status(sessionId: string): Promise<TranscriptionStatus> {
@@ -202,7 +207,8 @@ export class TranscriptionService {
     if (parts.length === 0) return { ...base, state: "none" };
     const lastError = this.errors.get(sessionId);
     const done = (log?.items ?? []).reduce((n, c) => n + c.endMs - c.startMs, 0);
-    const total = parts.reduce((n, p) => n + (p.durationMs ?? 0), 0);
+    const trim = await this.deps.recordings.trim(sessionId);
+    const total = recordingSource(session, parts, () => "", (webm) => this.deps.decode(webm), trim).parts.reduce((n, p) => n + p.durationMs, 0);
     return {
       ...base,
       state: done > 0 ? "partial" : "ready",

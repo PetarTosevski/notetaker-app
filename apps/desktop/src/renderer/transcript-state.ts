@@ -86,3 +86,10 @@ export function parseLanguages(input: string): string[] {
     .filter((c) => c !== "");
   return [...new Set(codes)];
 }
+
+/** "4:03:20" or "43:20" → ms; undefined when it isn't a time. */
+export function parseOffset(input: string): number | undefined {
+  const m = /^(?:(\d{1,3}):)?(\d{1,3}):([0-5]\d)$/.exec(input.trim());
+  if (!m) return undefined;
+  return ((Number(m[1] ?? 0) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000;
+}

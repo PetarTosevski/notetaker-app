@@ -1,0 +1,97 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Session } from "@notetaker/protocol";
+import { FileSessionStore } from "../src/main/file-session-store.js";
+import { completeParts, recordingSource } from "../src/main/recording-source.js";
+import { RecordingStore } from "../src/main/recording-store.js";
+import { TrimService } from "../src/main/trim-service.js";
+import { finalizeWebm } from "../src/main/webm.js";
+import { formatOffset, parseOffset } from "../src/renderer/transcript-state.js";
+import { liveWebm } from "./webm-fixture.js";
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "trim-"));
+});
+afterEach(() => rm(root, { recursive: true, force: true }));
+
+const session: Session = { id: "ses_1", title: "", profile: "meeting", status: "done", channels: ["mic"], sttEngine: "none", languages: [], createdAt: 1_000, startedAt: 1_000 };
+/** Decodes the fixture to samples that count up in ms, slice by slice. */
+let decoded = 0;
+const decode = async (webm: Buffer) => {
+  decoded++;
+  const ms = finalizeWebm(webm)!.durationMs;
+  return Int16Array.from({ length: ms * 16 }, (_, i) => Math.floor(i / 16_000));
+};
+
+async function setup(over: Partial<Session> = {}) {
+  const store = new FileSessionStore(root);
+  await store.putSession({ ...session, ...over });
+  const recordings = new RecordingStore(root);
+  const chunk = { sessionId: "ses_1", channel: "mic" as const, seq: 0, last: true };
+  await recordings.write({ ...chunk, partId: "a", startedAt: 1_000, data: liveWebm(300_000) });
+  await recordings.write({ ...chunk, partId: "b", startedAt: 601_000, data: liveWebm(60_000) });
+  let busy = false;
+  const service = new TrimService({ store, recordings, decode, isBusy: () => busy });
+  return { recordings, service, setBusy: () => (busy = true) };
+}
+
+describe("a trimmed recording", () => {
+  it("yields exactly the chosen stretch, on the session's timeline", async () => {
+    const { recordings } = await setup();
+    const parts = completeParts(await recordings.get("ses_1"));
+    const path = (p: (typeof parts)[number]) => recordings.path("ses_1", p);
+    const s = recordingSource(session, parts, path, decode, { startMs: 130_000, endMs: 250_000 });
+    expect(s.parts).toEqual([{ id: "a", channel: "mic", startMs: 130_000, durationMs: 120_000 }]);
+    decoded = 0;
+    const audio: number[] = [];
+    let samples = 0;
+    for await (const block of s.pcm(s.parts[0]!)) {
+      samples += block.length;
+      if (block.length > 0) audio.push(block[0]!, block.at(-1)!);
+    }
+    expect(samples).toBe(120_000 * 16);
+    // From 10 s into the slice at 2:00, to 10 s into the one at 4:00.
+    expect(audio).toEqual([10, 119, 0, 9]);
+    expect(decoded).toBe(2);
+    // A stretch over a pause takes a piece of both parts.
+    expect(recordingSource(session, parts, path, decode, { startMs: 290_000, endMs: 610_000 }).parts).toMatchObject([
+      { id: "a", startMs: 290_000, durationMs: 10_000 },
+      { id: "b", startMs: 600_000, durationMs: 10_000 },
+    ]);
+  });
+});
+
+describe("TrimService", () => {
+  const trim = { startMs: 0, endMs: 200_000 };
+  it("sets and clears the stretch without touching the audio", async () => {
+    const { recordings, service } = await setup();
+    const file = join(root, "ses_1", "mic-001.webm");
+    const before = await readFile(file);
+    expect(await service.handle({ type: "recording.trim", sessionId: "ses_1", trim })).toEqual({ ok: true });
+    expect(await recordings.trim("ses_1")).toEqual(trim);
+    expect(await recordings.get("ses_1")).toHaveLength(2);
+    expect((await readFile(file)).equals(before)).toBe(true);
+    await service.handle({ type: "recording.trim", sessionId: "ses_1", trim: null });
+    expect(await recordings.trim("ses_1")).toBeUndefined();
+    expect(await service.handle({ type: "recording.suggestTrim", sessionId: "ses_1" })).toMatchObject({ ok: true });
+  });
+
+  it("refuses by code while a job runs, after transcription, and without a recording", async () => {
+    const { service, setBusy, recordings } = await setup({ sttEngine: "whisper-local" });
+    expect(await service.handle({ type: "recording.trim", sessionId: "ses_1", trim })).toMatchObject({ ok: false, code: "TRANSCRIPTION_EXISTS" });
+    expect(await service.handle({ type: "recording.trim", sessionId: "nope", trim })).toMatchObject({ ok: false, code: "SESSION_NOT_FOUND" });
+    await expect(recordings.setTrim("nope", trim)).rejects.toMatchObject({ code: "RECORDING_NOT_FOUND" });
+    setBusy();
+    expect(await service.handle({ type: "recording.suggestTrim", sessionId: "ses_1" })).toMatchObject({ ok: false, code: "TRANSCRIPTION_BUSY" });
+  });
+});
+
+describe("parseOffset", () => {
+  it("reads what formatOffset writes, and nothing else", () => {
+    for (const ms of [0, 43 * 60_000 + 20_000, 4 * 3_600_000 + 5_000]) expect(parseOffset(formatOffset(ms))).toBe(ms);
+    for (const bad of ["", "5", "1:75", "a:10", "1:2:3:4"]) expect(parseOffset(bad)).toBeUndefined();
+  });
+});

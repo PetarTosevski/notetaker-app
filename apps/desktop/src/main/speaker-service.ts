@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import { analyzeVoices, carryNames, errorCode, linkVoices, NotetakerError, speakerLabels, spokenLines, usableSuggestions, type SpeakerNamer, type Clock, type DoneBlock, type SessionStore, type VoiceAnalyzer } from "@notetaker/core";
-import { SpeakersCommand, type RecordingPart, type NameSuggestion, type SessionRecord, type SpeakersStatus } from "@notetaker/protocol";
+import { analyzeVoices, carryNames, errorCode, linkVoices, NotetakerError, speakerLabels, spokenLines, usableSuggestions, type SpeakerNamer, type Clock, type DoneBlock, type RecordedPart, type RecordingSource, type SessionStore, type VoiceAnalyzer } from "@notetaker/core";
+import { SpeakersCommand, type RecordingPart, type NameSuggestion, type SessionRecord, type SpeakersStatus, type Trim } from "@notetaker/protocol";
 import type { SpeakersResult } from "../shared/bridge.js";
 import { completeParts, recordingSource } from "./recording-source.js";
 import type { RecordingStore } from "./recording-store.js";
@@ -14,7 +14,7 @@ const END_SLACK_MS = 1_000;
 
 export interface SpeakerServiceDeps {
   root: string;
-  recordings: Pick<RecordingStore, "get" | "path">;
+  recordings: Pick<RecordingStore, "get" | "path" | "trim">;
   store: Pick<SessionStore, "get" | "putSpeakers">;
   clock: Clock;
   activeSessionId(): string | undefined;
@@ -134,8 +134,11 @@ export class SpeakerService {
   }
 
   private async run(job: Job, { session, speakers: before }: SessionRecord, parts: RecordingPart[], expected: number | undefined): Promise<void> {
+    const trim = await this.deps.recordings.trim(session.id);
+    const source = recordingSource(session, parts, (p) => this.deps.recordings.path(session.id, p), (webm) => this.deps.decode(webm), trim);
     const found = await voiceLog.read(this.logPath(session.id));
-    const blocks = found && covers(found.items, parts) ? inOrder(found.items, parts) : await this.analyze(job, session, parts);
+    const same = found && JSON.stringify(found.header.trim) === JSON.stringify(trim);
+    const blocks = same && covers(found.items, source.parts) ? inOrder(found.items, source.parts) : await this.analyze(job, session.id, source, trim);
     const turns = linkVoices(blocks, expected);
     const at = this.deps.clock.now();
     await this.deps.store.putSpeakers({
@@ -147,7 +150,7 @@ export class SpeakerService {
     });
   }
 
-  private async analyze(job: Job, session: SessionRecord["session"], parts: RecordingPart[]): Promise<DoneBlock[]> {
+  private async analyze(job: Job, sessionId: string, source: RecordingSource, trim: Trim | undefined): Promise<DoneBlock[]> {
     const { signal } = job.abort;
     const show = (phase: Job["phase"], progress: number) => {
       job.phase = phase;
@@ -162,9 +165,9 @@ export class SpeakerService {
     try {
       signal.throwIfAborted();
       return await analyzeVoices({
-        source: recordingSource(session, parts, (p) => this.deps.recordings.path(session.id, p), (webm) => this.deps.decode(webm)),
+        source,
         analyzer: engine.analyzer,
-        log: await voiceLog.open(this.logPath(session.id), { schemaVersion: 1, analyzer: engine.analyzer.id }),
+        log: await voiceLog.open(this.logPath(sessionId), { schemaVersion: 1, analyzer: engine.analyzer.id, ...(trim && { trim }) }),
         beforeBlock: async () => {
           while (!signal.aborted && this.deps.activeSessionId() !== undefined) await this.deps.delay(WAIT_MS);
           signal.throwIfAborted();
@@ -193,7 +196,8 @@ export class SpeakerService {
     if (parts.length === 0 || record.segments.length === 0) return { sessionId, state: "none", progress: 0 };
     const items = (await voiceLog.read(this.logPath(sessionId)))?.items ?? [];
     const done = items.reduce((n, b) => n + b.endMs - b.startMs, 0);
-    const total = parts.reduce((n, p) => n + (p.durationMs ?? 0), 0);
+    const source = recordingSource(record.session, parts, () => "", (webm) => this.deps.decode(webm), await this.deps.recordings.trim(sessionId));
+    const total = source.parts.reduce((n, p) => n + p.durationMs, 0);
     return { sessionId, state: done > 0 ? "partial" : "ready", progress: total > 0 ? Math.min(1, done / total) : 0, ...problem };
   }
 
@@ -202,14 +206,14 @@ export class SpeakerService {
   }
 }
 
-function covers(blocks: readonly DoneBlock[], parts: readonly RecordingPart[]): boolean {
+function covers(blocks: readonly DoneBlock[], parts: readonly RecordedPart[]): boolean {
   return parts.every((p) => {
     const covered = blocks.filter((b) => b.partId === p.id).reduce((n, b) => n + b.endMs - b.startMs, 0);
-    return covered >= (p.durationMs ?? 0) - END_SLACK_MS;
+    return covered >= p.durationMs - END_SLACK_MS;
   });
 }
 
-function inOrder(blocks: readonly DoneBlock[], parts: readonly RecordingPart[]): DoneBlock[] {
+function inOrder(blocks: readonly DoneBlock[], parts: readonly RecordedPart[]): DoneBlock[] {
   return parts.flatMap((p) => blocks.filter((b) => b.partId === p.id));
 }
 
