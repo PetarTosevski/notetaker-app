@@ -60,11 +60,15 @@ let server: WhisperServerProcess | undefined;
 const profiles = new ProfileRegistry(builtInProfiles);
 
 /** Every event goes to the window and to local-API subscribers. */
-/** Keeps the laptop from going to sleep by itself while a session records.
- *  (Closing the lid still suspends it, depending on Windows' settings.) */
+/** Keeps the laptop from going to sleep by itself while a session records or
+ *  a long job runs. (Closing the lid still suspends it, depending on
+ *  Windows' settings.) */
+const awakeFor = new Set<"recording" | "transcription" | "speakers">();
 let awake: number | undefined;
-function keepAwake(on: boolean): void {
-  if (on) awake ??= powerSaveBlocker.start("prevent-app-suspension");
+function keepAwake(reason: "recording" | "transcription" | "speakers", on: boolean): void {
+  if (on) awakeFor.add(reason);
+  else awakeFor.delete(reason);
+  if (awakeFor.size > 0) awake ??= powerSaveBlocker.start("prevent-app-suspension");
   else if (awake !== undefined) {
     powerSaveBlocker.stop(awake);
     awake = undefined;
@@ -73,8 +77,8 @@ function keepAwake(on: boolean): void {
 
 const eventListeners = new Set<(event: NotetakerEvent) => void>();
 function broadcast(event: NotetakerEvent): void {
-  if (event.type === "session.started") keepAwake(true);
-  else if (event.type === "session.ended" || (event.type === "error" && event.fatal)) keepAwake(false);
+  if (event.type === "session.started") keepAwake("recording", true);
+  else if (event.type === "session.ended" || (event.type === "error" && event.fatal)) keepAwake("recording", false);
   if (win && !win.isDestroyed()) win.webContents.send(IPC.event, event);
   for (const listener of eventListeners) {
     try {
@@ -323,6 +327,7 @@ const transcription = () =>
     },
     delay: (ms) => new Promise((r) => setTimeout(r, ms)),
     publish: (status) => {
+      keepAwake("transcription", status.state === "running");
       if (win && !win.isDestroyed()) win.webContents.send(IPC.transcriptionStatus, status);
     },
     warn: (m) => console.warn(m),
@@ -347,6 +352,7 @@ const speakers = () =>
     },
     delay: (ms) => new Promise((r) => setTimeout(r, ms)),
     publish: (status) => {
+      keepAwake("speakers", status.state === "running");
       if (win && !win.isDestroyed()) win.webContents.send(IPC.speakersStatus, status);
     },
     warn: (m) => console.warn(m),
