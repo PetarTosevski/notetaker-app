@@ -462,7 +462,7 @@ export function App() {
         {!(onSessionPage && recordOnly) && (
           <span>Speech is turned into text locally{settings?.claudeKeySet ? "; transcript text goes to Claude for notes." : "."}</span>
         )}
-        {onSessionPage && <span className={sharedWith.length > 0 ? "send" : ""}>{sharedWith.length > 0 ? `Sending notes to ${sharedWith.join(", ")}` : "No app receives this session"}</span>}
+        {onSessionPage && <span className={sharedWith.length > 0 ? "send" : ""}>{sharedWith.length > 0 ? `${recordOnly || ended ? "Shared" : "Sending notes"} ${recordOnly || ended ? "with" : "to"} ${sharedWith.join(", ")}` : "No app receives this session"}</span>}
       </footer>
     </div>
   );

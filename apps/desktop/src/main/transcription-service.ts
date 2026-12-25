@@ -5,6 +5,7 @@ import {
   NotetakerError,
   transcribeRecording,
   type BatchTranscriber,
+  type Clock,
   type SessionStore,
   type TranscriptLine,
 } from "@notetaker/core";
@@ -16,6 +17,8 @@ import { clipLog } from "./work-log.js";
 
 const LOG = "transcription.jsonl";
 const WAIT_MS = 5_000;
+/** Audio to have gone through before the speed says anything. */
+const ESTIMATE_AFTER_MS = 60_000;
 /** Suggested when neither the session nor earlier work names a language. */
 const SUGGESTED = ["mk"];
 
@@ -27,6 +30,9 @@ export interface TranscriptionServiceDeps {
   /** The session being recorded: it can't be transcribed yet, and while
    *  there is one the job waits, so it never competes with a recording. */
   activeSessionId(): string | undefined;
+  /** Which stretch to transcribe; finds it when nobody chose. */
+  decideTrim(sessionId: string): Promise<Trim | null>;
+  clock: Clock;
   /** Another long job is using the computer. */
   isBusy(): boolean;
   /** A short WebM file to 16 kHz mono PCM. */
@@ -41,7 +47,9 @@ export interface TranscriptionServiceDeps {
 
 interface Job {
   sessionId: string;
+  phase: "trim" | "prepare" | "transcribe";
   progress: number;
+  remainingMs: number | undefined;
   model: string;
   languages: string[];
   stopped: boolean;
@@ -109,7 +117,7 @@ export class TranscriptionService {
     const found = this.deps.locate(languages);
     if (!found) throw new NotetakerError("STT_ENGINE_MISSING");
     // Claimed before the first await, so two starts can't both run.
-    const job: Job = { sessionId, progress: 0, model: found.model, languages: [...found.languages], stopped: false, close: undefined, finished: Promise.resolve() };
+    const job: Job = { sessionId, phase: "trim", progress: 0, remainingMs: undefined, model: found.model, languages: [...found.languages], stopped: false, close: undefined, finished: Promise.resolve() };
     this.job = job;
     let work: { record: SessionRecord; parts: RecordingPart[] };
     try {
@@ -148,7 +156,10 @@ export class TranscriptionService {
 
   private async run(job: Job, languages: string[], record: SessionRecord, parts: RecordingPart[]): Promise<void> {
     const { session } = record;
-    const trim = await this.deps.recordings.trim(session.id);
+    this.publishProgress(job);
+    const trim = (await this.deps.decideTrim(session.id)) ?? undefined;
+    if (job.stopped) return;
+    job.phase = "prepare";
     this.publishProgress(job);
     const engine = await this.deps.open(languages).catch((cause: unknown) => {
       throw cause instanceof NotetakerError ? cause : new NotetakerError("STT_OPEN_FAILED", undefined, { cause });
@@ -157,6 +168,11 @@ export class TranscriptionService {
     try {
       if (job.stopped) return;
       const log = await clipLog.open(this.logPath(session.id), { schemaVersion: 1, engine: engine.transcriber.id, model: job.model, languages: job.languages, ...(trim && { trim }) });
+      job.phase = "transcribe";
+      this.publishProgress(job);
+      /** When this run's first new clip began, and how much was done then. */
+      let began: { at: number; doneMs: number } | undefined;
+      let doneMs = 0;
       const lines = await transcribeRecording({
         source: recordingSource(session, parts, (p) => this.deps.recordings.path(session.id, p), (webm) => this.deps.decode(webm), trim),
         transcriber: engine.transcriber,
@@ -165,9 +181,13 @@ export class TranscriptionService {
         beforeClip: async () => {
           while (!job.stopped && this.deps.activeSessionId() !== undefined) await this.deps.delay(WAIT_MS);
           if (job.stopped) throw new Error("stopped");
+          began ??= { at: this.deps.clock.now(), doneMs };
         },
         onProgress: (done, total) => {
           job.progress = total === 0 ? 1 : done / total;
+          doneMs = done;
+          const fresh = began ? done - began.doneMs : 0;
+          if (began && fresh >= ESTIMATE_AFTER_MS) job.remainingMs = Math.round(((this.deps.clock.now() - began.at) / fresh) * (total - done));
           this.publishProgress(job);
         },
       });
@@ -207,7 +227,7 @@ export class TranscriptionService {
     if (parts.length === 0) return { ...base, state: "none" };
     const lastError = this.errors.get(sessionId);
     const done = (log?.items ?? []).reduce((n, c) => n + c.endMs - c.startMs, 0);
-    const trim = await this.deps.recordings.trim(sessionId);
+    const trim = (await this.deps.recordings.trim(sessionId)) ?? undefined;
     const total = recordingSource(session, parts, () => "", (webm) => this.deps.decode(webm), trim).parts.reduce((n, p) => n + p.durationMs, 0);
     return {
       ...base,
@@ -227,7 +247,7 @@ export class TranscriptionService {
 }
 
 function running(job: Job): TranscriptionStatus {
-  return { sessionId: job.sessionId, state: "running", progress: job.progress, model: job.model, languages: job.languages };
+  return { sessionId: job.sessionId, state: "running", phase: job.phase, progress: job.progress, ...(job.remainingMs !== undefined && { remainingMs: job.remainingMs }), model: job.model, languages: job.languages };
 }
 
 function failure(e: NotetakerError): TranscriptionResult {

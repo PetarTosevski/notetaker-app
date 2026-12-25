@@ -420,7 +420,9 @@ export type Trim = z.infer<typeof Trim>;
 
 /** recording.json in a session's folder (rule D2). */
 export const RecordingManifest = z.discriminatedUnion("schemaVersion", [
-  z.object({ schemaVersion: z.literal(1), sessionId: Id, parts: z.array(RecordingPart), trim: Trim.optional() }),
+  z.object({ schemaVersion: z.literal(1), sessionId: Id, parts: z.array(RecordingPart),
+    /** null: everything, on purpose; absent: not decided yet. */
+    trim: Trim.nullable().optional() }),
 ]);
 export type RecordingManifest = z.infer<typeof RecordingManifest>;
 
@@ -543,6 +545,10 @@ export const TranscriptionStatus = z.object({
   state: z.enum(["none", "ready", "partial", "running", "done"]),
   /** 0..1 while running. */
   progress: z.number().min(0).max(1).default(0),
+  /** What it is doing while running. */
+  phase: z.enum(["trim", "prepare", "transcribe"]).optional(),
+  /** Estimated time to go, once a few clips have been timed. */
+  remainingMs: z.number().int().nonnegative().optional(),
   /** The model it runs (or would run) with; null when none is installed. */
   model: z.string().nullable(),
   /** The languages it continues with, or a suggestion for the start. */
@@ -568,8 +574,9 @@ export const RecordingCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("recording.parts"), sessionId: Id }),
   /** Process only this stretch; null = everything. */
   z.object({ type: z.literal("recording.trim"), sessionId: Id, trim: Trim.nullable() }),
-  /** Listen for where the session really starts and ends (takes a minute). */
-  z.object({ type: z.literal("recording.suggestTrim"), sessionId: Id }),
+  /** Listen for where the session really starts and ends and use that
+   *  (takes a minute). again: also when a stretch was chosen before. */
+  z.object({ type: z.literal("recording.autoTrim"), sessionId: Id, again: z.boolean().default(false) }),
 ]);
 export type RecordingCommand = z.infer<typeof RecordingCommand>;
 

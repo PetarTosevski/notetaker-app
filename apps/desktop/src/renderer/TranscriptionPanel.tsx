@@ -1,16 +1,20 @@
 import type { TranscriptionStatus } from "@notetaker/protocol";
 import { useEffect, useState } from "react";
 import { errorCopy } from "./errors.js";
+import { formatDuration } from "./sessions.js";
+import { TrimPanel } from "./TrimPanel.js";
 import { parseLanguages } from "./transcript-state.js";
 
 interface Props {
   sessionId: string;
+  lengthMs: number;
+  onPlay: (ms: number) => void;
   /** The transcript was written: load the session again. */
   onDone: () => void;
 }
 
 /** Turns a recorded session into a transcript, and shows how far it is. */
-export function TranscriptionPanel({ sessionId, onDone }: Props) {
+export function TranscriptionPanel({ sessionId, lengthMs, onPlay, onDone }: Props) {
   const [status, setStatus] = useState<TranscriptionStatus>();
   const [languages, setLanguages] = useState<string>();
   const [error, setError] = useState<string>();
@@ -37,14 +41,25 @@ export function TranscriptionPanel({ sessionId, onDone }: Props) {
 
   const percent = Math.floor(status.progress * 100);
   if (status.state === "running") {
+    // One clip is a fraction of a percent: show that it moves.
+    const fine = (Math.floor(status.progress * 1000) / 10).toFixed(1);
+    const doing =
+      status.phase === "trim"
+        ? "Listening for where the session starts and ends…"
+        : status.phase === "prepare"
+          ? "Starting the speech model…"
+          : status.remainingMs !== undefined
+            ? `About ${formatDuration(status.remainingMs)} left.`
+            : "Working. The first result takes a minute or two.";
     return (
       <div className="transcription">
         <div className="progress-row">
-          <progress max={1} value={status.progress} aria-label="Transcription progress" />
-          <span className="mono small">{percent}%</span>
+          {status.phase === "transcribe" ? <progress max={1} value={status.progress} aria-label="Transcription progress" /> : <progress aria-label="Preparing" />}
+          <span className="mono small">{fine}%</span>
           <button onClick={() => void send({ type: "transcription.stop", sessionId })}>Stop</button>
         </div>
-        <p className="muted small">Transcribing on this laptop with {status.model}. It can take longer than the session itself; keep the laptop plugged in and awake. You can stop and continue later.</p>
+        <p role="status">{doing}</p>
+        <p className="muted small">Keep the laptop plugged in and the lid open. You can stop and continue later.</p>
       </div>
     );
   }
@@ -60,15 +75,17 @@ export function TranscriptionPanel({ sessionId, onDone }: Props) {
       }}
     >
       {problem && <p role="alert" className="warn">{problem}</p>}
-      <div className="inline-form">
-        <label>
-          Language <input className="mono" value={text} placeholder="auto" onChange={(e) => setLanguages(e.target.value)} />
-        </label>
+      <TrimPanel sessionId={sessionId} lengthMs={lengthMs} onPlay={onPlay} />
+      <div className="transcribe-row">
         <button type="submit" className="primary">
           {status.state === "partial" ? `Continue transcribing (${percent}%)` : "Transcribe recording"}
         </button>
+        <label>
+          <span className="muted small">Language</span>
+          <input className="mono" value={text} placeholder="auto" title="Main language first, for example mk. Changing it starts over." onChange={(e) => setLanguages(e.target.value)} />
+        </label>
       </div>
-      <p className="muted small">Main language first, for example mk. Changing it starts over.</p>
+      <p className="muted small">Runs on this laptop and takes about as long as the session, or longer.</p>
     </form>
   );
 }

@@ -134,7 +134,7 @@ export class SpeakerService {
   }
 
   private async run(job: Job, { session, speakers: before }: SessionRecord, parts: RecordingPart[], expected: number | undefined): Promise<void> {
-    const trim = await this.deps.recordings.trim(session.id);
+    const trim = (await this.deps.recordings.trim(session.id)) ?? undefined;
     const source = recordingSource(session, parts, (p) => this.deps.recordings.path(session.id, p), (webm) => this.deps.decode(webm), trim);
     const found = await voiceLog.read(this.logPath(session.id));
     const same = found && JSON.stringify(found.header.trim) === JSON.stringify(trim);
@@ -196,7 +196,7 @@ export class SpeakerService {
     if (parts.length === 0 || record.segments.length === 0) return { sessionId, state: "none", progress: 0 };
     const items = (await voiceLog.read(this.logPath(sessionId)))?.items ?? [];
     const done = items.reduce((n, b) => n + b.endMs - b.startMs, 0);
-    const source = recordingSource(record.session, parts, () => "", (webm) => this.deps.decode(webm), await this.deps.recordings.trim(sessionId));
+    const source = recordingSource(record.session, parts, () => "", (webm) => this.deps.decode(webm), (await this.deps.recordings.trim(sessionId)) ?? undefined);
     const total = source.parts.reduce((n, p) => n + p.durationMs, 0);
     return { sessionId, state: done > 0 ? "partial" : "ready", progress: total > 0 ? Math.min(1, done / total) : 0, ...problem };
   }

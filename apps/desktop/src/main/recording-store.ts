@@ -111,15 +111,15 @@ export class RecordingStore {
     return (await this.manifest(sessionId).load())?.parts;
   }
 
-  /** The stretch to process; undefined = everything. */
-  async trim(sessionId: string): Promise<Trim | undefined> {
+  /** The stretch to process; null = everything, undefined = not decided. */
+  async trim(sessionId: string): Promise<Trim | null | undefined> {
     if (!SAFE_ID.test(sessionId)) return undefined;
     await this.queue;
     return (await this.manifest(sessionId).load())?.trim;
   }
 
   /** Changes only recording.json, never the audio. */
-  setTrim(sessionId: string, trim: Trim | undefined): Promise<void> {
+  setTrim(sessionId: string, trim: Trim | null): Promise<void> {
     return this.run(async () => {
       const manifest = SAFE_ID.test(sessionId) ? await this.manifest(sessionId).load() : undefined;
       if (!manifest) throw new NotetakerError("RECORDING_NOT_FOUND");

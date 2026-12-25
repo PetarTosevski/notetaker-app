@@ -8,7 +8,6 @@ import { usePlayer } from "./usePlayer.js";
 import { SpeakerNames } from "./SpeakerNames.js";
 import { SpeakersPanel } from "./SpeakersPanel.js";
 import { Chapters } from "./Chapters.js";
-import { TrimPanel } from "./TrimPanel.js";
 import { SummaryPanel } from "./SummaryPanel.js";
 import { TranscriptionPanel } from "./TranscriptionPanel.js";
 import { errorCopy } from "./errors.js";
@@ -136,10 +135,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
               </span>
             </div>
             {segments.length === 0 && session.sttEngine === NO_STT_ENGINE ? (
-              <div className="transcription">
-                {player.available && ms !== undefined && <TrimPanel key={session.id} sessionId={session.id} lengthMs={ms} onPlay={(at) => player.playFrom("mic", at)} />}
-                <TranscriptionPanel key={session.id} sessionId={session.id} onDone={onTranscribed} />
-              </div>
+              <TranscriptionPanel key={session.id} sessionId={session.id} lengthMs={ms ?? 0} onPlay={(at) => player.playFrom("mic", at)} onDone={onTranscribed} />
             ) : segments.length === 0 ? (
               <p className="muted">Nothing was transcribed.</p>
             ) : (
@@ -203,7 +199,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
           <section className="panel">
             <h2>{sharedWith.length > 0 ? `Sent to ${sharedWith.join(", ")}` : "Not shared"}</h2>
             <p className="muted small">
-              {sharedWith.length > 0 ? "Notes went out live and the summary after the session. Audio never left this laptop." : summary || notes ? "No app received this session. Its transcript text went to Claude for the summary; the audio never left this laptop." : "No app received this session, and its audio never left this laptop."}
+              {sharedWith.length > 0 ? (notes ? "Notes went out live and the summary after the session. Audio never left this laptop." : "Only the session's title and times were sent. Transcripts and summaries made from a recording aren't sent yet. Audio never left this laptop.") : summary || notes ? "No app received this session. Its transcript text went to Claude for the summary; the audio never left this laptop." : "No app received this session, and its audio never left this laptop."}
             </p>
           </section>
           <section className="panel">

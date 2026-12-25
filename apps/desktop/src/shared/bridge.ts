@@ -42,10 +42,10 @@ export function recordingUrl(sessionId: string, partId: string): string {
   return `${RECORDING_SCHEME}://recording/${encodeURIComponent(sessionId)}/${encodeURIComponent(partId)}`;
 }
 
-export type PartsResult = { ok: true; parts: RecordingPart[]; trim?: Trim | undefined } | { ok: false; code: NotetakerErrorCode; message: string };
+export type PartsResult = { ok: true; parts: RecordingPart[]; trim?: Trim | null | undefined } | { ok: false; code: NotetakerErrorCode; message: string };
 
-/** suggestion: undefined when the whole recording is worth keeping. */
-export type TrimResult = { ok: true; suggestion?: Trim | undefined } | { ok: false; code: NotetakerErrorCode; message: string };
+/** trim: the stretch in use; null when it is the whole recording. */
+export type TrimResult = { ok: true; trim: Trim | null } | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type RecordingResult = { ok: true } | { ok: false; code: NotetakerErrorCode; message: string };
 
@@ -82,8 +82,10 @@ export interface NotetakerBridge {
   recording(command: unknown): Promise<RecordingResult>;
   /** The parts of a stored recording, in the order they started. */
   recordingParts(sessionId: string): Promise<PartsResult>;
-  /** Listens for where the session really starts and ends. */
-  suggestTrim(sessionId: string): Promise<TrimResult>;
+  /** Finds where the session really starts and ends, and uses that. */
+  autoTrim(sessionId: string, again?: boolean): Promise<TrimResult>;
+  /** Chooses the stretch by hand; null = everything. */
+  setTrim(sessionId: string, trim: Trim | null): Promise<TrimResult>;
   /** An ImportCommand; the session is the one being filled. */
   import(command: unknown): Promise<CommandResult>;
   /** A RecordingChunk of the file being imported. */

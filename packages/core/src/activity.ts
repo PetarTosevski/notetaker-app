@@ -1,5 +1,5 @@
 import type { Trim } from "@notetaker/protocol";
-import { BATCH_SAMPLE_RATE, type RecordingSource } from "./recording-transcription.js";
+import { BATCH_SAMPLE_RATE } from "./recording-transcription.js";
 
 /** How loud the louder moments of one minute are, in dB of full scale. */
 export interface MinuteLevel {
@@ -9,44 +9,36 @@ export interface MinuteLevel {
 }
 
 const WINDOW = (BATCH_SAMPLE_RATE * 30) / 1000;
-const MINUTE = BATCH_SAMPLE_RATE * 60;
+const MINUTE_MS = 60_000;
 /** The level reached 5 % of the time: people talking, not one slammed door. */
 const LOUD_SHARE = 0.95;
 
-/** Measures a recording minute by minute. */
-export async function minuteLevels(source: RecordingSource): Promise<MinuteLevel[]> {
-  const out: MinuteLevel[] = [];
-  for (const part of source.parts) {
-    let levels: number[] = [];
-    let start = 0;
-    let at = 0;
-    let sum = 0;
-    let filled = 0;
-    const close = () => {
-      if (levels.length === 0) return;
-      levels.sort((a, b) => a - b);
-      out.push({ startMs: part.startMs + ms(start), endMs: part.startMs + ms(at), db: levels[Math.floor(LOUD_SHARE * (levels.length - 1))]! });
-      levels = [];
-      start = at;
-    };
-    for await (const block of source.pcm(part)) {
-      for (const s of block) {
-        sum += s * s;
-        at++;
-        if (++filled === WINDOW) {
-          levels.push(10 * Math.log10(sum / WINDOW / 32768 ** 2 + 1e-10));
-          sum = 0;
-          filled = 0;
-        }
-        if (at - start === MINUTE) close();
-      }
+/** Measures one part minute by minute, from samples of its audio (a few
+ *  seconds a minute are enough). Times are on the session's timeline. */
+export async function minuteLevels(part: { startMs: number; durationMs: number }, audio: AsyncIterable<{ offsetMs: number; samples: Int16Array }>): Promise<MinuteLevel[]> {
+  const minutes = new Map<number, number[]>();
+  for await (const { offsetMs, samples } of audio) {
+    const minute = Math.floor(offsetMs / MINUTE_MS);
+    const levels = minutes.get(minute) ?? [];
+    minutes.set(minute, levels);
+    for (let i = 0; i + WINDOW <= samples.length; i += WINDOW) {
+      let sum = 0;
+      for (let j = i; j < i + WINDOW; j++) sum += samples[j]! * samples[j]!;
+      levels.push(10 * Math.log10(sum / WINDOW / 32768 ** 2 + 1e-10));
     }
-    close();
   }
-  return out;
+  return [...minutes]
+    .filter(([, levels]) => levels.length > 0)
+    .sort((a, b) => a[0] - b[0])
+    .map(([minute, levels]) => {
+      levels.sort((a, b) => a - b);
+      return {
+        startMs: part.startMs + minute * MINUTE_MS,
+        endMs: part.startMs + Math.min(part.durationMs, (minute + 1) * MINUTE_MS),
+        db: levels[Math.floor(LOUD_SHARE * (levels.length - 1))]!,
+      };
+    });
 }
-
-const ms = (samples: number) => Math.round((samples / BATCH_SAMPLE_RATE) * 1000);
 
 /** This much quieter than usual: not the people around the table any more. */
 const QUIETER_DB = 8;

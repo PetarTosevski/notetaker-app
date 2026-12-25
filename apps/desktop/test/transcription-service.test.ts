@@ -39,12 +39,15 @@ async function setup(transcriber: BatchTranscriber, over: Partial<TranscriptionS
   }
   const published: TranscriptionStatus[] = [];
   let open = 0;
+  let time = 0;
   const service = new TranscriptionService({
     root,
     recordings,
     store,
     activeSessionId: () => undefined,
     isBusy: () => false,
+    decideTrim: async () => null,
+    clock: { now: () => (time += 10_000) },
     // One block of the fixture is 60 ms; loud, so no clip counts as silent.
     decode: async (webm) => new Int16Array(countBlocks(webm) * 960).fill(5_000),
     locate: (languages) => ({ model: "large", languages }),
@@ -82,6 +85,17 @@ describe("TranscriptionService", () => {
     expect(published.at(-1)).toMatchObject({ state: "done" });
     expect(openEngines()).toBe(0);
     expect(await service.handle(start)).toMatchObject({ ok: false, code: "TRANSCRIPTION_EXISTS" });
+  });
+
+  it("transcribes only the stretch that was found, and says how long it will take", async () => {
+    const { service, store, published } = await setup(new Scripted(), { decideTrim: async () => ({ startMs: 0, endMs: 60_000 }) });
+    await service.handle(start);
+    await service.idle();
+    const record = (await store.get("ses_1"))!;
+    expect(record.segments.every((s) => s.startMs < 60_000)).toBe(true);
+    expect(record.session.endedAt).toBe(61_000);
+    expect(published.map((s) => s.phase)).toEqual(expect.arrayContaining(["trim", "prepare", "transcribe"]));
+    expect(published.findLast((s) => s.state === "running")?.remainingMs).toBe(0);
   });
 
   it("goes on after the app was killed, also with a torn last line", async () => {

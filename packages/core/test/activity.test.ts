@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { minuteLevels, suggestTrim, type MinuteLevel, type RecordingSource } from "../src/index.js";
+import { minuteLevels, suggestTrim, type MinuteLevel } from "../src/index.js";
 
 const MIN = 60_000;
 const levels = (db: number[], startMs = 0): MinuteLevel[] => db.map((d, i) => ({ startMs: startMs + i * MIN, endMs: startMs + (i + 1) * MIN, db: d }));
@@ -32,14 +32,12 @@ describe("suggestTrim", () => {
 
 describe("minuteLevels", () => {
   it("measures each minute on the session's timeline", async () => {
-    const source: RecordingSource = {
-      parts: [{ id: "a", channel: "mic", startMs: 5_000, durationMs: 90_000 }],
-      async *pcm() {
-        yield new Int16Array(16_000 * 60).fill(3_277);
-        yield new Int16Array(16_000 * 30);
-      },
-    };
-    const out = await minuteLevels(source);
+    async function* audio() {
+      yield { offsetMs: 0, samples: new Int16Array(16_000 * 5) };
+      yield { offsetMs: 30_000, samples: new Int16Array(16_000 * 5).fill(3_277) };
+      yield { offsetMs: 60_000, samples: new Int16Array(16_000 * 5) };
+    }
+    const out = await minuteLevels({ startMs: 5_000, durationMs: 90_000 }, audio());
     expect(out.map((l) => [l.startMs, l.endMs])).toEqual([[5_000, 65_000], [65_000, 95_000]]);
     expect(out[0]!.db).toBeCloseTo(-20, 1);
     expect(out[1]!.db).toBe(-100);

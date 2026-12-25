@@ -312,6 +312,8 @@ const transcription = () =>
     store: sessionStore(),
     activeSessionId: () => controller.activeSessionId,
     isBusy: () => speakerService?.isRunning ?? false,
+    decideTrim: (id) => trims().decide(id),
+    clock: systemClock,
     decode: (webm) => decoder.decode(webm),
     locate: (languages) => {
       const install = locateBatchWhisper({ dir: join(app.getPath("userData"), "whisper"), platform: process.platform, env: app.isPackaged ? {} : process.env, exists: existsSync }, languages);
@@ -429,7 +431,7 @@ ipcMain.handle(IPC.recording, async (e, raw: unknown): Promise<RecordingResult |
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
   const parsed = RecordingCommand.safeParse(raw);
   if (!parsed.success) return { ok: false, code: "INPUT_INVALID", message: "" };
-  if (parsed.data.type === "recording.trim" || parsed.data.type === "recording.suggestTrim") return trims().handle(parsed.data);
+  if (parsed.data.type === "recording.trim" || parsed.data.type === "recording.autoTrim") return trims().handle(parsed.data);
   const parts = await recordings().get(parsed.data.sessionId);
   if (parsed.data.type === "recording.parts") return { ok: true, parts: parts ?? [], trim: await recordings().trim(parsed.data.sessionId) };
   const part = parts?.[0];

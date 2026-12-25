@@ -70,13 +70,31 @@ describe("TrimService", () => {
     const { recordings, service } = await setup();
     const file = join(root, "ses_1", "mic-001.webm");
     const before = await readFile(file);
-    expect(await service.handle({ type: "recording.trim", sessionId: "ses_1", trim })).toEqual({ ok: true });
+    expect(await service.handle({ type: "recording.trim", sessionId: "ses_1", trim })).toEqual({ ok: true, trim });
     expect(await recordings.trim("ses_1")).toEqual(trim);
     expect(await recordings.get("ses_1")).toHaveLength(2);
     expect((await readFile(file)).equals(before)).toBe(true);
     await service.handle({ type: "recording.trim", sessionId: "ses_1", trim: null });
-    expect(await recordings.trim("ses_1")).toBeUndefined();
-    expect(await service.handle({ type: "recording.suggestTrim", sessionId: "ses_1" })).toMatchObject({ ok: true });
+    expect(await recordings.trim("ses_1")).toBeNull();
+  });
+
+  it("listens once, by itself, and never overrules the user", async () => {
+    const { recordings, service } = await setup();
+    decoded = 0;
+    const [one, two] = await Promise.all([service.decide("ses_1"), service.handle({ type: "recording.autoTrim", sessionId: "ses_1", again: false })]);
+    const slices = decoded;
+    expect(slices).toBeGreaterThan(0);
+    expect(two).toEqual({ ok: true, trim: one });
+    expect(await recordings.trim("ses_1")).toEqual(one);
+    // Decided, also when that means everything: no second listen.
+    await recordings.setTrim("ses_1", null);
+    expect(await service.decide("ses_1")).toBeNull();
+    expect(decoded).toBe(slices);
+    // Chosen by hand while it was listening: the choice stays.
+    const again = service.decide("ses_1", true);
+    await recordings.setTrim("ses_1", trim);
+    await again;
+    expect(await recordings.trim("ses_1")).toEqual(trim);
   });
 
   it("refuses by code while a job runs, after transcription, and without a recording", async () => {
@@ -85,7 +103,7 @@ describe("TrimService", () => {
     expect(await service.handle({ type: "recording.trim", sessionId: "nope", trim })).toMatchObject({ ok: false, code: "SESSION_NOT_FOUND" });
     await expect(recordings.setTrim("nope", trim)).rejects.toMatchObject({ code: "RECORDING_NOT_FOUND" });
     setBusy();
-    expect(await service.handle({ type: "recording.suggestTrim", sessionId: "ses_1" })).toMatchObject({ ok: false, code: "TRANSCRIPTION_BUSY" });
+    expect(await service.handle({ type: "recording.autoTrim", sessionId: "ses_1", again: false })).toMatchObject({ ok: false, code: "TRANSCRIPTION_BUSY" });
   });
 });
 
