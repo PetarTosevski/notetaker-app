@@ -64,8 +64,9 @@ describe("history filters", async () => {
 
   it("counts sessions per profile and names statuses", () => {
     expect(countByProfile(list).get("meeting")).toBe(2);
-    expect(statusLabel({ status: "done" }).label).toBe("Done");
-    expect(statusLabel({ status: "recording" })).toEqual({ label: "Interrupted", tone: "warn" });
+    expect(statusLabel({ status: "done", sttEngine: "whisper-local" }).label).toBe("Done");
+    expect(statusLabel({ status: "done", sttEngine: "none" }).label).toBe("Recorded");
+    expect(statusLabel({ status: "recording", sttEngine: "none" })).toEqual({ label: "Interrupted", tone: "warn" });
   });
 });
 

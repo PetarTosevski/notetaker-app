@@ -95,7 +95,7 @@ describe("TranscriptionService", () => {
     expect(record.segments.every((s) => s.startMs < 60_000)).toBe(true);
     expect(record.session.endedAt).toBe(61_000);
     expect(published.map((s) => s.phase)).toEqual(expect.arrayContaining(["trim", "prepare", "transcribe"]));
-    expect(published.findLast((s) => s.state === "running")?.remainingMs).toBe(0);
+    expect(published.findLast((s) => s.state === "running")).toMatchObject({ remainingMs: 0, doneMs: 60_000, totalMs: 60_000 });
   });
 
   it("goes on after the app was killed, also with a torn last line", async () => {

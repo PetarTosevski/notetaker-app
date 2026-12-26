@@ -52,7 +52,7 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone }: Pro
         : status.phase === "prepare"
           ? "Starting the speech model…"
           : status.remainingMs !== undefined
-            ? `About ${formatDuration(status.remainingMs)} left.`
+            ? `Finished in about ${formatDuration(status.remainingMs)}.`
             : "Working. The first result takes a minute or two.";
     return (
       <div className="transcription">
@@ -61,7 +61,17 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone }: Pro
           <span className="mono small">{fine}%</span>
           <button onClick={() => void send({ type: "transcription.stop", sessionId })}>Stop</button>
         </div>
-        <p role="status">{doing}</p>
+        <p role="status">
+          {status.doneMs !== undefined && status.totalMs !== undefined && (
+            <>
+              <strong>
+                {formatDuration(status.doneMs)} of {formatDuration(status.totalMs)}
+              </strong>{" "}
+              of audio transcribed.{" "}
+            </>
+          )}
+          {doing}
+        </p>
         <p className="muted small">Keep the laptop plugged in and the lid open. You can stop and continue later.</p>
       </div>
     );

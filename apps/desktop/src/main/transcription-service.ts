@@ -19,6 +19,7 @@ const LOG = "transcription.jsonl";
 const WAIT_MS = 5_000;
 /** Audio to have gone through before the speed says anything. */
 const ESTIMATE_AFTER_MS = 60_000;
+const ESTIMATE_CLIPS = 20;
 /** Suggested when neither the session nor earlier work names a language. */
 const SUGGESTED = ["mk"];
 
@@ -49,6 +50,8 @@ interface Job {
   sessionId: string;
   phase: "trim" | "prepare" | "transcribe";
   progress: number;
+  doneMs: number;
+  totalMs: number;
   remainingMs: number | undefined;
   model: string;
   languages: string[];
@@ -117,7 +120,7 @@ export class TranscriptionService {
     const found = this.deps.locate(languages);
     if (!found) throw new NotetakerError("STT_ENGINE_MISSING");
     // Claimed before the first await, so two starts can't both run.
-    const job: Job = { sessionId, phase: "trim", progress: 0, remainingMs: undefined, model: found.model, languages: [...found.languages], stopped: false, close: undefined, finished: Promise.resolve() };
+    const job: Job = { sessionId, phase: "trim", progress: 0, doneMs: 0, totalMs: 0, remainingMs: undefined, model: found.model, languages: [...found.languages], stopped: false, close: undefined, finished: Promise.resolve() };
     this.job = job;
     let work: { record: SessionRecord; parts: RecordingPart[] };
     try {
@@ -170,9 +173,9 @@ export class TranscriptionService {
       const log = await clipLog.open(this.logPath(session.id), { schemaVersion: 1, engine: engine.transcriber.id, model: job.model, languages: job.languages, ...(trim && { trim }) });
       job.phase = "transcribe";
       this.publishProgress(job);
-      /** When this run's first new clip began, and how much was done then. */
-      let began: { at: number; doneMs: number } | undefined;
-      let doneMs = 0;
+      /** The latest clips, to judge the speed by: it changes with whatever
+       *  else the laptop is doing. */
+      const timed: { at: number; doneMs: number }[] = [];
       const lines = await transcribeRecording({
         source: recordingSource(session, parts, (p) => this.deps.recordings.path(session.id, p), (webm) => this.deps.decode(webm), trim),
         transcriber: engine.transcriber,
@@ -181,13 +184,19 @@ export class TranscriptionService {
         beforeClip: async () => {
           while (!job.stopped && this.deps.activeSessionId() !== undefined) await this.deps.delay(WAIT_MS);
           if (job.stopped) throw new Error("stopped");
-          began ??= { at: this.deps.clock.now(), doneMs };
+          if (timed.length === 0) timed.push({ at: this.deps.clock.now(), doneMs: job.doneMs });
         },
         onProgress: (done, total) => {
           job.progress = total === 0 ? 1 : done / total;
-          doneMs = done;
-          const fresh = began ? done - began.doneMs : 0;
-          if (began && fresh >= ESTIMATE_AFTER_MS) job.remainingMs = Math.round(((this.deps.clock.now() - began.at) / fresh) * (total - done));
+          job.doneMs = done;
+          job.totalMs = total;
+          const [first] = timed;
+          if (first) {
+            const now = this.deps.clock.now();
+            timed.push({ at: now, doneMs: done });
+            if (timed.length > ESTIMATE_CLIPS) timed.shift();
+            if (done - first.doneMs >= ESTIMATE_AFTER_MS) job.remainingMs = Math.round(((now - first.at) / (done - first.doneMs)) * (total - done));
+          }
           this.publishProgress(job);
         },
       });
@@ -247,7 +256,7 @@ export class TranscriptionService {
 }
 
 function running(job: Job): TranscriptionStatus {
-  return { sessionId: job.sessionId, state: "running", phase: job.phase, progress: job.progress, ...(job.remainingMs !== undefined && { remainingMs: job.remainingMs }), model: job.model, languages: job.languages };
+  return { sessionId: job.sessionId, state: "running", phase: job.phase, progress: job.progress, ...(job.totalMs > 0 && { doneMs: job.doneMs, totalMs: job.totalMs }), ...(job.remainingMs !== undefined && { remainingMs: job.remainingMs }), model: job.model, languages: job.languages };
 }
 
 function failure(e: NotetakerError): TranscriptionResult {

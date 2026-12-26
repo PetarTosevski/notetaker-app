@@ -1,3 +1,4 @@
+import { NO_STT_ENGINE } from "@notetaker/core";
 export { formatDuration } from "@notetaker/core";
 import type { Session, SessionRecord } from "@notetaker/protocol";
 import { errorCopy } from "./errors.js";
@@ -23,8 +24,9 @@ export function durationMs(s: Pick<Session, "startedAt" | "endedAt">): number | 
 
 /** How a stored session's status reads in lists. Sessions that never
  *  finished were interrupted (the app quit or crashed). */
-export function statusLabel(s: Pick<Session, "status">): { label: string; tone: "ok" | "err" | "warn" } {
-  if (s.status === "done") return { label: "Done", tone: "ok" };
+export function statusLabel(s: Pick<Session, "status" | "sttEngine">): { label: string; tone: "ok" | "err" | "warn" } {
+  // Recorded and saved, but not turned into text yet.
+  if (s.status === "done") return { label: s.sttEngine === NO_STT_ENGINE ? "Recorded" : "Done", tone: "ok" };
   if (s.status === "failed") return { label: "Failed", tone: "err" };
   return { label: "Interrupted", tone: "warn" };
 }

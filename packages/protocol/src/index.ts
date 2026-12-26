@@ -561,6 +561,9 @@ export const TranscriptionStatus = z.object({
   progress: z.number().min(0).max(1).default(0),
   /** What it is doing while running. */
   phase: z.enum(["trim", "prepare", "transcribe"]).optional(),
+  /** Audio gone through so far, and all there is to do. */
+  doneMs: z.number().nonnegative().optional(),
+  totalMs: z.number().nonnegative().optional(),
   /** Estimated time to go, once a few clips have been timed. */
   remainingMs: z.number().int().nonnegative().optional(),
   /** The model it runs (or would run) with; null when none is installed. */
