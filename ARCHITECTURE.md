@@ -129,7 +129,9 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   cheaper than sending a cached transcript with every step. The result is the
   protocol's `Summary` with an optional `keynote` and `chapters`, so
   integrations keep working. Renames are appended to `SessionSpeakers`;
-  `SpeakerNamer` only suggests. Not built yet: delivering these summaries to
+  `SpeakerNamer` only suggests. `VoiceBook` keeps voices the user asked to
+  remember, and `matchVoices` suggests their names in later sessions
+  (2026-12-26, mnt-2b1.14); its thresholds are not tuned on real sessions yet. Not built yet: delivering these summaries to
   integrations (mnt-kzr).
 - **Import:** an existing audio or video file goes through the same processing.
   Built (2026-12-24, mnt-2b1.8): the window converts the file with

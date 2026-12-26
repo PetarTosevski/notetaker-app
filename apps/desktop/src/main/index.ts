@@ -13,7 +13,7 @@ import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, M
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
 import { patientFetch, WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
-import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, type NotetakerEvent } from "@notetaker/protocol";
+import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeRecordingSummarizer, createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { DUALITYHEART_ID, DualityheartIntegration, HttpPushClient, parseConnectionCode } from "@notetaker/integration-dualityheart";
 import { IPC, RECORDING_SCHEME, type PartsResult, type RecordingResult, type TrimResult } from "../shared/bridge.js";
@@ -33,6 +33,7 @@ import { PushConnections } from "./push-connections.js";
 import { locateBatchWhisper, modelName } from "./whisper-install.js";
 import { AudioDecoderWindow } from "./audio-decoder.js";
 import { SummaryService } from "./summary-service.js";
+import { VoiceBook } from "./voice-book.js";
 import { SpeakerService } from "./speaker-service.js";
 import { provisionSpeakerModels } from "./speaker-models.js";
 import { openVoiceWorker } from "./voice-worker-process.js";
@@ -157,6 +158,11 @@ let preferencesStore: Preferences | undefined;
 const preferences = () =>
   (preferencesStore ??= new Preferences(jsonFile(join(app.getPath("userData"), "preferences.json"), PreferencesFile, (m) => console.warn(m))));
 
+/** voices.json: people whose voice the user asked to remember. */
+let voiceBookStore: VoiceBook | undefined;
+const voiceBook = () =>
+  (voiceBookStore ??= new VoiceBook({ file: jsonFile(join(app.getPath("userData"), "voices.json"), VoiceBookFile, (m) => console.warn(m)), clock: systemClock, ids: randomIds }));
+
 /** Shortcuts that work while the app is in the background: off unless
  *  turned on in Settings, because they take the keys from every other app. */
 let shortcutsUnavailable: string[] = [];
@@ -210,6 +216,7 @@ const settings = {
       capture: { systemAudio: SYSTEM_AUDIO, micProcessing: MIC_PROCESSING },
       integrations: () => integrations.list(),
       connections: pushConnections(),
+      voices: voiceBook(),
       deliveries: { list: () => integrations.deliveries(), retry: (id) => integrations.retryDead(id) },
       backgroundShortcuts: {
         get: async () => ({ enabled: (await preferences().load())?.backgroundShortcuts ?? false, unavailable: shortcutsUnavailable }),
@@ -365,6 +372,7 @@ const speakers = () =>
     recordings: recordings(),
     store: sessionStore(),
     clock: systemClock,
+    voiceBook: voiceBook(),
     activeSessionId: () => controller.activeSessionId,
     isBusy: () => transcriptionService?.isRunning ?? false,
     decode: (webm) => decoder.decode(webm),

@@ -66,6 +66,7 @@ describe("SettingsService", () => {
           { id: "ttrpg-session", title: "TTRPG session" },
         ],
         integrations: [],
+        voices: [],
         deliveries: [],
         theme: "system",
         backgroundShortcuts: { enabled: false, unavailable: [] },

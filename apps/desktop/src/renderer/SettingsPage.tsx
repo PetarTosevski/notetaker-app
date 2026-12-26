@@ -232,6 +232,34 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
           {note("delivery")}
         </section>
 
+        {settings && settings.voices.length > 0 && (
+          <section className="panel" aria-labelledby="s-voices">
+            <h2 id="s-voices">Remembered voices</h2>
+            <p className="muted">Used to suggest names in new sessions. They are kept only on this laptop. Forgetting somebody deletes their voice.</p>
+            <ul className="clients">
+              {settings.voices.map((v) => (
+                <li key={v.id}>
+                  <span>
+                    {v.name}{" "}
+                    <span className="muted small">
+                      {v.sessions} {v.sessions === 1 ? "session" : "sessions"}
+                    </span>
+                  </span>
+                  <button
+                    onClick={() =>
+                      void window.notetaker.settings({ type: "settings.forgetVoice", personId: v.id }).then((r) => {
+                        if (r.ok) onChange(r.settings);
+                      })
+                    }
+                  >
+                    Forget
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section className="panel" aria-labelledby="s-look">
           <h2 id="s-look">Appearance and shortcuts</h2>
           <div className="row">

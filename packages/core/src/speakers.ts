@@ -122,8 +122,13 @@ const SAME_PERSON = 0.4;
  * they first speak. `count` is how many people there were, when known.
  */
 export function linkVoices(blocks: readonly Pick<DoneBlock, "channel" | "voices" | "turns">[], count?: number): SpeakerTurn[] {
+  return linkSpeakers(blocks, count).turns;
+}
+
+/** Like linkVoices, and also what each person sounds like. */
+export function linkSpeakers(blocks: readonly Pick<DoneBlock, "channel" | "voices" | "turns">[], count?: number): { turns: SpeakerTurn[]; voices: Map<number, BlockVoice> } {
   const voices = blocks.flatMap((b) => b.voices);
-  if (voices.length === 0) return [];
+  if (voices.length === 0) return { turns: [], voices: new Map() };
   const bySpeech = voices.map((_, i) => i).sort((a, b) => voices[b]!.speechMs - voices[a]!.speechMs);
   const wanted = count ?? 1;
   const reliable = bySpeech.filter((i, rank) => rank < wanted || voices[i]!.speechMs >= RELIABLE_MS);
@@ -144,7 +149,12 @@ export function linkVoices(blocks: readonly Pick<DoneBlock, "channel" | "voices"
   turns.sort((a, b) => a.startMs - b.startMs);
   const order = new Map<number, number>();
   for (const t of turns) if (!order.has(t.speaker)) order.set(t.speaker, order.size + 1);
-  return turns.map((t) => ({ ...t, speaker: order.get(t.speaker)! }));
+  const heard = new Map<number, BlockVoice>();
+  for (const [n, person] of people.entries()) {
+    const speaker = order.get(n);
+    if (speaker !== undefined) heard.set(speaker, { embedding: unit(person.sum), speechMs: person.members.reduce((ms, i) => ms + voices[i]!.speechMs, 0) });
+  }
+  return { turns: turns.map((t) => ({ ...t, speaker: order.get(t.speaker)! })), voices: heard };
 }
 
 interface Person {
@@ -186,7 +196,12 @@ function cluster(indexes: readonly number[], voices: readonly BlockVoice[], coun
   return people;
 }
 
-function dot(a: readonly number[], b: readonly number[]): number {
+export function unit(v: readonly number[]): number[] {
+  const length = Math.hypot(...v) || 1;
+  return v.map((x) => x / length);
+}
+
+export function dot(a: readonly number[], b: readonly number[]): number {
   let n = 0;
   for (let i = 0; i < a.length; i++) n += a[i]! * b[i]!;
   return n;

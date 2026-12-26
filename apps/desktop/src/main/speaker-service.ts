@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import { analyzeVoices, carryNames, errorCode, linkVoices, NotetakerError, speakerLabels, spokenLines, usableSuggestions, type SpeakerNamer, type Clock, type DoneBlock, type RecordedPart, type RecordingSource, type SessionStore, type VoiceAnalyzer } from "@notetaker/core";
-import { SpeakersCommand, type RecordingPart, type NameSuggestion, type SessionRecord, type SpeakersStatus, type Trim } from "@notetaker/protocol";
+import { analyzeVoices, carryNames, errorCode, linkSpeakers, linkVoices, matchVoices, NotetakerError, speakerLabels, speakerNames, type BlockVoice, spokenLines, usableSuggestions, type SpeakerNamer, type Clock, type DoneBlock, type RecordedPart, type RecordingSource, type SessionStore, type VoiceAnalyzer } from "@notetaker/core";
+import { SpeakersCommand, type RecordingPart, type NameSuggestion, type SessionRecord, type SpeakersStatus, type Trim, type VoiceMatch } from "@notetaker/protocol";
 import type { SpeakersResult } from "../shared/bridge.js";
 import { completeParts, recordingSource } from "./recording-source.js";
+import type { VoiceBook } from "./voice-book.js";
 import type { RecordingStore } from "./recording-store.js";
 import { voiceLog } from "./work-log.js";
 
@@ -24,6 +25,7 @@ export interface SpeakerServiceDeps {
   /** Downloads the voice models when they are missing. */
   prepare(onProgress: (fraction: number) => void, signal: AbortSignal): Promise<void>;
   open(): Promise<{ analyzer: VoiceAnalyzer; close(): void }>;
+  voiceBook: VoiceBook;
   /** Suggests names; undefined without a Claude API key. */
   makeNamer(): Promise<SpeakerNamer | undefined>;
   delay(ms: number): Promise<void>;
@@ -60,8 +62,10 @@ export class SpeakerService {
       if (command.type === "speakers.start") await this.start(command.sessionId, command.expected);
       if (command.type === "speakers.stop" && this.job?.sessionId === command.sessionId) await this.shutdown();
       if (command.type === "speakers.rename") await this.rename(command.sessionId, command.speaker, command.name);
+      if (command.type === "speakers.remember") await this.remember(command.sessionId);
+      const matches = command.type === "speakers.recognize" ? await this.recognize(command.sessionId) : undefined;
       const suggestions = command.type === "speakers.suggest" ? await this.suggest(command.sessionId, command.expectedNames) : undefined;
-      return { ok: true, status: await this.status(command.sessionId), ...(suggestions && { suggestions }) };
+      return { ok: true, status: await this.status(command.sessionId), ...(suggestions && { suggestions }), ...(matches && { matches }) };
     } catch (e) {
       if (e instanceof NotetakerError) return failure(e);
       throw e;
@@ -94,6 +98,32 @@ export class SpeakerService {
     // By number: names given so far must not steer the answer.
     const lines = spokenLines(record.segments, speakerLabels(record.segments, { ...speakers, renames: [] }));
     return usableSuggestions(await namer.suggest({ lines, speakers: numbers, expectedNames }), numbers, lines);
+  }
+
+  /** Voices of the session's speakers, by number. They come from the voice
+   *  log, grouped the same way as the stored turns. */
+  private async voices(sessionId: string, expected: number | undefined): Promise<{ analyzer: string; voices: Map<number, BlockVoice> }> {
+    const log = await voiceLog.read(this.logPath(sessionId));
+    if (!log) throw new NotetakerError("SPEAKERS_MISSING");
+    const parts = completeParts(await this.deps.recordings.get(sessionId));
+    const inPlay = parts.length > 0 ? inOrder(log.items, parts) : log.items;
+    return { analyzer: log.header.analyzer, voices: linkSpeakers(inPlay, expected).voices };
+  }
+
+  private async recognize(sessionId: string): Promise<VoiceMatch[]> {
+    const { speakers } = await this.named(sessionId);
+    const { analyzer, voices } = await this.voices(sessionId, speakers.expected);
+    const people = (await this.deps.voiceBook.people()).filter((p) => p.analyzer === analyzer);
+    return matchVoices(voices, people);
+  }
+
+  private async remember(sessionId: string): Promise<void> {
+    const { speakers } = await this.named(sessionId);
+    const { analyzer, voices } = await this.voices(sessionId, speakers.expected);
+    for (const [speaker, name] of speakerNames(speakers)) {
+      const voice = voices.get(speaker);
+      if (voice) await this.deps.voiceBook.remember({ name, voice, analyzer, sessionId });
+    }
   }
 
   private async named(sessionId: string) {
@@ -213,7 +243,7 @@ function covers(blocks: readonly DoneBlock[], parts: readonly RecordedPart[]): b
   });
 }
 
-function inOrder(blocks: readonly DoneBlock[], parts: readonly RecordedPart[]): DoneBlock[] {
+function inOrder(blocks: readonly DoneBlock[], parts: readonly Pick<RecordedPart, "id">[]): DoneBlock[] {
   return parts.flatMap((p) => blocks.filter((b) => b.partId === p.id));
 }
 

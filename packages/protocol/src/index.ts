@@ -506,6 +506,10 @@ export const SpeakersCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("speakers.stop"), sessionId: Id }),
   /** An empty name takes the name back. */
   z.object({ type: z.literal("speakers.rename"), sessionId: Id, speaker: z.number().int().positive(), name: z.string().trim().max(80) }),
+  /** Who sounds like somebody remembered. Local; nothing is applied. */
+  z.object({ type: z.literal("speakers.recognize"), sessionId: Id }),
+  /** Keep the voices of the speakers named in this session. */
+  z.object({ type: z.literal("speakers.remember"), sessionId: Id }),
   /** Ask Claude who is who. Nothing is applied: the user confirms with a rename. */
   z.object({ type: z.literal("speakers.suggest"), sessionId: Id, expectedNames: z.array(z.string().trim().min(1).max(80)).max(20) }),
 ]);
@@ -534,6 +538,28 @@ export const SummaryLogStep = z.discriminatedUnion("step", [
   z.object({ step: z.literal("chapter"), index: z.number().int().nonnegative(), brief: z.string(), details: z.array(NoteItem), sections: z.array(NoteSection) }),
 ]);
 export type SummaryLogStep = z.infer<typeof SummaryLogStep>;
+
+/** A person whose voice the user asked to remember. The embedding identifies
+ *  them: it stays on this laptop, and is deleted when they are forgotten. */
+export const KnownPerson = z.object({
+  id: Id,
+  name: z.string().trim().min(1).max(80),
+  embedding: z.array(z.number()).min(1).max(4096),
+  /** Which analyzer made the embedding: others can't be compared. */
+  analyzer: z.string().min(1).max(64),
+  /** How much speech it was made from. */
+  speechMs: z.number().nonnegative(),
+  sessionIds: z.array(Id),
+  updatedAt: EpochMs,
+});
+export type KnownPerson = z.infer<typeof KnownPerson>;
+/** voices.json in the app's data folder (rule D2). */
+export const VoiceBookFile = z.discriminatedUnion("schemaVersion", [z.object({ schemaVersion: z.literal(1), people: z.array(KnownPerson).max(500) })]);
+export type VoiceBookFile = z.infer<typeof VoiceBookFile>;
+
+/** A speaker who sounds like somebody remembered. */
+export const VoiceMatch = z.object({ speaker: z.number().int().positive(), personId: Id, name: z.string(), confident: z.boolean() });
+export type VoiceMatch = z.infer<typeof VoiceMatch>;
 
 /** Summarizing a transcribed recording, as the desktop UI shows it. */
 export const SummaryStatus = z.object({
@@ -668,6 +694,8 @@ export const SettingsCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("settings.revokeApiClient"), clientId: Id }),
   /** Send a failed delivery again (same idempotency key). */
   z.object({ type: z.literal("settings.retryDelivery"), deliveryId: z.number().int().nonnegative() }),
+  /** Delete a remembered voice for good. */
+  z.object({ type: z.literal("settings.forgetVoice"), personId: Id }),
   z.object({ type: z.literal("settings.setTheme"), theme: z.enum(["system", "light", "dark"]) }),
   /** Shortcuts that work while the app is in the background. */
   z.object({ type: z.literal("settings.setBackgroundShortcuts"), enabled: z.boolean() }),
@@ -719,6 +747,8 @@ export const SettingsView = z.object({
   ),
   /** Deliveries still waiting, retrying or failed, oldest first. */
   deliveries: z.array(DeliveryView),
+  /** Remembered voices, never the voice itself. */
+  voices: z.array(z.object({ id: Id, name: z.string(), sessions: z.number().int() })),
   theme: z.enum(["system", "light", "dark"]),
   /** Off by default: when on, these keys stop working in other apps.
    *  `unavailable` lists keys another program already holds. */

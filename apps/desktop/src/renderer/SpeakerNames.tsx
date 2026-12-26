@@ -1,6 +1,6 @@
 import { speakerNames } from "@notetaker/core";
-import type { NameSuggestion, SessionSpeakers, TranscriptSegment } from "@notetaker/protocol";
-import { useState } from "react";
+import type { NameSuggestion, SessionSpeakers, TranscriptSegment, VoiceMatch } from "@notetaker/protocol";
+import { useEffect, useState } from "react";
 import { errorCopy } from "./errors.js";
 import { formatOffset } from "./transcript-state.js";
 
@@ -26,14 +26,32 @@ export function SpeakerNames({ sessionId, speakers, segments, keySet, onPlay, on
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [expected, setExpected] = useState("");
   const [suggestions, setSuggestions] = useState<NameSuggestion[]>();
+  /** Speakers who sound like somebody remembered. */
+  const [matches, setMatches] = useState<VoiceMatch[]>([]);
+  const [remembered, setRemembered] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+
+  // Again after regrouping: the numbers then mean other people.
+  useEffect(() => {
+    void window.notetaker.speakers({ type: "speakers.recognize", sessionId }).then((r) => {
+      if (r.ok) setMatches(r.matches ?? []);
+    });
+  }, [sessionId, speakers.createdAt]);
+
+  async function remember() {
+    setError(undefined);
+    const r = await window.notetaker.speakers({ type: "speakers.remember", sessionId });
+    if (r.ok) setRemembered(true);
+    else setError(errorCopy(r.code));
+  }
 
   async function rename(speaker: number, name: string) {
     setError(undefined);
     const r = await window.notetaker.speakers({ type: "speakers.rename", sessionId, speaker, name });
     if (!r.ok) return setError(errorCopy(r.code));
     setDrafts(({ [speaker]: _, ...rest }) => rest);
+    setRemembered(false);
     setSuggestions((s) => s?.filter((x) => x.speaker !== speaker));
     onChanged();
   }
@@ -52,6 +70,7 @@ export function SpeakerNames({ sessionId, speakers, segments, keySet, onPlay, on
       <ul className="names">
         {numbers.map((n) => {
           const suggestion = suggestions?.find((s) => s.speaker === n);
+          const match = names.has(n) ? undefined : matches.find((m) => m.speaker === n);
           const line = suggestion && segments.find((s) => s.id === suggestion.segmentId);
           const value = drafts[n] ?? names.get(n) ?? "";
           return (
@@ -68,6 +87,16 @@ export function SpeakerNames({ sessionId, speakers, segments, keySet, onPlay, on
                   Save
                 </button>
               </form>
+              {match && (
+                <div className="suggestion small">
+                  <span>
+                    {match.confident ? "Sounds like" : "Might be"} <strong>{match.name}</strong>
+                  </span>
+                  <button className="link" onClick={() => void rename(n, match.name)}>
+                    Accept
+                  </button>
+                </div>
+              )}
               {suggestion && line && (
                 <div className="suggestion small">
                   <span>
@@ -85,6 +114,14 @@ export function SpeakerNames({ sessionId, speakers, segments, keySet, onPlay, on
           );
         })}
       </ul>
+      {names.size > 0 && (
+        <div className="transcription">
+          <button disabled={remembered} onClick={() => void remember()}>
+            {remembered ? "Voices remembered" : "Remember these voices"}
+          </button>
+          <p className="muted small">Next time the app suggests these names by itself. The voices stay on this laptop; forget them in Settings.</p>
+        </div>
+      )}
       {error && <p role="alert" className="warn small">{error}</p>}
       {keySet && (
         <div className="transcription">

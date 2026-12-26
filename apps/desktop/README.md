@@ -173,6 +173,12 @@ the export then use it. **Suggest names** asks Claude who is who: each
 suggestion shows the line it rests on, and nothing is applied until you
 accept it. Grouping the voices again keeps the names with the people.
 
+**Remember these voices** keeps the voices of the speakers named in a
+session (`voices.json` in the app's data folder). In later sessions a speaker
+who sounds like one of them gets the name suggested. Nothing is remembered
+or named by itself, nothing leaves the laptop, and **Settings → Remembered
+voices → Forget** deletes a voice.
+
 **Write the summary** has Claude (Sonnet, or Opus on request) summarize the
 transcript on three levels: a keynote of a line or two, the full story, and
 chapters with details. Citations jump to the line and play it. Only text is

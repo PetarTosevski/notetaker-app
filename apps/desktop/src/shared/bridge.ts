@@ -1,4 +1,4 @@
-import type { AudioChunk, NameSuggestion, NotetakerEvent, RecordingChunk, RecordingPart, Session, SessionRecord, SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus, Trim, TrimOption, WhisperStatus } from "@notetaker/protocol";
+import type { AudioChunk, NameSuggestion, NotetakerEvent, RecordingChunk, RecordingPart, Session, SessionRecord, SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus, Trim, TrimOption, VoiceMatch, WhisperStatus } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
 import type { ShortcutAction } from "./shortcuts.js";
 
@@ -51,7 +51,7 @@ export type RecordingResult = { ok: true } | { ok: false; code: NotetakerErrorCo
 
 export type TranscriptionResult = { ok: true; status: TranscriptionStatus } | { ok: false; code: NotetakerErrorCode; message: string };
 
-export type SpeakersResult = { ok: true; status: SpeakersStatus; /** Reply to speakers.suggest. */ suggestions?: NameSuggestion[] } | { ok: false; code: NotetakerErrorCode; message: string };
+export type SpeakersResult = { ok: true; status: SpeakersStatus; /** Reply to speakers.suggest. */ suggestions?: NameSuggestion[]; /** Reply to speakers.recognize. */ matches?: VoiceMatch[] } | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type SummaryResult = { ok: true; status: SummaryStatus } | { ok: false; code: NotetakerErrorCode; message: string };
 

@@ -4,16 +4,19 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { errorCode, ManualClock, type VoiceAnalyzer } from "@notetaker/core";
-import { SpeakersStatus, type Session } from "@notetaker/protocol";
+import { errorCode, ManualClock, SequentialIds, type VoiceAnalyzer } from "@notetaker/core";
+import { SpeakersStatus, type Session, type VoiceBookFile } from "@notetaker/protocol";
 import { FileSessionStore } from "../src/main/file-session-store.js";
 import { RecordingStore } from "../src/main/recording-store.js";
 import { provisionSpeakerModels } from "../src/main/speaker-models.js";
 import { SpeakerService, type SpeakerServiceDeps } from "../src/main/speaker-service.js";
+import { VoiceBook } from "../src/main/voice-book.js";
 import { liveWebm } from "./webm-fixture.js";
 
 let root: string;
+let book: VoiceBookFile | undefined;
 beforeEach(async () => {
+  book = undefined;
   root = await mkdtemp(join(tmpdir(), "speakers-"));
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
@@ -55,6 +58,7 @@ async function setup(analyzer: VoiceAnalyzer, over: Partial<SpeakerServiceDeps> 
     prepare: async (onProgress) => onProgress(1),
     open: async () => ({ analyzer, close: () => undefined }),
     makeNamer: async () => undefined,
+    voiceBook: new VoiceBook({ file: { load: async () => book, save: async (f) => void (book = f) }, clock: new ManualClock(5), ids: new SequentialIds() }),
     delay: async () => undefined,
     publish: (s) => published.push(SpeakersStatus.parse(s)),
     warn: () => undefined,
@@ -111,6 +115,24 @@ describe("SpeakerService", () => {
     await service.handle({ ...start, expected: 1 });
     await service.idle();
     expect((await store.get("ses_1"))!.speakers!.renames).toEqual([{ speaker: 1, name: "Ana M.", at: 5 }]);
+  });
+
+  it("remembers named voices when asked, and recognises them", async () => {
+    const { service, store } = await setup(new TwoPeople());
+    await service.handle(start);
+    await service.idle();
+    const recognize = { type: "speakers.recognize", sessionId: "ses_1" };
+    expect(await service.handle(recognize)).toMatchObject({ ok: true, matches: [] });
+    await service.handle({ type: "speakers.rename", sessionId: "ses_1", speaker: 2, name: "Boro" });
+    expect(book).toBeUndefined();
+    expect(await service.handle({ type: "speakers.remember", sessionId: "ses_1" })).toMatchObject({ ok: true });
+    expect(book!.people).toMatchObject([{ name: "Boro", analyzer: "fake", sessionIds: ["ses_1"], speechMs: 18_000 }]);
+    expect(await service.handle(recognize)).toMatchObject({ ok: true, matches: [{ speaker: 2, name: "Boro", confident: true }] });
+    // Recognising names nobody by itself.
+    expect((await store.get("ses_1"))!.speakers!.renames).toHaveLength(1);
+    // A voice from another model can't be compared.
+    book = { schemaVersion: 1, people: book!.people.map((p) => ({ ...p, analyzer: "other" })) };
+    expect(await service.handle(recognize)).toMatchObject({ ok: true, matches: [] });
   });
 
   it("suggests nothing without a Claude key", async () => {

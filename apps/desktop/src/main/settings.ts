@@ -23,6 +23,8 @@ export interface SettingsOptions {
   connections?: Pick<PushConnections, "isConnectable" | "target" | "connect" | "disconnect">;
   /** The outbox, as the delivery status list shows it. */
   deliveries?: { list(): Promise<DeliveryView[]>; retry(id: number): Promise<void> };
+  /** Remembered voices (VoiceBook). */
+  voices?: { people(): Promise<{ id: string; name: string; sessionIds: string[] }[]>; forget(id: string): Promise<void> };
   /** The saved theme; set() also applies it to the window. */
   theme?: { get(): Promise<Theme>; set(theme: Theme): Promise<void> };
   /** Background shortcuts; set() also registers or releases them. */
@@ -69,6 +71,9 @@ export class SettingsService {
           throw e;
         }
         break;
+      case "settings.forgetVoice":
+        await this.options.voices?.forget(cmd.personId);
+        break;
       case "settings.setTheme":
         await this.options.theme?.set(cmd.theme);
         break;
@@ -105,6 +110,7 @@ export class SettingsService {
         connectedTo: this.options.connections?.target(i.id) ?? null,
       })),
       deliveries: (await this.options.deliveries?.list()) ?? [],
+      voices: ((await this.options.voices?.people()) ?? []).map((p) => ({ id: p.id, name: p.name, sessions: p.sessionIds.length })),
       theme: (await this.options.theme?.get()) ?? "system",
       backgroundShortcuts: (await this.options.backgroundShortcuts?.get()) ?? { enabled: false, unavailable: [] },
       localApi: { port: this.api.port(), clients: await this.api.list(), ...(pairing && { pairing }) },
