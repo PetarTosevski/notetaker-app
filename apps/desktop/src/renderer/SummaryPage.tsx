@@ -8,6 +8,7 @@ import { usePlayer } from "./usePlayer.js";
 import { SpeakerNames } from "./SpeakerNames.js";
 import { SpeakersPanel } from "./SpeakersPanel.js";
 import { Chapters } from "./Chapters.js";
+import { SharePanel } from "./SharePanel.js";
 import { SummaryPanel } from "./SummaryPanel.js";
 import { TranscriptionPanel } from "./TranscriptionPanel.js";
 import { errorCopy } from "./errors.js";
@@ -196,12 +197,16 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
               </p>
             )}
           </section>
-          <section className="panel">
-            <h2>{sharedWith.length > 0 ? `Sent to ${sharedWith.join(", ")}` : "Not shared"}</h2>
-            <p className="muted small">
-              {sharedWith.length > 0 ? (notes ? "Notes went out live and the summary after the session. Audio never left this laptop." : "Only the session's title and times were sent. Transcripts and summaries made from a recording aren't sent yet. Audio never left this laptop.") : summary || notes ? "No app received this session. Its transcript text went to Claude for the summary; the audio never left this laptop." : "No app received this session, and its audio never left this laptop."}
-            </p>
-          </section>
+          <SharePanel
+            key={session.id}
+            sessionId={session.id}
+            // Shared live: the other app already has it.
+            sentLive={notes !== undefined ? sharedWith : []}
+            targets={settings?.integrations.filter((i) => !i.connectable || i.connectedTo !== null) ?? []}
+            hasTranscript={segments.length > 0}
+            hasSummary={summary !== undefined}
+            unnamed={speakers !== undefined && names.size === 0}
+          />
           <section className="panel">
             <h2>Session</h2>
             <dl className="facts-list">

@@ -46,6 +46,40 @@ const lifecycle: NotetakerEvent[] = [
   { type: "summary.ready", ...base, summary: { sessionId: "ses_1", overview: "Done.", sections: [], createdAt: 10 } },
 ];
 
+describe("IntegrationHost.send", () => {
+  const record = {
+    session: { ...session, shareWith: [], status: "done" as const },
+    segments: Array.from({ length: 230 }, (_, i) => seg(i)),
+    speakers: { sessionId: "ses_1", createdAt: 0, turns: [{ channel: "mic" as const, startMs: 0, endMs: 400_000, speaker: 1 }], renames: [{ speaker: 1, name: "Ана", at: 0 }] },
+    summary: { sessionId: "ses_1", overview: "Done.", sections: [], createdAt: 10 },
+  };
+
+  it("sends a finished session with speaker names, and again under new keys", async () => {
+    const integration = new FakeIntegration();
+    const { host, clock, errors } = setup([integration]);
+    await host.send("fake", record);
+    await host.pump();
+    await host.flushed();
+    expect(integration.received.map((d) => d.kind)).toEqual(["segments", "segments", "segments", "summary", "session.end"]);
+    const lines = integration.received.flatMap((d) => (d.kind === "segments" ? d.segments : []));
+    expect(lines.map((l) => l.seq)).toEqual(record.segments.map((s) => s.seq));
+    expect(lines.every((l) => l.speaker === "Ана")).toBe(true);
+    clock.advance(1);
+    await host.send("fake", record);
+    await host.pump();
+    await host.flushed();
+    const keys = integration.received.map((d) => d.idempotencyKey);
+    expect(new Set(keys).size).toBe(10);
+    // dualityheart takes keys of at most 96 characters; ids are 40 long.
+    expect(Math.max(...keys.map((k) => k.length)) - "ses_1".length + 40).toBeLessThanOrEqual(96);
+    expect(errors).toEqual([]);
+  });
+
+  it("refuses an app that isn't there or isn't connected", async () => {
+    await expect(setup().host.send("nope", record)).rejects.toMatchObject({ code: "INTEGRATION_UNKNOWN" });
+  });
+});
+
 describe("IntegrationHost", () => {
   it("delivers a session in order, batching segments, with stable idempotency keys", async () => {
     const fake = new FakeIntegration();

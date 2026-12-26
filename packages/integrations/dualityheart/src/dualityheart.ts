@@ -1,8 +1,21 @@
-import { NotetakerError, type Integration } from "@notetaker/core";
-import type { Delivery, PushConnection } from "@notetaker/protocol";
+import { formatOffset, NotetakerError, type Integration } from "@notetaker/core";
+import type { Delivery, PushConnection, Summary } from "@notetaker/protocol";
 import type { HttpPushClient } from "./http-push.js";
 
 export const DUALITYHEART_ID = "dualityheart";
+
+/** The Overseer keeps this much of an overview and cuts the rest. */
+const OVERVIEW_MAX = 4_000;
+
+/** The Overseer shows an overview and lists: a recording's keynote opens the
+ *  overview, and its chapters come first among the lists. */
+export function overseerSummary(summary: Summary): Summary {
+  const full = [summary.keynote, summary.overview].filter((t) => t !== undefined && t !== "").join("\n\n");
+  const cut = full.slice(0, OVERVIEW_MAX - 1);
+  const overview = full.length <= OVERVIEW_MAX ? full : `${cut.slice(0, Math.max(cut.lastIndexOf(". ") + 1, OVERVIEW_MAX / 2))}…`;
+  const chapters = (summary.chapters ?? []).map((c) => ({ text: `${formatOffset(c.startMs)} ${c.title}: ${c.brief}`, sourceSegmentIds: [] }));
+  return { ...summary, overview, sections: [...(chapters.length > 0 ? [{ key: "chapters", title: "Chapters", items: chapters }] : []), ...summary.sections.filter((s) => s.items.length > 0)] };
+}
 
 export interface DualityheartDeps {
   client: HttpPushClient;
@@ -33,7 +46,7 @@ export class DualityheartIntegration implements Integration {
   onSessionStart = (d: Delivery) => this.send(d);
   onSegments = (d: Delivery) => this.send(d);
   onNotes = (d: Delivery) => this.send(d);
-  onSummary = (d: Delivery) => this.send(d);
+  onSummary = (d: Delivery) => this.send(d.kind === "summary" ? { ...d, summary: overseerSummary(d.summary) } : d);
   onSessionEnd = (d: Delivery) => this.send(d);
 
   private async send(d: Delivery): Promise<void> {

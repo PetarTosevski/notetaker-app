@@ -1,7 +1,8 @@
-import type { Delivery, DeliveryKind, DeliveryView, NotetakerEvent, Session, TranscriptSegment } from "@notetaker/protocol";
+import type { Delivery, DeliveryKind, DeliveryView, NotetakerEvent, Session, SessionRecord, TranscriptSegment } from "@notetaker/protocol";
 import { errorCode, NotetakerError } from "./errors.js";
 import type { NewOutboxRow, OutboxRow, OutboxStore } from "./outbox.js";
 import type { Clock } from "./ports.js";
+import { speakerLabels } from "./speakers.js";
 
 type DeliveryOf<K extends DeliveryKind> = Extract<Delivery, { kind: K }>;
 
@@ -65,6 +66,9 @@ export interface RetryPolicy {
   /** After this many failed attempts a row is given up ("dead"). */
   maxAttempts: number;
 }
+
+/** Lines per delivery when a whole session is sent at once. */
+const SEND_BATCH = 100;
 
 export const DEFAULT_RETRY: RetryPolicy = { baseMs: 5_000, maxMs: 15 * 60_000, maxAttempts: 30 };
 
@@ -144,6 +148,33 @@ export class IntegrationHost {
    *  other side can't end up with it twice (rule 11). */
   async retryDead(id: number): Promise<void> {
     if (!(await this.deps.outbox.revive(id, this.deps.clock.now()))) throw new NotetakerError("DELIVERY_NOT_FOUND");
+    void this.pump();
+  }
+
+  /**
+   * Sends a finished session as it is now: transcript with speaker names,
+   * and the summary. For recordings, whose text comes long after the
+   * session ended, and only when the user asks. Sending again brings a new
+   * summary over; lines the other side already has stay as they are.
+   */
+  async send(integrationId: string, record: SessionRecord): Promise<void> {
+    const integration = this.byId.get(integrationId);
+    if (!integration || !integration.accepts(record.session)) throw new NotetakerError("INTEGRATION_UNKNOWN");
+    const { session, summary } = record;
+    const labels = speakerLabels(record.segments, record.speakers);
+    const segments = record.segments.map((s, i) => ({ ...s, ...(labels[i] !== undefined && { speaker: labels[i].slice(0, 100) }) }));
+    const createdAt = this.deps.clock.now();
+    // Part of every key: a receiver refuses a known key with new contents.
+    const key = (what: string) => `${session.id}:${createdAt}:${what}`;
+    const deliveries: Delivery[] = [];
+    for (let i = 0; i < segments.length; i += SEND_BATCH) {
+      const batch = segments.slice(i, i + SEND_BATCH);
+      deliveries.push({ kind: "segments", idempotencyKey: key(`segments:${batch[0]!.seq}-${batch.at(-1)!.seq}`), session, segments: batch });
+    }
+    if (summary) deliveries.push({ kind: "summary", idempotencyKey: key("summary"), session, summary });
+    deliveries.push({ kind: "session.end", idempotencyKey: key("end"), session });
+    const rows = deliveries.filter((d) => implementsHook(integration, d.kind)).map((delivery) => ({ integrationId, delivery, createdAt }));
+    await this.deps.outbox.add(rows);
     void this.pump();
   }
 

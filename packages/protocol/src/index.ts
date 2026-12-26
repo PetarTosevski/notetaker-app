@@ -457,6 +457,10 @@ export const TranscriptionLogClip = z.object({
   lines: z.array(z.object({ channel: Channel, text: z.string().min(1), startMs: OffsetMs, endMs: OffsetMs, language: LanguageCode.optional() })),
 });
 
+/** Send a finished session to a connected app (desktop UI → main). */
+export const ShareCommand = z.object({ type: z.literal("share.send"), sessionId: Id, integrationId: IntegrationId });
+export type ShareCommand = z.infer<typeof ShareCommand>;
+
 /** Turning an audio or video file into a session (desktop UI → main). The
  *  window converts the file and hands it over in RecordingChunks. */
 export const ImportCommand = z.discriminatedUnion("type", [

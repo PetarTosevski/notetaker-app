@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { errorCode } from "@notetaker/core";
 import { contractSession, describeIntegrationContract } from "@notetaker/core/testing";
 import { PUSH_PATHS, PushConnection, PushRequest, type Delivery } from "@notetaker/protocol";
-import { DualityheartIntegration, formatConnectionCode, HttpPushClient, parseConnectionCode, type Fetch } from "../src/index.js";
+import { DualityheartIntegration, formatConnectionCode, HttpPushClient, parseConnectionCode, type Fetch, overseerSummary } from "../src/index.js";
 
 const conn: PushConnection = { url: "https://happy-otter-123.convex.site", token: "dhn_0123456789abcdef0123" };
 
@@ -156,5 +156,20 @@ describe("connection code", () => {
 
   it("allows plain http on loopback for a local Convex backend", () => {
     expect(PushConnection.safeParse({ url: "http://127.0.0.1:3211", token: conn.token }).success).toBe(true);
+  });
+});
+
+describe("overseerSummary", () => {
+  const summary = { sessionId: "s", keynote: "Key.", overview: "Story.", sections: [{ key: "loot", title: "Loot", items: [] }, { key: "npcs", title: "NPCs", items: [{ text: "Goran", sourceSegmentIds: [] }] }], createdAt: 1 };
+  const chapter = { title: "The mill", firstSeq: 0, lastSeq: 1, startMs: 65_000, endMs: 70_000, brief: "They arrive.", details: [] };
+  it("puts the keynote and the chapters where the Overseer shows them", () => {
+    const s = overseerSummary({ ...summary, chapters: [chapter] });
+    expect(s.overview).toBe("Key.\n\nStory.");
+    expect(s.sections.map((x) => [x.key, x.items[0]?.text])).toEqual([["chapters", "01:05 The mill: They arrive."], ["npcs", "Goran"]]);
+  });
+  it("ends a long overview at a sentence", () => {
+    const { overview } = overseerSummary({ ...summary, overview: "One sentence here. ".repeat(400) });
+    expect(overview.length).toBeLessThanOrEqual(4_000);
+    expect(overview.endsWith("here.…")).toBe(true);
   });
 });

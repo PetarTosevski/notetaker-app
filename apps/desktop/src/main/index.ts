@@ -13,7 +13,7 @@ import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, M
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
 import { patientFetch, WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
-import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
+import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, ShareCommand, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeRecordingSummarizer, createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { DUALITYHEART_ID, DualityheartIntegration, HttpPushClient, parseConnectionCode } from "@notetaker/integration-dualityheart";
 import { IPC, RECORDING_SCHEME, type PartsResult, type RecordingResult, type TrimResult } from "../shared/bridge.js";
@@ -436,6 +436,22 @@ ipcMain.handle(IPC.transcription, async (e, raw: unknown) => {
 ipcMain.handle(IPC.speakers, async (e, raw: unknown) => {
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
   return speakers().handle(raw);
+});
+
+ipcMain.handle(IPC.share, async (e, raw: unknown): Promise<RecordingResult> => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  const parsed = ShareCommand.safeParse(raw);
+  if (!parsed.success) return { ok: false, code: "INPUT_INVALID", message: "" };
+  const record = await sessionStore().get(parsed.data.sessionId);
+  if (!record) return { ok: false, code: "SESSION_NOT_FOUND", message: "" };
+  if (record.segments.length === 0) return { ok: false, code: "TRANSCRIPT_MISSING", message: "" };
+  try {
+    await integrations.send(parsed.data.integrationId, record);
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof NotetakerError) return { ok: false, code: err.code, message: err.message };
+    throw err;
+  }
 });
 
 ipcMain.handle(IPC.import, async (e, raw: unknown) => {

@@ -131,8 +131,8 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   integrations keep working. Renames are appended to `SessionSpeakers`;
   `SpeakerNamer` only suggests. `VoiceBook` keeps voices the user asked to
   remember, and `matchVoices` suggests their names in later sessions
-  (2026-12-26, mnt-2b1.14); its thresholds are not tuned on real sessions yet. Not built yet: delivering these summaries to
-  integrations (mnt-kzr).
+  (2026-12-26, mnt-2b1.14); its thresholds are not tuned on real sessions yet. `IntegrationHost.send` delivers a finished
+  session to an integration when the user asks (2026-12-26, mnt-kzr).
 - **Import:** an existing audio or video file goes through the same processing.
   Built (2026-12-24, mnt-2b1.8): the window converts the file with
   `mediabunny` and hands it over in the same chunks a recording is made of

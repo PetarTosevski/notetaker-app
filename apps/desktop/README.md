@@ -186,6 +186,13 @@ sent, only when you press the button, and it uses your Claude API credits.
 Finished steps are kept in `summary.jsonl`, so trying again after a failure
 doesn't pay for them twice.
 
+## Sending a finished session
+
+**Send to dualityheart** on a session's page sends its transcript, with the
+speakers' names, and its summary to the connected campaign's Overseer tab;
+never the audio. It happens only when you press it. Name the speakers first:
+lines that were sent keep their names. Sending again replaces the summary.
+
 ## Tuning transcription (development)
 
 Three switches, read only by unpackaged builds:

@@ -8,6 +8,7 @@ export const IPC = {
   audio: "notetaker:audio",
   recordingChunk: "notetaker:recording-chunk",
   import: "notetaker:import",
+  share: "notetaker:share",
   importChunk: "notetaker:import-chunk",
   recording: "notetaker:recording",
   attach: "notetaker:attach",
@@ -86,6 +87,8 @@ export interface NotetakerBridge {
   trimOptions(sessionId: string): Promise<TrimResult>;
   /** Chooses the stretch by hand; null = everything. */
   setTrim(sessionId: string, trim: Trim | null): Promise<TrimResult>;
+  /** A ShareCommand: resolves once it is queued for sending. */
+  share(command: unknown): Promise<RecordingResult>;
   /** An ImportCommand; the session is the one being filled. */
   import(command: unknown): Promise<CommandResult>;
   /** A RecordingChunk of the file being imported. */
