@@ -9,9 +9,9 @@ import { promisify } from "node:util";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, powerSaveBlocker, protocol, safeStorage, shell, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, Notification, powerSaveBlocker, protocol, safeStorage, shell, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
-import { WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
+import { patientFetch, WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
 import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeRecordingSummarizer, createClaudeSummarizer } from "@notetaker/summarizer-claude";
@@ -73,6 +73,25 @@ function keepAwake(reason: "recording" | "transcription" | "speakers", on: boole
     powerSaveBlocker.stop(awake);
     awake = undefined;
   }
+}
+
+/** A Windows notification when a job of hours ends, well or not. Nothing
+ *  when the user stopped it. */
+const jobsRunning = new Set<string>();
+function tellWhenOver(job: string, status: { state: string; lastError?: string | undefined }, ready: string, stopped: string): void {
+  if (status.state === "running") {
+    jobsRunning.add(job);
+    return;
+  }
+  if (!jobsRunning.delete(job)) return;
+  if (status.lastError === undefined && status.state !== "done") return;
+  const failed = status.lastError !== undefined;
+  const note = new Notification({ title: failed ? stopped : ready, body: failed ? "What is done so far is saved. Open Notetaker to continue." : "Open Notetaker to see it.", ...(failed && { timeoutType: "never" as const }) });
+  note.on("click", () => {
+    win?.show();
+    win?.focus();
+  });
+  note.show();
 }
 
 const eventListeners = new Set<(event: NotetakerEvent) => void>();
@@ -326,12 +345,13 @@ const transcription = () =>
       // few slow cores, which made this take twice as long (2026-12-26).
       const batchServer = new WhisperServerProcess({ binary: install.binary, model: install.model, threads: availableParallelism() });
       await batchServer.start();
-      const client = new WhisperServerClient({ baseUrl: batchServer.baseUrl, timeoutMs: BATCH_CLIP_TIMEOUT_MS });
+      const client = new WhisperServerClient({ baseUrl: batchServer.baseUrl, timeoutMs: BATCH_CLIP_TIMEOUT_MS, fetch: patientFetch });
       return { transcriber: new WhisperBatchTranscriber(client, modelName(install.model)), close: () => batchServer.stop() };
     },
     delay: (ms) => new Promise((r) => setTimeout(r, ms)),
     publish: (status) => {
       keepAwake("transcription", status.state === "running");
+      tellWhenOver("transcription", status, "The transcript is ready", "The transcription stopped");
       if (win && !win.isDestroyed()) win.webContents.send(IPC.transcriptionStatus, status);
     },
     warn: (m) => console.warn(m),
@@ -357,6 +377,7 @@ const speakers = () =>
     delay: (ms) => new Promise((r) => setTimeout(r, ms)),
     publish: (status) => {
       keepAwake("speakers", status.state === "running");
+      tellWhenOver("speakers", status, "The speakers are found", "Finding the speakers stopped");
       if (win && !win.isDestroyed()) win.webContents.send(IPC.speakersStatus, status);
     },
     warn: (m) => console.warn(m),

@@ -7,3 +7,4 @@ export * from "./streaming.js";
 export * from "./transcriber.js";
 export * from "./wav.js";
 export * from "./batch.js";
+export * from "./patient-fetch.js";
