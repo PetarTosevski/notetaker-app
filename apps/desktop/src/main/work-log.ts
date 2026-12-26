@@ -1,4 +1,4 @@
-import { open, readFile } from "node:fs/promises";
+import { open, readFile, rename } from "node:fs/promises";
 import type { z } from "zod";
 import type { DoneClip } from "@notetaker/core";
 import { SummaryLogHeader, SummaryLogStep, TranscriptionLogClip, TranscriptionLogHeader, VoiceLogBlock, VoiceLogHeader } from "@notetaker/protocol";
@@ -31,6 +31,12 @@ class WorkLog<Header, Item> {
       return parsed.success ? [parsed.data] : [];
     });
     return { header: header.data, items };
+  }
+
+  /** Replaces the log as a whole: the old one stays until the new is complete. */
+  async replace(path: string, header: Header, items: readonly Item[]): Promise<void> {
+    await write(`${path}.tmp`, "w", [header, ...items].map((x) => `${JSON.stringify(x)}\n`).join(""));
+    await rename(`${path}.tmp`, path);
   }
 
   /** Opens a log to add to. Work made in another way (model, languages) is

@@ -6,6 +6,7 @@ import {
   transcribeRecording,
   type BatchTranscriber,
   type Clock,
+  type RecordingSource,
   type SessionStore,
   type TranscriptLine,
 } from "@notetaker/core";
@@ -20,6 +21,8 @@ const WAIT_MS = 5_000;
 /** Audio to have gone through before the speed says anything. */
 const ESTIMATE_AFTER_MS = 60_000;
 const ESTIMATE_CLIPS = 20;
+/** Times in a file and in its decoded audio can differ by a little. */
+const CUT_SLACK_MS = 1_000;
 /** Suggested when neither the session nor earlier work names a language. */
 const SUGGESTED = ["mk"];
 
@@ -124,6 +127,9 @@ export class TranscriptionService {
     this.job = job;
     let work: { record: SessionRecord; parts: RecordingPart[] };
     try {
+      // Shown from the first moment: a bar at 0 looks like lost work.
+      const before = await this.saved(sessionId);
+      if (before) Object.assign(job, before);
       work = await this.usable(sessionId);
     } catch (e) {
       this.job = undefined;
@@ -151,6 +157,18 @@ export class TranscriptionService {
     return { record, parts };
   }
 
+  /** How far earlier runs got; undefined when there is nothing yet. */
+  private async saved(sessionId: string): Promise<{ progress: number; doneMs: number; totalMs: number } | undefined> {
+    const session = (await this.deps.store.get(sessionId))?.session;
+    const log = await clipLog.read(this.logPath(sessionId));
+    if (!session || !log) return undefined;
+    const trim = (await this.deps.recordings.trim(sessionId)) ?? undefined;
+    const parts = recordingSource(session, await this.parts(sessionId), () => "", (webm) => this.deps.decode(webm), trim).parts;
+    const totalMs = parts.reduce((n, p) => n + p.durationMs, 0);
+    const doneMs = Math.min(totalMs, log.items.reduce((n, c) => n + c.endMs - c.startMs, 0));
+    return totalMs > 0 ? { progress: doneMs / totalMs, doneMs, totalMs } : undefined;
+  }
+
   /** Complete parts; none while the session is still being recorded. */
   private async parts(sessionId: string): Promise<RecordingPart[]> {
     if (this.deps.activeSessionId() === sessionId) return [];
@@ -170,6 +188,8 @@ export class TranscriptionService {
     job.close = () => engine.close();
     try {
       if (job.stopped) return;
+      const source = recordingSource(session, parts, (p) => this.deps.recordings.path(session.id, p), (webm) => this.deps.decode(webm), trim);
+      await this.keepAcrossTrim(session.id, source, trim);
       const log = await clipLog.open(this.logPath(session.id), { schemaVersion: 1, engine: engine.transcriber.id, model: job.model, languages: job.languages, ...(trim && { trim }) });
       job.phase = "transcribe";
       this.publishProgress(job);
@@ -177,7 +197,7 @@ export class TranscriptionService {
        *  else the laptop is doing. */
       const timed: { at: number; doneMs: number }[] = [];
       const lines = await transcribeRecording({
-        source: recordingSource(session, parts, (p) => this.deps.recordings.path(session.id, p), (webm) => this.deps.decode(webm), trim),
+        source,
         transcriber: engine.transcriber,
         log,
         languages: job.languages,
@@ -187,8 +207,9 @@ export class TranscriptionService {
           if (timed.length === 0) timed.push({ at: this.deps.clock.now(), doneMs: job.doneMs });
         },
         onProgress: (done, total) => {
-          job.progress = total === 0 ? 1 : done / total;
-          job.doneMs = done;
+          // Reading back over finished clips is no step backwards.
+          job.doneMs = Math.max(job.doneMs, done);
+          job.progress = total === 0 ? 1 : Math.min(1, job.doneMs / total);
           job.totalMs = total;
           const [first] = timed;
           if (first) {
@@ -204,6 +225,20 @@ export class TranscriptionService {
     } finally {
       await engine.close();
     }
+  }
+
+  /** Another end for the same start: the clips up to there are still right,
+   *  and can be hours of work. Only clips cut short by the old end, or
+   *  reaching past the new one, are done again. */
+  private async keepAcrossTrim(sessionId: string, source: RecordingSource, trim: Trim | undefined): Promise<void> {
+    const path = this.logPath(sessionId);
+    const log = await clipLog.read(path);
+    if (!log || JSON.stringify(log.header.trim) === JSON.stringify(trim)) return;
+    if ((log.header.trim?.startMs ?? 0) !== (trim?.startMs ?? 0)) return;
+    const end = Math.min(log.header.trim?.endMs ?? Infinity, trim?.endMs ?? Infinity);
+    const startOf = new Map(source.parts.map((p) => [p.id, p.startMs]));
+    const kept = log.items.filter((c) => (startOf.get(c.partId) ?? Infinity) + c.endMs < end - CUT_SLACK_MS);
+    await clipLog.replace(path, { ...log.header, trim }, kept);
   }
 
   /** Writes the transcript. Ids and order come from the finished work log,

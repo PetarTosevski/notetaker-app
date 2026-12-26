@@ -116,6 +116,26 @@ describe("TranscriptionService", () => {
     expect(new Set(segments.map((s) => s.startMs)).size).toBe(segments.length);
   });
 
+  it("keeps the finished work when only the end is changed", async () => {
+    let trim = { startMs: 0, endMs: 80_000 };
+    const over = { decideTrim: async () => trim };
+    const first = await setup(new Scripted((n) => { if (n > 2) throw new Error("down"); }), over);
+    await first.service.handle(start);
+    await first.service.idle();
+    trim = { startMs: 0, endMs: 200_000 };
+    const again = new Scripted();
+    const second = await setup(again, over);
+    await second.service.handle(start);
+    await second.service.idle();
+    const { segments } = (await second.store.get("ses_1"))!;
+    expect(segments.length).toBe(again.calls + 2);
+    expect(segments.some((s) => s.startMs === 100_000)).toBe(true);
+    // The bar never goes back to 0 for work that is saved.
+    const shown = second.published.filter((s) => s.state === "running").map((s) => s.progress);
+    expect(shown[0]).toBeGreaterThan(0.2);
+    expect([...shown].sort((a, b) => a - b)).toEqual(shown);
+  });
+
   it("starts over when the language changes", async () => {
     const first = await setup(new Scripted((n) => { if (n > 1) throw new Error("down"); }));
     await first.service.handle(start);
