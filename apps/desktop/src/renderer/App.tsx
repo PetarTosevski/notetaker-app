@@ -1,4 +1,4 @@
-import { NO_STT_ENGINE, systemClock, type NotetakerErrorCode } from "@notetaker/core";
+import { ForgottenWatch, NO_STT_ENGINE, systemClock, type NotetakerErrorCode } from "@notetaker/core";
 import type { Channel, RecordingChunk, SettingsView } from "@notetaker/protocol";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { HistoryPage } from "./HistoryPage.js";
@@ -30,6 +30,9 @@ export function App() {
   /** Open captures: the mic, plus call audio when the session records it. */
   const mic = useRef<Capture | undefined>(undefined);
   const [meters, setMeters] = useState<Partial<Record<Channel, ChannelMeter>>>({});
+  /** Notices when everybody left and nobody pressed Stop. */
+  const watch = useRef<ForgottenWatch | undefined>(undefined);
+  const [forgotten, setForgotten] = useState<"asking" | "stop-quiet" | "stop-slept">();
   const transcript = useRef<HTMLElement>(null);
   const [follow, setFollow] = useState<Follow>(FOLLOWING);
   const [tab, setTab] = useState<"transcript" | "notes">("transcript");
@@ -74,7 +77,12 @@ export function App() {
   statusRef.current = state.status;
   useEffect(() => {
     if (state.status === "paused") void mic.current?.pause();
-    else if (state.status === "recording") mic.current?.resume();
+    else if (state.status === "recording") {
+      // A pause is no quiet, and no sleep either.
+      watch.current?.stillHere(systemClock.now());
+      mic.current?.resume();
+    }
+    if (state.status === "paused") setForgotten(undefined);
   }, [state.status]);
 
   const sessionId = state.session?.id;
@@ -128,6 +136,9 @@ export function App() {
           const at = systemClock.now();
           if (peak > SILENCE_PEAK) heardAt = at;
           patch({ peak, silent: at - heardAt > SILENCE_WARN_MS });
+          // People on the call count as well as people in the room.
+          if (channel === "system") callPeak = peak;
+          else checkForgotten(Math.max(peak, callPeak), at);
         },
         ...(liveTranscript && {
           onPcm: (samples: Int16Array<ArrayBuffer>) => window.notetaker.pushAudio({ channel, sampleRate: CAPTURE_RATE, samples }),
@@ -135,6 +146,9 @@ export function App() {
       };
     };
     setMeters({});
+    setForgotten(undefined);
+    watch.current = new ForgottenWatch(systemClock.now());
+    let callPeak = 0;
     let micCapture: Capture;
     try {
       // Live transcription keeps the processing it was tuned with.
@@ -174,6 +188,22 @@ export function App() {
     if (!liveRef.current) return void both.stop();
     mic.current = both;
     if (statusRef.current === "paused") void both.pause();
+  }
+
+  function checkForgotten(peak: number, at: number) {
+    const w = watch.current;
+    if (!w || statusRef.current !== "recording") return;
+    const action = w.level(peak, at);
+    if (action === "remind") {
+      setForgotten("asking");
+      new Notification("Still recording?", { body: "Nobody has talked for 15 minutes. Notetaker stops by itself after 45." });
+    } else if (action !== "none") {
+      watch.current = undefined;
+      setForgotten(action);
+      void stopRef.current();
+    } else if (!w.quiet) {
+      setForgotten((f) => (f === "asking" ? undefined : f));
+    }
   }
 
   /** Shows a capture problem while it lasts. */
@@ -224,6 +254,10 @@ export function App() {
       setBusy(false);
     }
   }
+
+  // The capture outlives a render: it has to stop the session as it is now.
+  const stopRef = useRef(() => send("session.stop"));
+  stopRef.current = () => send("session.stop");
 
   const error = localError ?? state.error;
   const partials = Object.values(state.partials);
@@ -364,6 +398,31 @@ export function App() {
         </div>
       )}
 
+
+      {forgotten === "asking" && live && (
+        <div className="banner" role="alert">
+          Still recording? Nobody has talked for a while. The recording stops by itself after 45 quiet minutes.
+          <button
+            onClick={() => {
+              watch.current?.stillHere(systemClock.now());
+              setForgotten(undefined);
+            }}
+          >
+            Keep recording
+          </button>
+          <button className="danger" onClick={() => void send("session.stop")}>
+            Stop
+          </button>
+        </div>
+      )}
+      {(forgotten === "stop-quiet" || forgotten === "stop-slept") && !live && (
+        <div className="banner" role="status">
+          {forgotten === "stop-slept" ? "The recording was stopped because the laptop had been asleep." : "The recording was stopped because nobody had talked for 45 minutes."} Everything up to then is saved.
+          <button className="link" onClick={() => setForgotten(undefined)}>
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className={`banner ${error.fatal ? "fatal" : ""}`} role="alert">

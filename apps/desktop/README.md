@@ -123,6 +123,14 @@ decoders), as a stream, so long files are fine.
 
 On a finished session, a line's time plays the recording from there.
 
+## Forgotten recordings
+
+When nobody has talked for 15 minutes the app asks "Still recording?", and
+after 45 quiet minutes it stops by itself. It also stops when the laptop
+wakes after 20 minutes or more of sleep. Quiet is judged against how loud
+that session usually is, and never before people have talked for some
+minutes. A pause doesn't count.
+
 ## Leaving out dead time
 
 When a recording is opened, the app listens to a few seconds of every half
@@ -135,7 +143,7 @@ itself is never changed.
 ## Transcribing a recording
 
 Open a finished session and press **Transcribe recording**. The job runs
-whisper.cpp at low priority and can take longer than the session itself.
+whisper.cpp and can take longer than the session itself.
 **Stop**, quitting or a crash keeps the finished clips
 (`transcription.jsonl` next to the audio), and **Continue transcribing** goes
 on from there; another language starts over. While a session is being

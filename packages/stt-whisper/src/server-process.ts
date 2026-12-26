@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
-import { constants, setPriority } from "node:os";
 import { dirname } from "node:path";
 
 export interface WhisperServerProcessOptions {
@@ -9,8 +8,6 @@ export interface WhisperServerProcessOptions {
   /** Path to a ggml model file. */
   model: string;
   threads?: number;
-  /** Let other programs go first (long background jobs). */
-  lowPriority?: boolean;
   /** How long model loading may take. */
   startupTimeoutMs?: number;
   /** Server log lines. Off by default: the server echoes transcripts (rule S5). */
@@ -59,13 +56,6 @@ export class WhisperServerProcess {
       windowsHide: true,
     });
     this.child = child;
-    if (this.opts.lowPriority && child.pid !== undefined) {
-      try {
-        setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
-      } catch {
-        // it only runs at normal priority then
-      }
-    }
     const log = this.opts.onLog;
     for (const s of [child.stdout, child.stderr]) {
       s?.setEncoding("utf8");

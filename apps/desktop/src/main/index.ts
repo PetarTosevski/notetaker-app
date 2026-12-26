@@ -322,7 +322,9 @@ const transcription = () =>
     open: async (languages) => {
       const install = locateBatchWhisper({ dir: join(app.getPath("userData"), "whisper"), platform: process.platform, env: app.isPackaged ? {} : process.env, exists: existsSync }, languages);
       if (!install) throw new NotetakerError("STT_ENGINE_MISSING");
-      const batchServer = new WhisperServerProcess({ binary: install.binary, model: install.model, threads: availableParallelism(), lowPriority: true });
+      // Normal priority: Windows keeps a low-priority background process on a
+      // few slow cores, which made this take twice as long (2026-12-26).
+      const batchServer = new WhisperServerProcess({ binary: install.binary, model: install.model, threads: availableParallelism() });
       await batchServer.start();
       const client = new WhisperServerClient({ baseUrl: batchServer.baseUrl, timeoutMs: BATCH_CLIP_TIMEOUT_MS });
       return { transcriber: new WhisperBatchTranscriber(client, modelName(install.model)), close: () => batchServer.stop() };
@@ -544,10 +546,12 @@ void app.whenReady().then(async () => {
       ? null
       : Menu.buildFromTemplate([{ label: "Develop", submenu: [{ role: "toggleDevTools" }, { role: "reload", accelerator: "F5" }] }]),
   );
-  // Only the microphone (and, through the handler below, system audio), and only for our window.
+  // Windows shows notifications only from an app with an id.
+  if (process.platform === "win32") app.setAppUserModelId(app.isPackaged ? "app.notetaker.desktop" : process.execPath);
+  // Only the microphone, notifications (and, through the handler below, system audio), and only for our window.
   electronSession.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
     const audioOnly = permission === "media" && (details as { mediaTypes?: string[] }).mediaTypes?.every((t) => t === "audio");
-    callback(wc === win?.webContents && (audioOnly === true || (SYSTEM_AUDIO && permission === "display-capture")));
+    callback(wc === win?.webContents && (audioOnly === true || permission === "notifications" || (SYSTEM_AUDIO && permission === "display-capture")));
   });
   // Call audio: getDisplayMedia answered with Windows loopback audio. A
   // screen source is required by the API; the renderer stops that track.
