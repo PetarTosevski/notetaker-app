@@ -19,9 +19,10 @@ export class WhisperBatchTranscriber implements BatchTranscriber {
 
   async transcribe(clip: BatchClip): Promise<ClipLine[]> {
     const durationMs = Math.floor((clip.samples.length / BATCH_SAMPLE_RATE) * 1000);
+    const prompt = promptFor(clip);
     const result = await transcribeInLanguages(
       this.transcriber,
-      { wav: encodeWav(clip.samples, BATCH_SAMPLE_RATE), durationMs, ...(clip.previousText !== undefined && { prompt: clip.previousText }) },
+      { wav: encodeWav(clip.samples, BATCH_SAMPLE_RATE), durationMs, ...(prompt !== "" && { prompt }) },
       clip.languages,
     );
     const language = result.language !== undefined ? { language: result.language } : {};
@@ -31,6 +32,18 @@ export class WhisperBatchTranscriber implements BatchTranscriber {
     }
     return toLines(pieces, findPauses(clip.samples), durationMs).map((l) => ({ ...l, ...language }));
   }
+}
+
+/** Whisper reads at most 224 tokens of prompt and drops the start of a longer
+ *  one, which is where the glossary is. Cyrillic takes about a token per two
+ *  characters, so the text before the clip gives way. */
+const MAX_PROMPT_CHARS = 400;
+
+function promptFor({ glossary = [], previousText = "" }: BatchClip): string {
+  if (glossary.length === 0) return previousText;
+  const words = `${glossary.join(", ")}.`;
+  const room = MAX_PROMPT_CHARS - words.length - 1;
+  return room > 0 && previousText !== "" ? `${words} ${previousText.slice(-room)}` : words;
 }
 
 export interface Pause {

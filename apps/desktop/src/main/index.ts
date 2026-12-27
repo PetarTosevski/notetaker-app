@@ -339,6 +339,10 @@ const transcription = () =>
     activeSessionId: () => controller.activeSessionId,
     isBusy: () => speakerService?.isRunning ?? false,
     decideTrim: (id) => trims().decide(id),
+    glossary: {
+      load: async () => (await preferences().load())?.glossary ?? [],
+      save: async (glossary) => void (await preferences().update({ glossary })),
+    },
     clock: systemClock,
     decode: (webm) => decoder.decode(webm),
     locate: (languages) => {

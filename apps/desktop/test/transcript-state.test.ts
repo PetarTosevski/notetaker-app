@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { NotetakerEvent, Session } from "@notetaker/protocol";
 import { errorCopy, micErrorCode } from "../src/renderer/errors.js";
-import { formatOffset, initialTranscript, parseLanguages, reduceTranscript } from "../src/renderer/transcript-state.js";
+import { formatOffset, initialTranscript, parseGlossary, parseLanguages, reduceTranscript } from "../src/renderer/transcript-state.js";
 
 const session: Session = {
   id: "ses_1",
@@ -78,6 +78,11 @@ describe("helpers", () => {
   it("parses a language list", () => {
     expect(parseLanguages("")).toEqual([]);
     expect(parseLanguages(" mk, EN  en,de ")).toEqual(["mk", "en", "de"]);
+  });
+
+  it("parses names with spaces in them, once each", () => {
+    expect(parseGlossary(" , ")).toEqual([]);
+    expect(parseGlossary("Ана,  Black   Mire;Ана\nБитола")).toEqual(["Ана", "Black Mire", "Битола"]);
   });
 
   it("has copy for every code the UI shows, and a fallback", () => {

@@ -1,9 +1,9 @@
-import type { TranscriptionStatus } from "@notetaker/protocol";
+import { Glossary, GLOSSARY_MAX_CHARS, type TranscriptionStatus } from "@notetaker/protocol";
 import { useEffect, useState } from "react";
 import { errorCopy } from "./errors.js";
 import { formatDuration } from "./sessions.js";
 import { TrimPanel } from "./TrimPanel.js";
-import { parseLanguages } from "./transcript-state.js";
+import { parseGlossary, parseLanguages } from "./transcript-state.js";
 
 interface Props {
   sessionId: string;
@@ -18,6 +18,7 @@ interface Props {
 export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone }: Props) {
   const [status, setStatus] = useState<TranscriptionStatus>();
   const [languages, setLanguages] = useState<string>();
+  const [names, setNames] = useState<string>();
   /** Audio in the chosen stretch, once known. */
   const [chosenMs, setChosenMs] = useState<number>();
   const [error, setError] = useState<string>();
@@ -78,19 +79,22 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone }: Pro
   }
 
   const text = languages ?? status.languages.join(", ");
+  const namesText = names ?? (status.glossary ?? []).join(", ");
+  const glossary = parseGlossary(namesText);
+  const tooLong = !Glossary.safeParse(glossary).success;
   const problem = error ?? (status.lastError !== undefined ? errorCopy(status.lastError) : undefined);
   return (
     <form
       className="transcription"
       onSubmit={(e) => {
         e.preventDefault();
-        void send({ type: "transcription.start", sessionId, languages: parseLanguages(text) });
+        void send({ type: "transcription.start", sessionId, languages: parseLanguages(text), glossary });
       }}
     >
       {problem && <p role="alert" className="warn">{problem}</p>}
       <TrimPanel sessionId={sessionId} startedAt={startedAt} onPlay={onPlay} onChosen={setChosenMs} />
       <div className="transcribe-row">
-        <button type="submit" className="primary">
+        <button type="submit" className="primary" disabled={tooLong}>
           {status.state === "partial" ? `Continue transcribing (${percent}%)` : chosenMs === undefined ? "Transcribe" : `Transcribe ${formatDuration(chosenMs)}`}
         </button>
         <label>
@@ -98,6 +102,16 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone }: Pro
           <input className="mono" value={text} placeholder="auto" title="Main language first, for example mk. Changing it starts over." onChange={(e) => setLanguages(e.target.value)} />
         </label>
       </div>
+      <label className="glossary">
+        <span className="muted small">Names and unusual words, with commas between them</span>
+        <input value={namesText} placeholder="People, places, terms" aria-invalid={tooLong} onChange={(e) => setNames(e.target.value)} />
+      </label>
+      {tooLong && (
+        <p role="alert" className="warn">
+          The list is too long. Keep it under {GLOSSARY_MAX_CHARS} characters, with the words it gets wrong most.
+        </p>
+      )}
+      {status.state === "partial" && <p className="muted small">Changed names count from here on; what is already transcribed stays.</p>}
       <p className="muted small">Runs on this laptop, and can take longer than what it transcribes.</p>
     </form>
   );

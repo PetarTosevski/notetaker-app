@@ -149,6 +149,10 @@ whisper.cpp and can take longer than the session itself.
 on from there; another language starts over. While a session is being
 recorded the job waits.
 
+**Names and unusual words** is a short list (240 characters) that Whisper sees
+before each clip, so it spells people, places and terms your way. It is one
+list for all sessions. Changing it affects only clips not yet transcribed.
+
 The best installed model for the first language is used. For Macedonian that
 is the BuzzASR fine-tune, which can't be downloaded in the app yet: put
 `ggml-buzzasr-mk-large-v3-q8_0.bin` (made with

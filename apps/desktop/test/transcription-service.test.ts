@@ -2,7 +2,7 @@ import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BatchTranscriber } from "@notetaker/core";
+import type { BatchClip, BatchTranscriber } from "@notetaker/core";
 import { TranscriptionStatus, type Session } from "@notetaker/protocol";
 import { FileSessionStore } from "../src/main/file-session-store.js";
 import { RecordingStore } from "../src/main/recording-store.js";
@@ -20,9 +20,11 @@ const session: Session = { id: "ses_1", title: "Game", profile: "ttrpg-session",
 class Scripted implements BatchTranscriber {
   readonly id = "fake";
   calls = 0;
+  readonly heard: BatchClip[] = [];
   /** Runs before the nth clip is answered. */
   constructor(private readonly on: (n: number) => void | Promise<void> = () => undefined) {}
-  async transcribe() {
+  async transcribe(clip: BatchClip) {
+    this.heard.push(clip);
     await this.on(++this.calls);
     return [{ text: `Line ${this.calls}`, startMs: 0, endMs: 1_000, language: "mk" }];
   }
@@ -40,6 +42,7 @@ async function setup(transcriber: BatchTranscriber, over: Partial<TranscriptionS
   const published: TranscriptionStatus[] = [];
   let open = 0;
   let time = 0;
+  let glossary: string[] = [];
   const service = new TranscriptionService({
     root,
     recordings,
@@ -47,6 +50,7 @@ async function setup(transcriber: BatchTranscriber, over: Partial<TranscriptionS
     activeSessionId: () => undefined,
     isBusy: () => false,
     decideTrim: async () => null,
+    glossary: { load: async () => glossary, save: async (terms) => void (glossary = terms) },
     clock: { now: () => (time += 10_000) },
     // One block of the fixture is 60 ms; loud, so no clip counts as silent.
     decode: async (webm) => new Int16Array(countBlocks(webm) * 960).fill(5_000),
@@ -134,6 +138,24 @@ describe("TranscriptionService", () => {
     const shown = second.published.filter((s) => s.state === "running").map((s) => s.progress);
     expect(shown[0]).toBeGreaterThan(0.2);
     expect([...shown].sort((a, b) => a - b)).toEqual(shown);
+  });
+
+  it("uses and remembers a new glossary without redoing finished clips", async () => {
+    let saved = ["Ана"];
+    const over = { glossary: { load: async () => saved, save: async (terms: string[]) => void (saved = terms) } };
+    const old = new Scripted((n) => { if (n > 2) throw new Error("down"); });
+    const first = await setup(old, over);
+    await first.service.handle(start);
+    await first.service.idle();
+    expect(old.heard[0]).toMatchObject({ glossary: ["Ана"] });
+    const again = new Scripted();
+    const second = await setup(again, over);
+    await second.service.handle({ ...start, glossary: ["Black Mire"] });
+    await second.service.idle();
+    expect(again.heard.every((c) => c.glossary?.[0] === "Black Mire")).toBe(true);
+    expect((await second.store.get("ses_1"))!.segments).toHaveLength(again.calls + 2);
+    expect(await second.service.handle(status)).toMatchObject({ status: { glossary: ["Black Mire"] } });
+    expect(await second.service.handle({ ...start, glossary: Array(30).fill("a long name") })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
   });
 
   it("starts over when the language changes", async () => {

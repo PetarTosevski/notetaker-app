@@ -52,6 +52,18 @@ describe("WhisperBatchTranscriber", () => {
     expect(fake.requests[0]).toMatchObject({ language: "mk", prompt: "Претходно" });
   });
 
+  it("puts the glossary first and never lets earlier text push it out", async () => {
+    const fake = new FakeTranscriber([{ text: "а" }, { text: "б" }]);
+    const whisper = new WhisperBatchTranscriber(fake);
+    const glossary = ["Мирјана", "Black Mire"];
+    await whisper.transcribe({ samples: tone(1_000), languages: ["mk"], glossary });
+    expect(fake.requests[0]!.prompt).toBe("Мирјана, Black Mire.");
+    await whisper.transcribe({ samples: tone(1_000), languages: ["mk"], glossary, previousText: `${"x".repeat(900)} крај` });
+    const { prompt } = fake.requests[1]!;
+    expect(prompt).toMatch(/^Мирјана, Black Mire\. x+ крај$/);
+    expect(prompt!.length).toBeLessThanOrEqual(400);
+  });
+
   it("returns nothing when nothing was said", async () => {
     expect(await new WhisperBatchTranscriber(new FakeTranscriber([{ text: "" }])).transcribe({ samples: tone(1_000), languages: [] })).toEqual([]);
   });

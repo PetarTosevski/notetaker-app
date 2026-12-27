@@ -379,3 +379,4 @@ button kbd { font-weight: 500; opacity: 0.85; }
 .transcribe-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .transcribe-row label { display: flex; align-items: center; gap: 8px; }
 .transcribe-row input { width: 110px; }
+.glossary { display: flex; flex-direction: column; gap: 4px; }

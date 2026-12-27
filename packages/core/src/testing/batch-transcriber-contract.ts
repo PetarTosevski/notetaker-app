@@ -31,6 +31,11 @@ export function describeBatchTranscriberContract(name: string, fixture: BatchTra
       }
     });
 
+    it("takes a glossary and earlier text as hints: they are not in the result by themselves", async () => {
+      const lines = await fixture.make().transcribe({ samples: fixture.speech, languages: [], glossary: ["Zyxwolf"], previousText: "Qvortex" });
+      expect(lines.map((l) => l.text).join(" ")).not.toMatch(/Zyxwolf|Qvortex/);
+    });
+
     it("rejects when the backend fails, instead of returning no text", async () => {
       await expect(fixture.makeFailing().transcribe({ samples: fixture.speech, languages: [] })).rejects.toThrow();
     });

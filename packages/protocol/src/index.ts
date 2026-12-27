@@ -357,12 +357,21 @@ export const WhisperStatus = z.object({
 });
 export type WhisperStatus = z.infer<typeof WhisperStatus>;
 
+/** Names and words the speech model should know how to write. Whisper reads
+ *  only a short text before each clip, so the whole list has to stay short. */
+export const GLOSSARY_MAX_CHARS = 240;
+export const Glossary = z
+  .array(z.string().trim().min(1).max(60))
+  .max(60)
+  .refine((terms) => terms.join(", ").length <= GLOSSARY_MAX_CHARS, "glossary too long");
+
 /** preferences.json in the app's data folder: choices the user made in
  *  Settings (rule D2: readers dispatch on schemaVersion). */
 export const PreferencesFile = z.discriminatedUnion("schemaVersion", [
   z.object({ schemaVersion: z.literal(1), whisperModel: WhisperModelId.optional(),
     theme: z.enum(["system", "light", "dark"]).optional(),
     backgroundShortcuts: z.boolean().optional(),
+    glossary: Glossary.optional(),
   }),
 ]);
 export type PreferencesFile = z.infer<typeof PreferencesFile>;
@@ -600,6 +609,8 @@ export const TranscriptionStatus = z.object({
   model: z.string().nullable(),
   /** The languages it continues with, or a suggestion for the start. */
   languages: SessionLanguages,
+  /** The saved names and words, while it isn't running. */
+  glossary: Glossary.optional(),
   /** Code of the last failure, until the next attempt. */
   lastError: z.string().optional(),
 });
@@ -607,8 +618,9 @@ export type TranscriptionStatus = z.infer<typeof TranscriptionStatus>;
 
 export const TranscriptionCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("transcription.status"), sessionId: Id }),
-  /** Start, or continue where it stopped. */
-  z.object({ type: z.literal("transcription.start"), sessionId: Id, languages: SessionLanguages }),
+  /** Start, or continue where it stopped. A glossary replaces the saved one;
+   *  clips that are finished stay as they are. */
+  z.object({ type: z.literal("transcription.start"), sessionId: Id, languages: SessionLanguages, glossary: Glossary.optional() }),
   z.object({ type: z.literal("transcription.stop"), sessionId: Id }),
 ]);
 export type TranscriptionCommand = z.infer<typeof TranscriptionCommand>;

@@ -87,6 +87,15 @@ export function parseLanguages(input: string): string[] {
   return [...new Set(codes)];
 }
 
+/** Names and words typed with commas or on lines of their own: "Ана, Black Mire". */
+export function parseGlossary(input: string): string[] {
+  const terms = input
+    .split(/[,;\n]+/)
+    .map((t) => t.replace(/\s+/g, " ").trim())
+    .filter((t) => t !== "");
+  return [...new Set(terms)];
+}
+
 /** A moment of a session as the time of day: "00:27". */
 export function clockTime(startedAt: number, offsetMs: number): string {
   const d = new Date(startedAt + offsetMs);

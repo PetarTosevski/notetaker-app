@@ -36,6 +36,8 @@ export interface TranscriptionServiceDeps {
   activeSessionId(): string | undefined;
   /** Which stretch to transcribe; finds it when nobody chose. */
   decideTrim(sessionId: string): Promise<Trim | null>;
+  /** Names and words for the speech model, shared by all sessions. */
+  glossary: { load(): Promise<string[]>; save(terms: string[]): Promise<void> };
   clock: Clock;
   /** Another long job is using the computer. */
   isBusy(): boolean;
@@ -85,7 +87,7 @@ export class TranscriptionService {
         case "transcription.status":
           break;
         case "transcription.start":
-          await this.start(command.sessionId, command.languages);
+          await this.start(command.sessionId, command.languages, command.glossary);
           break;
         case "transcription.stop":
           if (this.job?.sessionId === command.sessionId) await this.shutdown();
@@ -118,7 +120,7 @@ export class TranscriptionService {
 
   // ------------------------------------------------------------- internals
 
-  private async start(sessionId: string, languages: string[]): Promise<void> {
+  private async start(sessionId: string, languages: string[], glossary: string[] | undefined): Promise<void> {
     if (this.job || this.deps.isBusy()) throw new NotetakerError("TRANSCRIPTION_BUSY");
     const found = this.deps.locate(languages);
     if (!found) throw new NotetakerError("STT_ENGINE_MISSING");
@@ -131,6 +133,7 @@ export class TranscriptionService {
       const before = await this.saved(sessionId);
       if (before) Object.assign(job, before);
       work = await this.usable(sessionId);
+      if (glossary) await this.deps.glossary.save(glossary);
     } catch (e) {
       this.job = undefined;
       throw e;
@@ -188,6 +191,7 @@ export class TranscriptionService {
     job.close = () => engine.close();
     try {
       if (job.stopped) return;
+      const glossary = await this.deps.glossary.load();
       const source = recordingSource(session, parts, (p) => this.deps.recordings.path(session.id, p), (webm) => this.deps.decode(webm), trim);
       await this.keepAcrossTrim(session.id, source, trim);
       const log = await clipLog.open(this.logPath(session.id), { schemaVersion: 1, engine: engine.transcriber.id, model: job.model, languages: job.languages, ...(trim && { trim }) });
@@ -201,6 +205,7 @@ export class TranscriptionService {
         transcriber: engine.transcriber,
         log,
         languages: job.languages,
+        glossary,
         beforeClip: async () => {
           while (!job.stopped && this.deps.activeSessionId() !== undefined) await this.deps.delay(WAIT_MS);
           if (job.stopped) throw new Error("stopped");
@@ -265,7 +270,7 @@ export class TranscriptionService {
     const { session } = record;
     const log = await clipLog.read(this.logPath(sessionId));
     const languages = log?.header.languages ?? (session.languages.length > 0 ? session.languages : SUGGESTED);
-    const base = { sessionId, progress: 0, languages, model: this.deps.locate(languages)?.model ?? null };
+    const base = { sessionId, progress: 0, languages, model: this.deps.locate(languages)?.model ?? null, glossary: await this.deps.glossary.load() };
     if (session.sttEngine !== NO_STT_ENGINE) return { ...base, state: "done", progress: 1, model: session.sttModel ?? null };
     const parts = await this.parts(sessionId);
     if (parts.length === 0) return { ...base, state: "none" };

@@ -10,6 +10,8 @@ export interface BatchClip {
   languages: readonly string[];
   /** Text just before the clip in the same channel, for continuity. */
   previousText?: string;
+  /** Names and words that may be said, spelled right. A hint, not a filter. */
+  glossary?: readonly string[];
 }
 
 /** Text with its time inside the clip. */
@@ -68,6 +70,7 @@ export interface TranscribeRecordingOptions {
   transcriber: BatchTranscriber;
   log: ClipLog;
   languages: readonly string[];
+  glossary?: readonly string[];
   /** Awaited before each clip: throw to stop, or wait to let others go first. */
   beforeClip?: () => Promise<void>;
   onProgress?: (doneMs: number, totalMs: number) => void;
@@ -89,7 +92,7 @@ export async function transcribeRecording(o: TranscribeRecordingOptions): Promis
       let result = done.get(`${part.id}:${clip.startMs}`);
       if (!result) {
         await o.beforeClip?.();
-        const text = clip.silent ? [] : await attempt(o.transcriber, { samples: clip.samples, languages: o.languages, ...(previousText !== "" && { previousText }) });
+        const text = clip.silent ? [] : await attempt(o.transcriber, { samples: clip.samples, languages: o.languages, ...(previousText !== "" && { previousText }), ...(o.glossary?.length && { glossary: o.glossary }) });
         const at = part.startMs + clip.startMs;
         result = {
           partId: part.id,
