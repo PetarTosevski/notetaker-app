@@ -21,6 +21,7 @@
     "@notetaker/integration-dualityheart": "workspace:*",
     "@notetaker/local-api": "workspace:*",
     "@notetaker/protocol": "workspace:*",
+    "@notetaker/stt-openvino": "workspace:*",
     "@notetaker/stt-whisper": "workspace:*",
     "@notetaker/summarizer-claude": "workspace:*",
     "@types/react": "19.3.0",

@@ -166,6 +166,14 @@ is the BuzzASR fine-tune, which can't be downloaded in the app yet: put
 `packages/stt-whisper/bench/convert-hf-to-ggml.py` and quantized) into the
 `whisper/` folder described above.
 
+On a computer with an Intel graphics chip the Macedonian model can run there,
+which is faster and leaves the processor free. By hand for now, in
+`whisper/openvino/`: `node_modules/` with `openvino-genai-node` 2026.5.1 and
+its native files, and `buzzasr-mk-int8/`, the model exported with
+`optimum-cli export openvino --weight-format int8`. The app then uses it by
+itself, and goes on with whisper.cpp when the GPU fails. The first start
+compiles the model, which takes about a minute.
+
 ## Telling speakers apart
 
 On a transcribed recording, enter how many people talked under **Speakers**

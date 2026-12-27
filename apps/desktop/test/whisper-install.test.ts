@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { locateBatchWhisper, locateWhisper, modelName } from "../src/main/whisper-install.js";
+import { batchModelName, locateBatchWhisper, locateWhisper, modelName } from "../src/main/whisper-install.js";
 
 const dir = join("data", "whisper");
 const has = (...files: string[]) => (p: string) => files.map((f) => join(dir, f)).includes(p) || files.includes(p);
@@ -53,5 +53,13 @@ describe("locateBatchWhisper", () => {
     expect(find([mk, "ggml-base.bin"], ["en", "mk"])).toMatchObject({ model: "/w/ggml-base.bin", languages: ["en", "mk"] });
     expect(find([mk, "ggml-base.bin"], [])).toMatchObject({ model: "/w/ggml-base.bin", languages: [] });
     expect(find([mk], ["en"])).toBeUndefined();
+  });
+
+  it("offers the GPU only with the whole of it installed, and only for its model", () => {
+    const gpu = ["openvino/node_modules/openvino-genai-node/package.json", "openvino/buzzasr-mk-int8/openvino_encoder_model.bin", "openvino/buzzasr-mk-int8/openvino_decoder_model.bin"];
+    expect(find([mk, ...gpu], ["mk"])?.gpu).toEqual({ runtime: "/w/openvino", model: "/w/openvino/buzzasr-mk-int8", cacheDir: "/w/openvino/cache" });
+    expect([find([mk, ...gpu], ["mk"]), find([mk], ["mk"])].map((i) => batchModelName(i!))).toEqual(["buzzasr-mk-int8-gpu", "buzzasr-mk-large-v3-q8_0"]);
+    expect(find([mk, ...gpu.slice(0, 2)], ["mk"])).not.toHaveProperty("gpu");
+    expect(find(["ggml-base.bin", ...gpu], ["en"])).not.toHaveProperty("gpu");
   });
 });

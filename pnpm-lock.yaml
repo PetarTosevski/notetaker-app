@@ -47,6 +47,9 @@ importers:
       '@notetaker/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@notetaker/stt-openvino':
+        specifier: workspace:*
+        version: link:../../packages/stt-openvino
       '@notetaker/stt-whisper':
         specifier: workspace:*
         version: link:../../packages/stt-whisper
@@ -150,6 +153,19 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  packages/stt-openvino:
+    dependencies:
+      '@notetaker/stt-whisper':
+        specifier: workspace:*
+        version: link:../stt-whisper
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@notetaker/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/stt-whisper:
     dependencies:

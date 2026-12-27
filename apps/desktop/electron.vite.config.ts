@@ -34,7 +34,7 @@ export default defineConfig({
     plugins: [copySherpa()],
     build: {
       externalizeDeps: false,
-      rollupOptions: { input: { index: join(here, "src/main/index.ts"), "voice-worker": join(here, "src/worker/voice-worker.ts") } },
+      rollupOptions: { input: { index: join(here, "src/main/index.ts"), "voice-worker": join(here, "src/worker/voice-worker.ts"), "openvino-worker": join(here, "src/worker/openvino-worker.ts") } },
     },
   },
   preload: {

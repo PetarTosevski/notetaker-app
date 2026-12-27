@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, Notification, powerSaveBlocker, protocol, safeStorage, shell, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
-import { patientFetch, WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
+import { FallbackTranscriber, patientFetch, type OpenTranscriber, WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
 import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, ShareCommand, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeRecordingSummarizer, createClaudeSummarizer } from "@notetaker/summarizer-claude";
@@ -30,12 +30,13 @@ import { serveRecording } from "./recording-protocol.js";
 import { RecordingStore } from "./recording-store.js";
 import { Preferences } from "./preferences.js";
 import { PushConnections } from "./push-connections.js";
-import { locateBatchWhisper, modelName } from "./whisper-install.js";
+import { batchModelName, locateBatchWhisper, modelName } from "./whisper-install.js";
 import { AudioDecoderWindow } from "./audio-decoder.js";
 import { SummaryService } from "./summary-service.js";
 import { VoiceBook } from "./voice-book.js";
 import { SpeakerService } from "./speaker-service.js";
 import { provisionSpeakerModels } from "./speaker-models.js";
+import { openOpenVinoWorker } from "./openvino-worker-process.js";
 import { openVoiceWorker } from "./voice-worker-process.js";
 import { TranscriptionService } from "./transcription-service.js";
 import { SessionExporter } from "./session-export.js";
@@ -330,6 +331,8 @@ const imports = () => (importService ??= new ImportService({ recordings: recordi
 
 /** One clip may take minutes on a slow or throttled laptop. */
 const BATCH_CLIP_TIMEOUT_MS = 20 * 60_000;
+/** The first one also waits for the model to load. */
+const GPU_CLIP_TIMEOUT_MS = 6 * 60_000;
 const decoder = new AudioDecoderWindow();
 let transcriptionService: TranscriptionService | undefined;
 const transcription = () =>
@@ -348,17 +351,24 @@ const transcription = () =>
     decode: (webm) => decoder.decode(webm),
     locate: (languages) => {
       const install = locateBatchWhisper({ dir: join(app.getPath("userData"), "whisper"), platform: process.platform, env: app.isPackaged ? {} : process.env, exists: existsSync }, languages);
-      return install && { model: modelName(install.model), languages: install.languages };
+      return install && { model: batchModelName(install), languages: install.languages };
     },
     open: async (languages) => {
       const install = locateBatchWhisper({ dir: join(app.getPath("userData"), "whisper"), platform: process.platform, env: app.isPackaged ? {} : process.env, exists: existsSync }, languages);
       if (!install) throw new NotetakerError("STT_ENGINE_MISSING");
-      // Normal priority: Windows keeps a low-priority background process on a
-      // few slow cores, which made this take twice as long (2026-12-26).
-      const batchServer = new WhisperServerProcess({ binary: install.binary, model: install.model, threads: availableParallelism() });
-      await batchServer.start();
-      const client = new WhisperServerClient({ baseUrl: batchServer.baseUrl, timeoutMs: BATCH_CLIP_TIMEOUT_MS, fetch: patientFetch });
-      return { transcriber: new WhisperBatchTranscriber(client, modelName(install.model)), close: () => batchServer.stop() };
+      const onCpu = async (): Promise<OpenTranscriber> => {
+        // Normal priority: Windows keeps a low-priority background process on a
+        // few slow cores, which made this take twice as long (2026-12-26).
+        const server = new WhisperServerProcess({ binary: install.binary, model: install.model, threads: availableParallelism() });
+        await server.start();
+        return { transcriber: new WhisperServerClient({ baseUrl: server.baseUrl, timeoutMs: BATCH_CLIP_TIMEOUT_MS, fetch: patientFetch }), close: () => server.stop() };
+      };
+      const { gpu } = install;
+      const engine = new FallbackTranscriber(gpu ? () => Promise.resolve(openOpenVinoWorker(gpu, GPU_CLIP_TIMEOUT_MS)) : onCpu, onCpu, (cause) =>
+        console.warn(`transcription: going on without the GPU: ${cause instanceof Error ? cause.message : String(cause)}`),
+      );
+      await engine.ready();
+      return { transcriber: new WhisperBatchTranscriber(engine, batchModelName(install)), close: () => engine.close() };
     },
     delay: (ms) => new Promise((r) => setTimeout(r, ms)),
     publish: (status) => {

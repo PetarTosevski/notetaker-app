@@ -20,10 +20,10 @@ export function modelName(path: string): string {
 /** Models for finished recordings, best first; these may be slower than
  *  real time. A model with `languages` is a fine-tune: it is used only when
  *  the first language asked for is one of them, and then only in that one. */
-export const BATCH_MODELS: readonly { file: string; languages?: readonly string[] }[] = [
-  { file: "ggml-buzzasr-mk-large-v3-q8_0.bin", languages: ["mk"] },
-  { file: "ggml-buzzasr-mk-large-v3-q5_0.bin", languages: ["mk"] },
-  { file: "ggml-buzzasr-mk-large-v3.bin", languages: ["mk"] },
+export const BATCH_MODELS: readonly { file: string; languages?: readonly string[]; gpu?: string }[] = [
+  { file: "ggml-buzzasr-mk-large-v3-q8_0.bin", languages: ["mk"], gpu: "buzzasr-mk-int8" },
+  { file: "ggml-buzzasr-mk-large-v3-q5_0.bin", languages: ["mk"], gpu: "buzzasr-mk-int8" },
+  { file: "ggml-buzzasr-mk-large-v3.bin", languages: ["mk"], gpu: "buzzasr-mk-int8" },
   ...MODEL_PREFERENCE.map((file) => ({ file })),
 ];
 
@@ -32,6 +32,30 @@ export interface BatchInstall {
   model: string;
   /** What to ask the model for. */
   languages: readonly string[];
+  /** The same model for the Intel GPU, when it is installed too. */
+  gpu?: GpuInstall;
+}
+
+/** OpenVINO's runtime and a model converted for it. */
+export interface GpuInstall {
+  /** Folder whose node_modules has openvino-genai-node. */
+  runtime: string;
+  model: string;
+  cacheDir: string;
+}
+
+/** <whisper>/openvino: node_modules, the model's folder, and a cache. */
+function locateGpu({ dir, exists }: Pick<LocateOptions, "dir" | "exists">, model: string): GpuInstall | undefined {
+  const runtime = join(dir, "openvino");
+  const install = { runtime, model: join(runtime, model), cacheDir: join(runtime, "cache") };
+  const needed = [join(runtime, "node_modules", "openvino-genai-node", "package.json"), join(install.model, "openvino_encoder_model.bin"), join(install.model, "openvino_decoder_model.bin")];
+  return needed.every(exists) ? install : undefined;
+}
+
+/** What a transcript records as its model. The GPU's has its own name: the
+ *  two don't hear the same, so a job begun on one isn't continued on the other. */
+export function batchModelName(install: BatchInstall): string {
+  return install.gpu ? `${modelName(install.gpu.model)}-gpu` : modelName(install.model);
 }
 
 /** whisper-server and the best installed model for a recording. */
@@ -43,7 +67,9 @@ export function locateBatchWhisper({ dir, platform, env, exists }: Omit<LocateOp
   for (const m of BATCH_MODELS) {
     if (m.languages && (first === undefined || !m.languages.includes(first))) continue;
     const model = join(dir, m.file);
-    if (exists(model)) return { binary, model, languages: m.languages && first !== undefined ? [first] : languages };
+    if (!exists(model)) continue;
+    const gpu = m.gpu !== undefined ? locateGpu({ dir, exists }, m.gpu) : undefined;
+    return { binary, model, languages: m.languages && first !== undefined ? [first] : languages, ...(gpu && { gpu }) };
   }
   return undefined;
 }

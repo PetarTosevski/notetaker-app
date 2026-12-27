@@ -1,0 +1,20 @@
+{
+  "name": "@notetaker/stt-openvino",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Whisper on the Intel GPU with OpenVINO GenAI, in a worker process.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@notetaker/stt-whisper": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@notetaker/core": "workspace:*"
+  }
+}
