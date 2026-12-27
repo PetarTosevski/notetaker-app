@@ -135,6 +135,9 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
                 {segments.length} {segments.length === 1 ? "line" : "lines"}
               </span>
             </div>
+            {segments.length > 0 && player.available && (
+              <TranscriptionPanel key={session.id} again sessionId={session.id} startedAt={session.startedAt ?? session.createdAt} onPlay={(at) => player.playFrom("mic", at)} onDone={onTranscribed} />
+            )}
             {segments.length === 0 && session.sttEngine === NO_STT_ENGINE ? (
               <TranscriptionPanel key={session.id} sessionId={session.id} startedAt={session.startedAt ?? session.createdAt} onPlay={(at) => player.playFrom("mic", at)} onDone={onTranscribed} />
             ) : segments.length === 0 ? (

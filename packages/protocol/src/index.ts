@@ -224,6 +224,9 @@ export const SessionRecord = z.object({
   session: Session,
   /** Final segments in seq order (append-only). */
   segments: z.array(TranscriptSegment),
+  /** Which transcript of the recording this is, once it was transcribed
+   *  again: 2, 3, ... Earlier ones are kept by the store. */
+  revision: z.number().int().min(2).optional(),
   notes: NotesUpdate.optional(),
   summary: Summary.optional(),
   speakers: SessionSpeakers.optional(),
@@ -596,6 +599,8 @@ export const TranscriptionStatus = z.object({
   sessionId: Id,
   /** none: no recording; ready: can start; partial: can continue. */
   state: z.enum(["none", "ready", "partial", "running", "done"]),
+  /** A new transcript for a session that has one, which stays until then. */
+  again: z.literal(true).optional(),
   /** 0..1 while running. */
   progress: z.number().min(0).max(1).default(0),
   /** What it is doing while running. */
@@ -620,7 +625,9 @@ export const TranscriptionCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("transcription.status"), sessionId: Id }),
   /** Start, or continue where it stopped. A glossary replaces the saved one;
    *  clips that are finished stay as they are. */
-  z.object({ type: z.literal("transcription.start"), sessionId: Id, languages: SessionLanguages, glossary: Glossary.optional() }),
+  z.object({ type: z.literal("transcription.start"), sessionId: Id, languages: SessionLanguages, glossary: Glossary.optional(),
+    /** Needed to replace a finished transcript. */
+    again: z.boolean().default(false) }),
   z.object({ type: z.literal("transcription.stop"), sessionId: Id }),
 ]);
 export type TranscriptionCommand = z.infer<typeof TranscriptionCommand>;

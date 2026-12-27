@@ -16,7 +16,8 @@ import { completeParts, recordingSource } from "./recording-source.js";
 import type { RecordingStore } from "./recording-store.js";
 import { clipLog } from "./work-log.js";
 
-const LOG = "transcription.jsonl";
+/** Finished clips. Each transcript of a recording has a log of its own. */
+const logName = (revision: number) => (revision === 1 ? "transcription.jsonl" : `transcription-${revision}.jsonl`);
 const WAIT_MS = 5_000;
 /** Audio to have gone through before the speed says anything. */
 const ESTIMATE_AFTER_MS = 60_000;
@@ -30,7 +31,7 @@ export interface TranscriptionServiceDeps {
   /** The sessions folder. */
   root: string;
   recordings: Pick<RecordingStore, "get" | "path" | "trim">;
-  store: Pick<SessionStore, "get" | "appendSegment" | "putSession">;
+  store: Pick<SessionStore, "get" | "appendSegment" | "putSession" | "replaceTranscript">;
   /** The session being recorded: it can't be transcribed yet, and while
    *  there is one the job waits, so it never competes with a recording. */
   activeSessionId(): string | undefined;
@@ -39,8 +40,8 @@ export interface TranscriptionServiceDeps {
   /** Names and words for the speech model, shared by all sessions. */
   glossary: { load(): Promise<string[]>; save(terms: string[]): Promise<void> };
   clock: Clock;
-  /** Another long job is using the computer. */
-  isBusy(): boolean;
+  /** Another long job is using the computer, or this session's transcript. */
+  isBusy(sessionId: string): boolean;
   /** A short WebM file to 16 kHz mono PCM. */
   decode(webm: Buffer): Promise<Int16Array>;
   /** The model and languages that would be used, if one is installed. */
@@ -53,6 +54,9 @@ export interface TranscriptionServiceDeps {
 
 interface Job {
   sessionId: string;
+  /** The transcript it makes: 1, or higher for a session that has one. */
+  revision: number;
+  saved: boolean;
   phase: "trim" | "prepare" | "transcribe";
   progress: number;
   doneMs: number;
@@ -87,7 +91,7 @@ export class TranscriptionService {
         case "transcription.status":
           break;
         case "transcription.start":
-          await this.start(command.sessionId, command.languages, command.glossary);
+          await this.start(command.sessionId, command.languages, command.glossary, command.again);
           break;
         case "transcription.stop":
           if (this.job?.sessionId === command.sessionId) await this.shutdown();
@@ -113,6 +117,11 @@ export class TranscriptionService {
     return this.job !== undefined;
   }
 
+  /** Its transcript is being made (again). */
+  isRunningFor(sessionId: string): boolean {
+    return this.job?.sessionId === sessionId;
+  }
+
   /** Resolves when no job is running. */
   async idle(): Promise<void> {
     await this.job?.finished;
@@ -120,19 +129,20 @@ export class TranscriptionService {
 
   // ------------------------------------------------------------- internals
 
-  private async start(sessionId: string, languages: string[], glossary: string[] | undefined): Promise<void> {
-    if (this.job || this.deps.isBusy()) throw new NotetakerError("TRANSCRIPTION_BUSY");
+  private async start(sessionId: string, languages: string[], glossary: string[] | undefined, again: boolean): Promise<void> {
+    if (this.job || this.deps.isBusy(sessionId)) throw new NotetakerError("TRANSCRIPTION_BUSY");
     const found = this.deps.locate(languages);
     if (!found) throw new NotetakerError("STT_ENGINE_MISSING");
     // Claimed before the first await, so two starts can't both run.
-    const job: Job = { sessionId, phase: "trim", progress: 0, doneMs: 0, totalMs: 0, remainingMs: undefined, model: found.model, languages: [...found.languages], stopped: false, close: undefined, finished: Promise.resolve() };
+    const job: Job = { sessionId, revision: 1, saved: false, phase: "trim", progress: 0, doneMs: 0, totalMs: 0, remainingMs: undefined, model: found.model, languages: [...found.languages], stopped: false, close: undefined, finished: Promise.resolve() };
     this.job = job;
     let work: { record: SessionRecord; parts: RecordingPart[] };
     try {
+      work = await this.usable(sessionId, again);
+      job.revision = nextRevision(work.record);
       // Shown from the first moment: a bar at 0 looks like lost work.
-      const before = await this.saved(sessionId);
+      const before = await this.saved(sessionId, job.revision);
       if (before) Object.assign(job, before);
-      work = await this.usable(sessionId);
       if (glossary) await this.deps.glossary.save(glossary);
     } catch (e) {
       this.job = undefined;
@@ -147,23 +157,25 @@ export class TranscriptionService {
       })
       .then(async () => {
         this.job = undefined;
-        this.deps.publish(await this.status(sessionId));
+        const status = await this.status(sessionId);
+        // Stopped before its first clip: the old transcript is no result.
+        this.deps.publish(status.state === "done" && !job.saved ? { ...status, state: "partial", again: true, progress: 0 } : status);
       });
   }
 
-  private async usable(sessionId: string): Promise<{ record: SessionRecord; parts: RecordingPart[] }> {
+  private async usable(sessionId: string, again: boolean): Promise<{ record: SessionRecord; parts: RecordingPart[] }> {
     const record = await this.deps.store.get(sessionId);
     if (!record) throw new NotetakerError("SESSION_NOT_FOUND");
-    if (record.session.sttEngine !== NO_STT_ENGINE) throw new NotetakerError("TRANSCRIPTION_EXISTS");
+    if (record.session.sttEngine !== NO_STT_ENGINE && !again) throw new NotetakerError("TRANSCRIPTION_EXISTS");
     const parts = await this.parts(sessionId);
     if (parts.length === 0) throw new NotetakerError("RECORDING_NOT_FOUND");
     return { record, parts };
   }
 
   /** How far earlier runs got; undefined when there is nothing yet. */
-  private async saved(sessionId: string): Promise<{ progress: number; doneMs: number; totalMs: number } | undefined> {
+  private async saved(sessionId: string, revision: number): Promise<{ progress: number; doneMs: number; totalMs: number } | undefined> {
     const session = (await this.deps.store.get(sessionId))?.session;
-    const log = await clipLog.read(this.logPath(sessionId));
+    const log = await clipLog.read(this.logPath(sessionId, revision));
     if (!session || !log) return undefined;
     const trim = (await this.deps.recordings.trim(sessionId)) ?? undefined;
     const parts = recordingSource(session, await this.parts(sessionId), () => "", (webm) => this.deps.decode(webm), trim).parts;
@@ -193,8 +205,9 @@ export class TranscriptionService {
       if (job.stopped) return;
       const glossary = await this.deps.glossary.load();
       const source = recordingSource(session, parts, (p) => this.deps.recordings.path(session.id, p), (webm) => this.deps.decode(webm), trim);
-      await this.keepAcrossTrim(session.id, source, trim);
-      const log = await clipLog.open(this.logPath(session.id), { schemaVersion: 1, engine: engine.transcriber.id, model: job.model, languages: job.languages, ...(trim && { trim }) });
+      const path = this.logPath(session.id, job.revision);
+      await this.keepAcrossTrim(path, source, trim);
+      const log = await clipLog.open(path, { schemaVersion: 1, engine: engine.transcriber.id, model: job.model, languages: job.languages, ...(trim && { trim }) });
       job.phase = "transcribe";
       this.publishProgress(job);
       /** The latest clips, to judge the speed by: it changes with whatever
@@ -226,7 +239,8 @@ export class TranscriptionService {
           this.publishProgress(job);
         },
       });
-      await this.save(record, parts, lines, engine.transcriber.id, job.model, trim);
+      await this.save(job.revision, record, parts, lines, engine.transcriber.id, job.model, trim);
+      job.saved = true;
     } finally {
       await engine.close();
     }
@@ -235,8 +249,7 @@ export class TranscriptionService {
   /** Another end for the same start: the clips up to there are still right,
    *  and can be hours of work. Only clips cut short by the old end, or
    *  reaching past the new one, are done again. */
-  private async keepAcrossTrim(sessionId: string, source: RecordingSource, trim: Trim | undefined): Promise<void> {
-    const path = this.logPath(sessionId);
+  private async keepAcrossTrim(path: string, source: RecordingSource, trim: Trim | undefined): Promise<void> {
     const log = await clipLog.read(path);
     if (!log || JSON.stringify(log.header.trim) === JSON.stringify(trim)) return;
     if ((log.header.trim?.startMs ?? 0) !== (trim?.startMs ?? 0)) return;
@@ -248,18 +261,21 @@ export class TranscriptionService {
 
   /** Writes the transcript. Ids and order come from the finished work log,
    *  so after a crash in here the next run adds only what is missing. */
-  private async save({ session, segments }: SessionRecord, parts: RecordingPart[], lines: TranscriptLine[], engine: string, model: string, trim: Trim | undefined): Promise<void> {
-    for (let seq = segments.length; seq < lines.length; seq++) {
-      const { language, ...line } = lines[seq]!;
-      await this.deps.store.appendSegment({ id: `${session.id}_seg_${seq}`, sessionId: session.id, seq, ...line, ...(language !== undefined && { language }) });
-    }
+  private async save(revision: number, { session, segments }: SessionRecord, parts: RecordingPart[], lines: TranscriptLine[], engine: string, model: string, trim: Trim | undefined): Promise<void> {
+    // Other ids each time: what cites a line of one transcript must never
+    // point at a line of another.
+    const prefix = revision === 1 ? session.id : `${session.id}_t${revision}`;
+    const made = lines.map(({ language, ...line }, seq) => ({ id: `${prefix}_seg_${seq}`, sessionId: session.id, seq, ...line, ...(language !== undefined && { language }) }));
     const last = parts.at(-1)!;
     // An interrupted session is complete now: its recording is all there is.
     // A trimmed one ended where it was cut, not when somebody pressed Stop.
     const start = session.startedAt ?? session.createdAt;
     const recorded = session.endedAt ?? last.startedAt + (last.durationMs ?? 0);
     const endedAt = trim ? Math.min(recorded, start + trim.endMs) : recorded;
-    await this.deps.store.putSession({ ...session, status: "done", endedAt, sttEngine: engine, sttModel: model });
+    const done = { ...session, status: "done" as const, endedAt, sttEngine: engine, sttModel: model };
+    if (revision > 1) return this.deps.store.replaceTranscript(done, made);
+    for (const segment of made.slice(segments.length)) await this.deps.store.appendSegment(segment);
+    await this.deps.store.putSession(done);
   }
 
   private async status(sessionId: string): Promise<TranscriptionStatus> {
@@ -268,19 +284,23 @@ export class TranscriptionService {
     const record = await this.deps.store.get(sessionId);
     if (!record) throw new NotetakerError("SESSION_NOT_FOUND");
     const { session } = record;
-    const log = await clipLog.read(this.logPath(sessionId));
+    const revision = nextRevision(record);
+    const log = await clipLog.read(this.logPath(sessionId, revision));
     const languages = log?.header.languages ?? (session.languages.length > 0 ? session.languages : SUGGESTED);
     const base = { sessionId, progress: 0, languages, model: this.deps.locate(languages)?.model ?? null, glossary: await this.deps.glossary.load() };
-    if (session.sttEngine !== NO_STT_ENGINE) return { ...base, state: "done", progress: 1, model: session.sttModel ?? null };
-    const parts = await this.parts(sessionId);
-    if (parts.length === 0) return { ...base, state: "none" };
     const lastError = this.errors.get(sessionId);
+    const parts = await this.parts(sessionId);
+    if (revision > 1 && (!log?.items.length || parts.length === 0)) {
+      return { ...base, state: "done", progress: 1, model: session.sttModel ?? null, ...(lastError !== undefined && { lastError }) };
+    }
+    if (parts.length === 0) return { ...base, state: "none" };
     const done = (log?.items ?? []).reduce((n, c) => n + c.endMs - c.startMs, 0);
     const trim = (await this.deps.recordings.trim(sessionId)) ?? undefined;
     const total = recordingSource(session, parts, () => "", (webm) => this.deps.decode(webm), trim).parts.reduce((n, p) => n + p.durationMs, 0);
     return {
       ...base,
       state: done > 0 ? "partial" : "ready",
+      ...(revision > 1 && { again: true as const }),
       progress: total > 0 ? Math.min(1, done / total) : 0,
       ...(lastError !== undefined && { lastError }),
     };
@@ -290,13 +310,19 @@ export class TranscriptionService {
     this.deps.publish(running(job));
   }
 
-  private logPath(sessionId: string): string {
-    return join(this.deps.root, sessionId, LOG);
+  private logPath(sessionId: string, revision: number): string {
+    return join(this.deps.root, sessionId, logName(revision));
   }
 }
 
+/** The transcript a job would make now. Counting on from the stored one
+ *  also keeps a log that was already used from being taken for a new one. */
+function nextRevision({ session, revision = 1 }: SessionRecord): number {
+  return session.sttEngine === NO_STT_ENGINE ? 1 : revision + 1;
+}
+
 function running(job: Job): TranscriptionStatus {
-  return { sessionId: job.sessionId, state: "running", phase: job.phase, progress: job.progress, ...(job.totalMs > 0 && { doneMs: job.doneMs, totalMs: job.totalMs }), ...(job.remainingMs !== undefined && { remainingMs: job.remainingMs }), model: job.model, languages: job.languages };
+  return { sessionId: job.sessionId, state: "running", ...(job.revision > 1 && { again: true as const }), phase: job.phase, progress: job.progress, ...(job.totalMs > 0 && { doneMs: job.doneMs, totalMs: job.totalMs }), ...(job.remainingMs !== undefined && { remainingMs: job.remainingMs }), model: job.model, languages: job.languages };
 }
 
 function failure(e: NotetakerError): TranscriptionResult {

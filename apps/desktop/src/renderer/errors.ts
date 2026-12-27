@@ -19,7 +19,7 @@ const COPY: Partial<Record<NotetakerErrorCode, string>> = {
   CAPTURE_LOST: "The microphone stopped. Notetaker keeps trying to record again; check that it is plugged in and allowed.",
   RECORDING_WRITE_FAILED: "The recording can't be saved right now. Check free disk space; Notetaker keeps trying.",
   TRANSCRIPTION_FAILED: "Transcribing stopped because of an error. What is done so far is kept; continue to try again.",
-  TRANSCRIPTION_BUSY: "Another recording is being processed. Wait for it, or stop it first.",
+  TRANSCRIPTION_BUSY: "A recording is being processed. Wait for it, or stop it first.",
   SPEAKERS_FAILED: "Telling the speakers apart stopped because of an error. What is done so far is kept; try again to continue.",
   SPEAKERS_UNSUPPORTED: "Speakers can't be told apart on this system.",
   TRANSCRIPT_MISSING: "Transcribe the recording first.",

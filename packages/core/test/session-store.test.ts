@@ -58,6 +58,7 @@ describe("SessionRecorder", () => {
     let failing = true;
     const store: SessionStore = {
       putSession: (s) => inner.putSession(s),
+      replaceTranscript: async () => undefined,
       appendSegment: (s) => (failing ? Promise.reject(new Error("disk full")) : inner.appendSegment(s)),
       putNotes: (n) => inner.putNotes(n),
       putSummary: (s) => inner.putSummary(s),

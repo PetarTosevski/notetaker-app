@@ -15,6 +15,8 @@ export interface SummaryServiceDeps {
   profiles: ProfileRegistry;
   clock: Clock;
   activeSessionId(): string | undefined;
+  /** A new transcript is on its way, and would leave this summary behind. */
+  isTranscribing(sessionId: string): boolean;
   /** undefined without a Claude API key. */
   makeSummarizer(quality: SummaryQuality, signal: AbortSignal): Promise<RecordingSummarizer | undefined>;
   publish(status: SummaryStatus): void;
@@ -56,6 +58,10 @@ export class SummaryService {
     await this.job?.finished;
   }
 
+  isRunningFor(sessionId: string): boolean {
+    return this.job?.sessionId === sessionId;
+  }
+
   async idle(): Promise<void> {
     await this.job?.finished;
   }
@@ -64,6 +70,7 @@ export class SummaryService {
 
   private async start(sessionId: string, quality: SummaryQuality): Promise<void> {
     if (this.job) throw new NotetakerError("SUMMARY_BUSY");
+    if (this.deps.isTranscribing(sessionId)) throw new NotetakerError("TRANSCRIPTION_BUSY");
     const job: Job = { sessionId, progress: 0, abort: new AbortController(), finished: Promise.resolve() };
     this.job = job;
     let record: SessionRecord;

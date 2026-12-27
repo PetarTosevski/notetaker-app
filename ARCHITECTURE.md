@@ -159,7 +159,12 @@ source.
 as they happen. The desktop app's `FileSessionStore` keeps one folder per
 session under `<userData>/sessions/<id>/`: `session.json` (snapshot, latest
 notes and summary, `schemaVersion`, replaced atomically) and
-`segments.jsonl` (final segments, append-only). Reads are validated with
+`segments.jsonl` (final segments, append-only). Transcribing a recording
+again (2026-12-27, `replaceTranscript`) never edits it: the new transcript is
+a file of its own (`segments-2.jsonl`, with new line ids), and one atomic
+rename of `session.json` (`revision`) switches to it. Notes and summary cite
+lines, so they stay with the old one in `session-1.json`; speakers go by time
+and carry over. Reads are validated with
 the protocol schemas; a torn last line or a corrupt file is skipped with a
 warning. `NotetakerQuery` (`sessions.list`, `sessions.get`) serves the
 History view now and the local API later. A session stored as recording or

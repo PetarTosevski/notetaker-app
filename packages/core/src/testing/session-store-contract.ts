@@ -55,6 +55,33 @@ export function describeSessionStoreContract(name: string, fixture: SessionStore
       expect(record.speakers).toMatchObject({ expected: 2, turns: [{ speaker: 1 }] });
     });
 
+    it("replaces a transcript as a whole, without the notes and summary that cite it", async () => {
+      const store = await fixture.makeStore();
+      await store.putSession(contractSession("ses_r", 100));
+      await store.appendSegment(seg("ses_r", 0));
+      await store.appendSegment(seg("ses_r", 1));
+      await store.putNotes({ sessionId: "ses_r", version: 1, coversThroughSeq: 1, sections: [], createdAt: 200 });
+      await store.putSummary({ sessionId: "ses_r", overview: "Old.", sections: [], createdAt: 400 });
+      await store.putSpeakers({ sessionId: "ses_r", turns: [{ channel: "mic", startMs: 0, endMs: 900, speaker: 1 }], renames: [], createdAt: 450 });
+      expect((await store.get("ses_r"))?.revision).toBeUndefined();
+
+      const next = { ...seg("ses_r", 0), id: "ses_r_t2_seg_0", text: "Better" };
+      await store.replaceTranscript(contractSession("ses_r", 100, { sttModel: "large" }), [next]);
+      const record = SessionRecord.parse(await store.get("ses_r"));
+      expect(record).toMatchObject({ revision: 2, session: { sttModel: "large" }, segments: [next], speakers: { turns: [{ speaker: 1 }] } });
+      expect(record.segments).toHaveLength(1);
+      expect(record.summary).toBeUndefined();
+      expect(record.notes).toBeUndefined();
+
+      // Later writes belong to the new transcript.
+      await store.appendSegment(seg("ses_r", 1));
+      await store.putSummary({ sessionId: "ses_r", overview: "New.", sections: [], createdAt: 500 });
+      expect(await store.get("ses_r")).toMatchObject({ revision: 2, segments: [{ text: "Better" }, { text: "Line 1" }], summary: { overview: "New." } });
+      await store.replaceTranscript(contractSession("ses_r", 100), []);
+      expect(await store.get("ses_r")).toMatchObject({ revision: 3, segments: [] });
+      await expect(store.replaceTranscript(contractSession("ses_none", 1), [])).rejects.toThrow();
+    });
+
     it("lists sessions newest first, up to the limit", async () => {
       const store = await fixture.makeStore();
       await store.putSession(contractSession("ses_old", 100));

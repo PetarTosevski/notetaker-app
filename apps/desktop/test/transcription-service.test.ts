@@ -158,6 +158,59 @@ describe("TranscriptionService", () => {
     expect(await second.service.handle({ ...start, glossary: Array(30).fill("a long name") })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
   });
 
+  it("transcribes again: the old transcript stays whole until the new one is complete, and on disk after", async () => {
+    const first = await setup(new Scripted());
+    await first.service.handle(start);
+    await first.service.idle();
+    const { store } = first;
+    const old = (await store.get("ses_1"))!;
+    await store.putSummary({ sessionId: "ses_1", overview: "Old", sections: [], createdAt: 1 });
+    await store.putSpeakers({ sessionId: "ses_1", turns: [{ channel: "mic", startMs: 0, endMs: 900, speaker: 1 }], renames: [{ speaker: 1, name: "Ана", at: 0 }], createdAt: 1 });
+    const again = { ...start, again: true };
+
+    // Fails halfway: nothing changed, and it can continue.
+    const failing = await setup(new Scripted((n) => { if (n > 2) throw new Error("down"); }));
+    expect(await failing.service.handle(again)).toMatchObject({ ok: true, status: { state: "running", again: true } });
+    expect(failing.service.isRunningFor("ses_1")).toBe(true);
+    await failing.service.idle();
+    expect(failing.published.at(-1)).toMatchObject({ state: "partial", again: true, lastError: "TRANSCRIPTION_FAILED" });
+    expect(await store.get("ses_1")).toMatchObject({ segments: old.segments, summary: { overview: "Old" } });
+
+    const transcriber = new Scripted();
+    const second = await setup(transcriber);
+    expect(await second.service.handle(start)).toMatchObject({ ok: false, code: "TRANSCRIPTION_EXISTS" });
+    await second.service.handle(again);
+    await second.service.idle();
+    expect(second.published.at(-1)).toMatchObject({ state: "done" });
+    const now = (await store.get("ses_1"))!;
+    expect(now).toMatchObject({ revision: 2, session: { status: "done", endedAt: old.session.endedAt }, speakers: { renames: [{ name: "Ана" }] } });
+    expect(now.summary).toBeUndefined();
+    expect(now.segments).toHaveLength(transcriber.calls + 2);
+    const ids = new Set(old.segments.map((s) => s.id));
+    expect(now.segments.some((s) => ids.has(s.id))).toBe(false);
+    expect((await readFile(join(root, "ses_1", "segments.jsonl"), "utf8")).split("\n").filter(Boolean)).toHaveLength(old.segments.length);
+    expect(await readFile(join(root, "ses_1", "session-1.json"), "utf8")).toContain("Old");
+
+    // A third one is really made, not read from a finished log.
+    const third = new Scripted();
+    const last = await setup(third);
+    await last.service.handle(again);
+    await last.service.idle();
+    expect(third.calls).toBe(old.segments.length);
+    expect((await store.get("ses_1"))!.revision).toBe(3);
+  });
+
+  it("doesn't call a new transcript ready when it stopped before its first clip", async () => {
+    const first = await setup(new Scripted());
+    await first.service.handle(start);
+    await first.service.idle();
+    const { service, published } = await setup(new Scripted(), { open: () => Promise.reject(new Error("no engine")) });
+    await service.handle({ ...start, again: true });
+    await service.idle();
+    expect(published.at(-1)).toMatchObject({ state: "partial", again: true, progress: 0, lastError: "STT_OPEN_FAILED" });
+    expect(await service.handle(status)).toMatchObject({ status: { state: "done", lastError: "STT_OPEN_FAILED" } });
+  });
+
   it("starts over when the language changes", async () => {
     const first = await setup(new Scripted((n) => { if (n > 1) throw new Error("down"); }));
     await first.service.handle(start);

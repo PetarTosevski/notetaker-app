@@ -45,7 +45,7 @@ async function setup(makeSummarizer: SummaryServiceDeps["makeSummarizer"], over:
   await store.putSpeakers({ sessionId: "ses_1", createdAt: 0, turns: [{ channel: "mic", startMs: 0, endMs: 1_900, speaker: 1 }], renames: [{ speaker: 1, name: "Ана", at: 0 }] });
   const clock = new ManualClock(50);
   const published: SummaryStatus[] = [];
-  const service = new SummaryService({ root, store, profiles: new ProfileRegistry(builtInProfiles), clock, activeSessionId: () => undefined, makeSummarizer, publish: (s) => published.push(SummaryStatus.parse(s)), warn: () => undefined, ...over });
+  const service = new SummaryService({ root, store, profiles: new ProfileRegistry(builtInProfiles), clock, activeSessionId: () => undefined, isTranscribing: () => false, makeSummarizer, publish: (s) => published.push(SummaryStatus.parse(s)), warn: () => undefined, ...over });
   return { service, store, clock, published };
 }
 const start = { type: "summary.start", sessionId: "ses_1" };
@@ -61,6 +61,11 @@ describe("SummaryService", () => {
     expect(s.who).toEqual(["Ана", "Ана", "Ана", "Room"]);
     expect((await store.get("ses_1"))!.summary).toMatchObject({ keynote: "K", model: "sonnet", createdAt: 50, chapters: [{ title: "One", lastSeq: 1 }, { title: "Two", firstSeq: 2 }] });
     expect(published.at(-1)).toMatchObject({ state: "done" });
+  });
+
+  it("doesn't start while the transcript is made again", async () => {
+    const { service } = await setup(async () => new Scripted(), { isTranscribing: (id) => id === "ses_1" });
+    expect(await service.handle(start)).toMatchObject({ ok: false, code: "TRANSCRIPTION_BUSY" });
   });
 
   it("doesn't pay twice after a failure, but does start afresh when asked again", async () => {

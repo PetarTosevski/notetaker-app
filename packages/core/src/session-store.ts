@@ -11,6 +11,10 @@ export interface SessionStore {
   /** Creates the session, or replaces its snapshot if it exists. */
   putSession(session: Session): Promise<void>;
   appendSegment(segment: TranscriptSegment): Promise<void>;
+  /** Puts a new transcript in the place of the current one, all or nothing.
+   *  Notes and summary go with the old one, whose lines they cite; it is
+   *  kept aside, never edited (rule 8). Speakers stay: they go by time. */
+  replaceTranscript(session: Session, segments: readonly TranscriptSegment[]): Promise<void>;
   putNotes(notes: NotesUpdate): Promise<void>;
   putSummary(summary: Summary): Promise<void>;
   /** Replaces who spoke when. */
@@ -23,6 +27,8 @@ export interface SessionStore {
 /** A store in memory, for tests and hosts without a disk. */
 export class InMemorySessionStore implements SessionStore {
   private readonly records = new Map<string, SessionRecord>();
+  /** Transcripts that were replaced, oldest first. */
+  readonly replaced: SessionRecord[] = [];
 
   async putSession(session: Session): Promise<void> {
     const existing = this.records.get(session.id);
@@ -31,6 +37,12 @@ export class InMemorySessionStore implements SessionStore {
 
   async appendSegment(segment: TranscriptSegment): Promise<void> {
     this.require(segment.sessionId).segments.push(structuredClone(segment));
+  }
+
+  async replaceTranscript(session: Session, segments: readonly TranscriptSegment[]): Promise<void> {
+    const old = this.require(session.id);
+    this.replaced.push(old);
+    this.records.set(session.id, structuredClone({ session, segments: [...segments], revision: (old.revision ?? 1) + 1, ...(old.speakers && { speakers: old.speakers }) }));
   }
 
   async putNotes(notes: NotesUpdate): Promise<void> {

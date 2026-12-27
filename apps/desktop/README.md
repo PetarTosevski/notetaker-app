@@ -153,6 +153,13 @@ recorded the job waits.
 before each clip, so it spells people, places and terms your way. It is one
 list for all sessions. Changing it affects only clips not yet transcribed.
 
+**Transcribe again** on a finished session makes a new transcript of the same
+stretch, for example after adding names. The old one stays in use until the
+new one is complete, and stays on disk after that (`segments.jsonl`,
+`session-1.json`). Speakers and their names are kept; the summary cites
+lines, so it has to be written again. A session that was already sent to
+another app should be removed there first, or its lines appear twice.
+
 The best installed model for the first language is used. For Macedonian that
 is the BuzzASR fine-tune, which can't be downloaded in the app yet: put
 `ggml-buzzasr-mk-large-v3-q8_0.bin` (made with

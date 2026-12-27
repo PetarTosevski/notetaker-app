@@ -12,13 +12,17 @@ interface Props {
   onPlay: (ms: number) => void;
   /** The transcript was written: load the session again. */
   onDone: () => void;
+  /** The session has a transcript: offer to make a new one. */
+  again?: boolean;
 }
 
 /** Turns a recorded session into a transcript, and shows how far it is. */
-export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone }: Props) {
+export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again = false }: Props) {
   const [status, setStatus] = useState<TranscriptionStatus>();
   const [languages, setLanguages] = useState<string>();
   const [names, setNames] = useState<string>();
+  /** Asked to transcribe again. */
+  const [asked, setAsked] = useState(false);
   /** Audio in the chosen stretch, once known. */
   const [chosenMs, setChosenMs] = useState<number>();
   const [error, setError] = useState<string>();
@@ -27,7 +31,9 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone }: Pro
     const off = window.notetaker.onTranscription((s) => {
       if (s.sessionId !== sessionId) return;
       setStatus(s);
-      if (s.state === "done") onDone();
+      if (s.state !== "done" || s.lastError !== undefined) return;
+      setAsked(false);
+      onDone();
     });
     void send({ type: "transcription.status", sessionId });
     return () => off();
@@ -41,7 +47,20 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone }: Pro
     else setError(errorCopy(r.code));
   }
 
-  if (!status || status.state === "none" || status.state === "done") return error ? <p role="alert">{error}</p> : <p className="muted">Nothing was transcribed.</p>;
+  const problem = error ?? (status?.lastError !== undefined ? errorCopy(status.lastError) : undefined);
+  if (again) {
+    if (!status || status.state === "none") return null;
+    if (status.state === "done" && !asked) {
+      return (
+        <div className="transcription">
+          {problem && <p role="alert" className="warn">{problem}</p>}
+          <div className="buttons">
+            <button onClick={() => setAsked(true)}>Transcribe again…</button>
+          </div>
+        </div>
+      );
+    }
+  } else if (!status || status.state === "none" || status.state === "done") return error ? <p role="alert">{error}</p> : <p className="muted">Nothing was transcribed.</p>;
 
   const percent = Math.floor(status.progress * 100);
   if (status.state === "running") {
@@ -82,21 +101,32 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone }: Pro
   const namesText = names ?? (status.glossary ?? []).join(", ");
   const glossary = parseGlossary(namesText);
   const tooLong = !Glossary.safeParse(glossary).success;
-  const problem = error ?? (status.lastError !== undefined ? errorCopy(status.lastError) : undefined);
   return (
     <form
       className="transcription"
       onSubmit={(e) => {
         e.preventDefault();
-        void send({ type: "transcription.start", sessionId, languages: parseLanguages(text), glossary });
+        void send({ type: "transcription.start", sessionId, languages: parseLanguages(text), glossary, again });
       }}
     >
       {problem && <p role="alert" className="warn">{problem}</p>}
-      <TrimPanel sessionId={sessionId} startedAt={startedAt} onPlay={onPlay} onChosen={setChosenMs} />
+      {again ? (
+        <p>
+          Makes a new transcript of the same recording. The one below stays until the new one is finished, and is kept on this laptop after that. Speakers and their names stay too; the summary has to be
+          written again.
+        </p>
+      ) : (
+        <TrimPanel sessionId={sessionId} startedAt={startedAt} onPlay={onPlay} onChosen={setChosenMs} />
+      )}
       <div className="transcribe-row">
         <button type="submit" className="primary" disabled={tooLong}>
-          {status.state === "partial" ? `Continue transcribing (${percent}%)` : chosenMs === undefined ? "Transcribe" : `Transcribe ${formatDuration(chosenMs)}`}
+          {status.state === "partial" ? `Continue transcribing (${percent}%)` : again ? "Transcribe again" : chosenMs === undefined ? "Transcribe" : `Transcribe ${formatDuration(chosenMs)}`}
         </button>
+        {again && status.state === "done" && (
+          <button type="button" onClick={() => setAsked(false)}>
+            Cancel
+          </button>
+        )}
         <label>
           <span className="muted small">Language</span>
           <input className="mono" value={text} placeholder="auto" title="Main language first, for example mk. Changing it starts over." onChange={(e) => setLanguages(e.target.value)} />

@@ -283,6 +283,7 @@ const controller = new DesktopController({
   // Created before app.ready, but only touched by commands after it.
   store: {
     putSession: (s) => sessionStore().putSession(s),
+    replaceTranscript: (s, segments) => sessionStore().replaceTranscript(s, segments),
     appendSegment: (s) => sessionStore().appendSegment(s),
     putNotes: (n) => sessionStore().putNotes(n),
     putSummary: (s) => sessionStore().putSummary(s),
@@ -337,7 +338,7 @@ const transcription = () =>
     recordings: recordings(),
     store: sessionStore(),
     activeSessionId: () => controller.activeSessionId,
-    isBusy: () => speakerService?.isRunning ?? false,
+    isBusy: (id) => (speakerService?.isRunning ?? false) || (summaryService?.isRunningFor(id) ?? false),
     decideTrim: (id) => trims().decide(id),
     glossary: {
       load: async () => (await preferences().load())?.glossary ?? [],
@@ -403,6 +404,7 @@ const summaries = () =>
     profiles,
     clock: systemClock,
     activeSessionId: () => controller.activeSessionId,
+    isTranscribing: (id) => transcriptionService?.isRunningFor(id) ?? false,
     makeSummarizer: async (quality, signal) => {
       const key = await secrets().claudeKey();
       return key === undefined ? undefined : createClaudeRecordingSummarizer(key, quality, signal);

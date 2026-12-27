@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { NotesUpdate, Session, SessionSpeakers, Summary, TranscriptSegment, type SessionRecord } from "@notetaker/protocol";
@@ -11,6 +11,8 @@ const SessionFileV1 = z.object({
   notes: NotesUpdate.optional(),
   summary: Summary.optional(),
   speakers: SessionSpeakers.optional(),
+  /** Which transcript is the current one; without it, the first. */
+  revision: z.number().int().min(2).optional(),
 });
 const SessionFile = z.discriminatedUnion("schemaVersion", [SessionFileV1]);
 type SessionFile = z.infer<typeof SessionFile>;
@@ -23,40 +25,63 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
  * Sessions on disk, one folder each:
  *   <root>/<sessionId>/session.json    snapshot, notes, summary (replaced atomically)
  *   <root>/<sessionId>/segments.jsonl  final segments, one per line (append-only, rule 8)
+ * A recording that was transcribed again has segments-<n>.jsonl for its nth
+ * transcript; session.json names the current one, and session-<n>.json keeps
+ * the snapshot, notes and summary that belong to an earlier one.
  * Everything read back is validated with the protocol schemas (rule 6). A
  * torn last line (crash mid-write) or a corrupt file is skipped with a
  * warning instead of failing the whole list.
  */
 export class FileSessionStore implements SessionStore {
+  private queue: Promise<unknown> = Promise.resolve();
+
   constructor(
     private readonly root: string,
     private readonly warn: (message: string) => void = () => undefined,
   ) {}
 
   async putSession(session: Session): Promise<void> {
-    const current = await this.readSessionFile(session.id);
-    await mkdir(this.dir(session.id), { recursive: true });
-    await this.writeSessionFile({ ...(current ?? { schemaVersion: 1 }), schemaVersion: 1, session });
+    await this.serial(async () => {
+      const current = await this.readSessionFile(session.id);
+      await mkdir(this.dir(session.id), { recursive: true });
+      await this.writeSessionFile({ ...(current ?? { schemaVersion: 1 }), schemaVersion: 1, session });
+    });
   }
 
   async appendSegment(segment: TranscriptSegment): Promise<void> {
-    await this.requireSessionFile(segment.sessionId);
-    await appendFile(join(this.dir(segment.sessionId), "segments.jsonl"), `${JSON.stringify(segment)}\n`, "utf8");
+    const { revision } = await this.requireSessionFile(segment.sessionId);
+    await appendFile(join(this.dir(segment.sessionId), segmentsFile(revision)), `${JSON.stringify(segment)}\n`, "utf8");
+  }
+
+  async replaceTranscript(session: Session, segments: readonly TranscriptSegment[]): Promise<void> {
+    await this.serial(async () => {
+      const old = await this.requireSessionFile(session.id);
+      const dir = this.dir(session.id);
+      const revision = (old.revision ?? 1) + 1;
+      // Written over when a crash left one behind: nothing points to it yet.
+      const file = await open(join(dir, segmentsFile(revision)), "w");
+      try {
+        await file.writeFile(segments.map((s) => `${JSON.stringify(s)}\n`).join(""), "utf8");
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await writeFile(join(dir, `session-${revision - 1}.json`), JSON.stringify(old), "utf8");
+      // The switch: one rename, so a crash leaves either transcript whole.
+      await this.writeSessionFile({ schemaVersion: 1, session, revision, ...(old.speakers && { speakers: old.speakers }) });
+    });
   }
 
   async putNotes(notes: NotesUpdate): Promise<void> {
-    const current = await this.requireSessionFile(notes.sessionId);
-    await this.writeSessionFile({ ...current, notes });
+    await this.change(notes.sessionId, { notes });
   }
 
   async putSummary(summary: Summary): Promise<void> {
-    const current = await this.requireSessionFile(summary.sessionId);
-    await this.writeSessionFile({ ...current, summary });
+    await this.change(summary.sessionId, { summary });
   }
 
   async putSpeakers(speakers: SessionSpeakers): Promise<void> {
-    const current = await this.requireSessionFile(speakers.sessionId);
-    await this.writeSessionFile({ ...current, speakers });
+    await this.change(speakers.sessionId, { speakers });
   }
 
   async list(limit: number): Promise<Session[]> {
@@ -79,7 +104,8 @@ export class FileSessionStore implements SessionStore {
     if (!file) return undefined;
     return {
       session: file.session,
-      segments: await this.readSegments(sessionId),
+      segments: await this.readSegments(sessionId, file.revision),
+      ...(file.revision !== undefined && { revision: file.revision }),
       ...(file.notes && { notes: file.notes }),
       ...(file.summary && { summary: file.summary }),
       ...(file.speakers && { speakers: file.speakers }),
@@ -87,6 +113,17 @@ export class FileSessionStore implements SessionStore {
   }
 
   // ------------------------------------------------------------- internals
+
+  private change(sessionId: string, patch: Partial<Pick<SessionFile, "notes" | "summary" | "speakers">>): Promise<void> {
+    return this.serial(async () => this.writeSessionFile({ ...(await this.requireSessionFile(sessionId)), ...patch }));
+  }
+
+  /** One change of session.json at a time: each reads it, then writes it. */
+  private serial<T>(op: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(op);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
 
   private dir(sessionId: string): string {
     if (!SAFE_ID.test(sessionId)) throw new Error(`unsafe session id: ${JSON.stringify(sessionId)}`);
@@ -124,10 +161,10 @@ export class FileSessionStore implements SessionStore {
     await rename(`${path}.tmp`, path);
   }
 
-  private async readSegments(sessionId: string): Promise<TranscriptSegment[]> {
+  private async readSegments(sessionId: string, revision: number | undefined): Promise<TranscriptSegment[]> {
     let raw: string;
     try {
-      raw = await readFile(join(this.dir(sessionId), "segments.jsonl"), "utf8");
+      raw = await readFile(join(this.dir(sessionId), segmentsFile(revision)), "utf8");
     } catch (e) {
       if (isNotFound(e)) return [];
       throw e;
@@ -150,6 +187,10 @@ export class FileSessionStore implements SessionStore {
     if (skipped > 0) this.warn(`sessions: skipped ${skipped} unreadable transcript line(s) in ${sessionId}`);
     return segments.sort((a, b) => a.seq - b.seq);
   }
+}
+
+function segmentsFile(revision = 1): string {
+  return revision === 1 ? "segments.jsonl" : `segments-${revision}.jsonl`;
 }
 
 function isNotFound(e: unknown): boolean {
