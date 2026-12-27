@@ -45,23 +45,18 @@ describe("WhisperBatchTranscriber", () => {
     expect(Math.abs(found[1]!.startMs - 6_100)).toBeLessThanOrEqual(30);
   });
 
-  it("uses the session's language and the previous text", async () => {
+  it("uses the session's language and the full window, without a prompt", async () => {
     const fake = new FakeTranscriber([{ text: "Здраво" }]);
-    const lines = await new WhisperBatchTranscriber(fake).transcribe({ samples: tone(2_000), languages: ["mk"], previousText: "Претходно" });
+    const lines = await new WhisperBatchTranscriber(fake).transcribe({ samples: tone(2_000), languages: ["mk"] });
     expect(lines).toEqual([{ text: "Здраво", startMs: 0, endMs: 2_000, language: "mk" }]);
-    expect(fake.requests[0]).toMatchObject({ language: "mk", prompt: "Претходно" });
+    expect(fake.requests[0]).toMatchObject({ language: "mk", fullWindow: true });
+    expect(fake.requests[0]).not.toHaveProperty("prompt");
   });
 
-  it("puts the glossary first and never lets earlier text push it out", async () => {
-    const fake = new FakeTranscriber([{ text: "а" }, { text: "б" }]);
-    const whisper = new WhisperBatchTranscriber(fake);
-    const glossary = ["Мирјана", "Black Mire"];
-    await whisper.transcribe({ samples: tone(1_000), languages: ["mk"], glossary });
+  it("sends the glossary as the prompt", async () => {
+    const fake = new FakeTranscriber([{ text: "а" }]);
+    await new WhisperBatchTranscriber(fake).transcribe({ samples: tone(1_000), languages: ["mk"], glossary: ["Мирјана", "Black Mire"] });
     expect(fake.requests[0]!.prompt).toBe("Мирјана, Black Mire.");
-    await whisper.transcribe({ samples: tone(1_000), languages: ["mk"], glossary, previousText: `${"x".repeat(900)} крај` });
-    const { prompt } = fake.requests[1]!;
-    expect(prompt).toMatch(/^Мирјана, Black Mire\. x+ крај$/);
-    expect(prompt!.length).toBeLessThanOrEqual(400);
   });
 
   it("returns nothing when nothing was said", async () => {

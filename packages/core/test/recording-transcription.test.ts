@@ -98,9 +98,6 @@ describe("transcribeRecording", () => {
     expect(t.heard).toHaveLength(lines.length);
     expect(progress.at(-1)).toBe(1);
     expect([...progress].sort((x, y) => x - y)).toEqual(progress);
-    // Text carries over inside a part, not into another one.
-    expect(t.heard[1]!.previousText).toBe("clip 1");
-    expect(t.heard.at(-1)!.previousText).toBeUndefined();
   });
 
   it("continues after a crash without redoing or losing a clip", async () => {

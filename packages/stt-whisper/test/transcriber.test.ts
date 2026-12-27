@@ -28,6 +28,12 @@ describe("WhisperServerClient", () => {
     expect(form.get("file")).toBeInstanceOf(Blob);
   });
 
+  it("asks for the whole window when told to", async () => {
+    const s = server(200, { text: "а" });
+    await new WhisperServerClient({ baseUrl: "http://127.0.0.1:1234", fetch: s.fetch }).transcribe({ ...req, fullWindow: true });
+    expect(s.calls[0]!.form.get("audio_ctx")).toBe("0");
+  });
+
   it("reports the requested language when one is forced", async () => {
     const s = server(200, { text: "Здраво" });
     const client = new WhisperServerClient({ baseUrl: "http://x", fetch: s.fetch });

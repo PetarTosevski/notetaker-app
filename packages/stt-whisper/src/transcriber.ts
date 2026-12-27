@@ -6,6 +6,8 @@ export interface TranscribeRequest {
   durationMs: number;
   /** A language code, or "auto". */
   language: string;
+  /** Let Whisper hear a whole 30 s window: surer, but slow on short clips. */
+  fullWindow?: true;
   /** Recent text from the same speaker/channel, for continuity. */
   prompt?: string;
 }
@@ -78,7 +80,7 @@ export class WhisperServerClient implements WhisperTranscriber {
     form.append("language", req.language);
     form.append("temperature", "0.0");
     form.append("best_of", "1");
-    form.append("audio_ctx", String(audioContextFor(req.durationMs)));
+    form.append("audio_ctx", req.fullWindow ? "0" : String(audioContextFor(req.durationMs)));
     if (req.prompt) form.append("prompt", req.prompt);
 
     const res = await this.fetch(new URL("/inference", this.opts.baseUrl), {

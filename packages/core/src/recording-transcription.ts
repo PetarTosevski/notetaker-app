@@ -8,8 +8,6 @@ export interface BatchClip {
   samples: Int16Array;
   /** Expected languages: [] = detect, [x] = force x, several = detect among them. */
   languages: readonly string[];
-  /** Text just before the clip in the same channel, for continuity. */
-  previousText?: string;
   /** Names and words that may be said, spelled right. A hint, not a filter. */
   glossary?: readonly string[];
 }
@@ -77,7 +75,6 @@ export interface TranscribeRecordingOptions {
 }
 
 const ATTEMPTS = 3;
-const PREVIOUS_TEXT_CHARS = 200;
 
 /** Transcribes a whole recording, skipping clips already in the log.
  *  Returns every line in time order. */
@@ -87,12 +84,11 @@ export async function transcribeRecording(o: TranscribeRecordingOptions): Promis
   const lines: TranscriptLine[] = [];
   let before = 0;
   for (const part of o.source.parts) {
-    let previousText = "";
     for await (const clip of clips(o.source.pcm(part))) {
       let result = done.get(`${part.id}:${clip.startMs}`);
       if (!result) {
         await o.beforeClip?.();
-        const text = clip.silent ? [] : await attempt(o.transcriber, { samples: clip.samples, languages: o.languages, ...(previousText !== "" && { previousText }), ...(o.glossary?.length && { glossary: o.glossary }) });
+        const text = clip.silent ? [] : await attempt(o.transcriber, { samples: clip.samples, languages: o.languages, ...(o.glossary?.length && { glossary: o.glossary }) });
         const at = part.startMs + clip.startMs;
         result = {
           partId: part.id,
@@ -103,7 +99,6 @@ export async function transcribeRecording(o: TranscribeRecordingOptions): Promis
         await o.log.append(result);
       }
       lines.push(...result.lines);
-      previousText = [previousText, ...result.lines.map((l) => l.text)].join(" ").trim().slice(-PREVIOUS_TEXT_CHARS);
       o.onProgress?.(Math.min(totalMs, before + clip.endMs), totalMs);
     }
     before += part.durationMs;
