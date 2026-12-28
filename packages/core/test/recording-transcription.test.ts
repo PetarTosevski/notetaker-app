@@ -88,6 +88,21 @@ describe("transcribeRecording", () => {
     pcm: (p) => blocks(audio[p.id]!, 16_000),
   };
 
+  it("leaves the mic's echo of the call out of the transcript, and keeps it in the log", async () => {
+    const both: RecordingSource = {
+      parts: [
+        { id: "room", channel: "mic", startMs: 0, durationMs: 10_000 },
+        { id: "call", channel: "system", startMs: 0, durationMs: 10_000 },
+      ],
+      pcm: () => blocks(sound(10_000), 16_000),
+    };
+    const same: BatchTranscriber = { id: "same", transcribe: () => Promise.resolve([{ text: "the same sentence on both channels", startMs: 1_000, endMs: 4_000 }]) };
+    const log = new MemoryLog();
+    const lines = await transcribeRecording({ source: both, transcriber: same, log, languages: [] });
+    expect(lines.map((l) => l.channel)).toEqual(["system"]);
+    expect(log.done.flatMap((c) => c.lines.map((l) => l.channel)).sort()).toEqual(["mic", "system"]);
+  });
+
   it("puts every part's lines on the session's timeline, in time order", async () => {
     const t = new FakeTranscriber();
     const progress: number[] = [];

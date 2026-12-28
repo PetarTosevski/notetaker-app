@@ -112,6 +112,10 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   `BatchTranscriber`. Finished clips go to `transcription.jsonl`; the
   transcript is appended at the end, in time order. Chromium decodes the Opus
   audio in a hidden sandboxed window, in 2-minute slices.
+  With call audio played through speakers the mic hears the call too:
+  `withoutEcho` (core) leaves out mic lines whose words are in the call
+  channel's text at the same time (2026-12-28, mnt-u2c.5; the log keeps
+  them, and the 70% threshold is not measured on a real call yet).
   Built for the Intel GPU (2026-12-27, mnt-2b1.15): `OpenVinoTranscriber`
   (`packages/stt-openvino`) is a second `WhisperTranscriber`, with OpenVINO
   GenAI in an Electron utility process. A clip that ends in a loop (laughter,

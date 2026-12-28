@@ -1,5 +1,6 @@
 import type { Channel } from "@notetaker/protocol";
 import { NotetakerError } from "./errors.js";
+import { withoutEcho } from "./echo.js";
 
 /** Sample rate of recorded audio handed to a BatchTranscriber. */
 export const BATCH_SAMPLE_RATE = 16_000;
@@ -77,7 +78,8 @@ export interface TranscribeRecordingOptions {
 const ATTEMPTS = 3;
 
 /** Transcribes a whole recording, skipping clips already in the log.
- *  Returns every line in time order. */
+ *  Returns the lines in time order, without the mic's echo of a call that
+ *  was played through speakers. */
 export async function transcribeRecording(o: TranscribeRecordingOptions): Promise<TranscriptLine[]> {
   const done = new Map((await o.log.load()).map((c) => [`${c.partId}:${c.startMs}`, c]));
   const totalMs = o.source.parts.reduce((n, p) => n + p.durationMs, 0);
@@ -103,7 +105,8 @@ export async function transcribeRecording(o: TranscribeRecordingOptions): Promis
     }
     before += part.durationMs;
   }
-  return lines.sort((a, b) => a.startMs - b.startMs);
+  // The log keeps every line; the echo is left out of what is returned.
+  return withoutEcho(lines.sort((a, b) => a.startMs - b.startMs));
 }
 
 async function attempt(transcriber: BatchTranscriber, clip: BatchClip): Promise<ClipLine[]> {
