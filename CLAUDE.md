@@ -31,7 +31,7 @@ changing code.
 ## Commands
 
 ```bash
-pnpm check            # lint + typecheck + tests: run before calling anything done
+pnpm check            # lint + typecheck + knip + tests: run before calling anything done
 pnpm test:coverage
 ```
 

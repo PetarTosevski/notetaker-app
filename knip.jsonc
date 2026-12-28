@@ -1,0 +1,22 @@
+// knip: no unused files, exports or dependencies (rule T5). `pnpm check` runs it.
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  "workspaces": {
+    "apps/desktop": {
+      // Loaded by URL at run time (audioWorklet.addModule).
+      "entry": ["src/renderer/public/capture-worklet.js"]
+    },
+    "packages/core": {
+      // Only the contract suites (./testing) use it, so it is an optional peer.
+      "ignoreDependencies": ["vitest"]
+    },
+    "packages/diarize-sherpa": {
+      // The bench is the only code that imports sherpa-onnx-node: the app
+      // loads it from out/native (electron.vite.config.ts copies it there).
+      "entry": ["bench/*.mjs"]
+    },
+    "packages/stt-whisper": {
+      "entry": ["bench/replay.ts", "bench/vite.config.ts"]
+    }
+  }
+}

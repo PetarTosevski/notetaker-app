@@ -20,7 +20,7 @@ export function modelName(path: string): string {
 /** Models for finished recordings, best first; these may be slower than
  *  real time. A model with `languages` is a fine-tune: it is used only when
  *  the first language asked for is one of them, and then only in that one. */
-export const BATCH_MODELS: readonly { file: string; languages?: readonly string[]; gpu?: string }[] = [
+const BATCH_MODELS: readonly { file: string; languages?: readonly string[]; gpu?: string }[] = [
   { file: "ggml-buzzasr-mk-large-v3-q8_0.bin", languages: ["mk"], gpu: "buzzasr-mk-int8" },
   { file: "ggml-buzzasr-mk-large-v3-q5_0.bin", languages: ["mk"], gpu: "buzzasr-mk-int8" },
   { file: "ggml-buzzasr-mk-large-v3.bin", languages: ["mk"], gpu: "buzzasr-mk-int8" },

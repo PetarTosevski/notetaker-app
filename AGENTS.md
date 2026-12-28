@@ -54,7 +54,8 @@ docs/best-practices.md    the rulebook
 
 ```bash
 pnpm install          # also points git at .beads/hooks (pre-commit lint + typecheck, commit-msg W4)
-pnpm check            # lint + typecheck + tests: run before calling anything done
+pnpm check            # lint + typecheck + knip + tests: run before calling anything done
+pnpm knip             # unused files, exports and dependencies (knip.jsonc)
 pnpm lint             # eslint (typed rules + layer boundaries)
 pnpm typecheck        # tsc per package
 pnpm test             # vitest

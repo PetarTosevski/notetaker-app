@@ -14,7 +14,7 @@ interface Props {
 }
 
 /** "Ana, Boro" → ["Ana", "Boro"]. */
-export function parseNames(input: string): string[] {
+function parseNames(input: string): string[] {
   return [...new Set(input.split(/[,\n]/).map((n) => n.trim().slice(0, 80)).filter((n) => n !== ""))].slice(0, 20);
 }
 

@@ -23,7 +23,7 @@ export function levelPercent(peak: number): number {
 
 /** Within this many px of the end counts as "at the end": new lines keep
  *  the view pinned there. */
-export const FOLLOW_SLACK_PX = 48;
+const FOLLOW_SLACK_PX = 48;
 
 export function isAtEnd(el: { scrollTop: number; clientHeight: number; scrollHeight: number }): boolean {
   return el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW_SLACK_PX;

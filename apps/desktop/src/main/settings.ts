@@ -13,7 +13,7 @@ export interface LocalApiControl {
   revoke(clientId: string): Promise<void>;
 }
 
-export type Theme = SettingsView["theme"];
+type Theme = SettingsView["theme"];
 
 export interface SettingsOptions {
   capture?: { systemAudio: boolean; micProcessing: boolean };

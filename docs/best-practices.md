@@ -120,13 +120,15 @@ Why: a bug shown as "Something went wrong" is a bug nobody fixes (dualityheart C
 
 ## T. Tooling and dependencies
 
-**T1. `pnpm check` = lint + typecheck + tests, green before any task is called done** (both projects). · Enforced by: definition of done; the pre-commit hook (`scripts/pre-commit.sh`, installed by `pnpm install`) runs ESLint on staged files and the typecheck. Skip once with `git commit --no-verify`.
+**T1. `pnpm check` = lint + typecheck + knip + tests, green before any task is called done** (both projects). · Enforced by: definition of done; the pre-commit hook (`scripts/pre-commit.sh`, installed by `pnpm install`) runs ESLint on staged files and the typecheck. Skip once with `git commit --no-verify`.
 
 **T2. New lint rules land as warnings and become errors once clean** (dualityheart CH4).
 
 **T3. Exact versions, ≥ 2 weeks old** (`minimumReleaseAge: 20160`); pick an older version rather than adding an exclusion. Ask before adding any dependency, service or framework (both projects). · Enforced by: `pnpm-workspace.yaml` + review.
 
 **T4. `AGENTS.md` is the authoritative agent file; `CLAUDE.md` points to it and repeats the top rules** (dualityheart CH10). Update docs when commands, structure or decisions change (Matière). · Enforced by: review.
+
+**T5. No unused files, exports or dependencies** (dualityheart CH8): what nothing uses is deleted, not kept for later. · Enforced by: knip (`knip.jsonc`), part of `pnpm check`. A file loaded only at run time is listed there as an entry, with the reason.
 
 ## W. Workflow
 

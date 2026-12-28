@@ -93,7 +93,7 @@ export class WavFileTap implements AudioTap {
 }
 
 /** The 44-byte header of a 16-bit mono PCM WAV. */
-export function wavHeader(dataBytes: number, sampleRate: number): Buffer {
+function wavHeader(dataBytes: number, sampleRate: number): Buffer {
   const b = Buffer.alloc(HEADER_BYTES);
   b.write("RIFF", 0, "ascii");
   b.writeUInt32LE(36 + dataBytes, 4);

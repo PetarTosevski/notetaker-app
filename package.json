@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "knip": "knip",
+    "check": "pnpm lint && pnpm typecheck && pnpm knip && pnpm test",
     "bench:build": "pnpm --filter @notetaker/desktop exec vite build --config ../../packages/stt-whisper/bench/vite.config.ts"
   },
   "devDependencies": {
@@ -21,6 +22,7 @@
     "@types/node": "22.20.5",
     "@vitest/coverage-v8": "4.1.12",
     "eslint": "9.39.5",
+    "knip": "6.56.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.72.1",
     "vitest": "4.1.12"
