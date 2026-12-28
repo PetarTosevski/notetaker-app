@@ -265,6 +265,13 @@ export const Delivery = z.discriminatedUnion("kind", [
     session: Session,
     /** Consecutive final segments, in seq order. */
     segments: z.array(TranscriptSegment).min(1),
+    /** Set when a whole transcript is sent at once (a recording, or a
+     *  session sent again): every batch of one sending carries the same
+     *  number, and a later sending a higher one. The receiver keeps only the
+     *  lines of the highest version it has seen: older lines of the session
+     *  (also ones with no version) go, and a batch older than what it has is
+     *  acknowledged and dropped. Absent on live batches, which only add. */
+    transcriptVersion: z.number().int().positive().optional(),
   }),
   z.object({ kind: z.literal("notes"), idempotencyKey: z.string().min(1).max(200), session: Session, notes: NotesUpdate }),
   z.object({ kind: z.literal("summary"), idempotencyKey: z.string().min(1).max(200), session: Session, summary: Summary }),
@@ -282,7 +289,9 @@ export type DeliveryKind = Delivery["kind"];
 //   POST /notetaker/v1/deliveries  -> PushAck              (body PushRequest,
 //        header `Idempotency-Key` = delivery.idempotencyKey)
 // A repeated idempotency key must be acknowledged without being applied again
-// (rule 11). 401/403/404/410 and other 4xx mean "don't retry"; 408, 429 and 5xx
+// (rule 11). A `segments` delivery with `transcriptVersion` replaces the
+// session's lines (see Delivery); a receiver that ignores the field keeps old
+// lines next to the new ones. 401/403/404/410 and other 4xx mean "don't retry"; 408, 429 and 5xx
 // are retried with backoff.
 
 export const PUSH_PATHS = { connection: "/notetaker/v1/connection", deliveries: "/notetaker/v1/deliveries" } as const;

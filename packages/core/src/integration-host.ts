@@ -154,8 +154,9 @@ export class IntegrationHost {
   /**
    * Sends a finished session as it is now: transcript with speaker names,
    * and the summary. For recordings, whose text comes long after the
-   * session ended, and only when the user asks. Sending again brings a new
-   * summary over; lines the other side already has stay as they are.
+   * session ended, and only when the user asks. Sending again replaces
+   * what the other side has: the lines (`transcriptVersion`, the time of
+   * this sending) and the summary.
    */
   async send(integrationId: string, record: SessionRecord): Promise<void> {
     const integration = this.byId.get(integrationId);
@@ -169,7 +170,7 @@ export class IntegrationHost {
     const deliveries: Delivery[] = [];
     for (let i = 0; i < segments.length; i += SEND_BATCH) {
       const batch = segments.slice(i, i + SEND_BATCH);
-      deliveries.push({ kind: "segments", idempotencyKey: key(`segments:${batch[0]!.seq}-${batch.at(-1)!.seq}`), session, segments: batch });
+      deliveries.push({ kind: "segments", idempotencyKey: key(`segments:${batch[0]!.seq}-${batch.at(-1)!.seq}`), session, segments: batch, transcriptVersion: createdAt });
     }
     if (summary) deliveries.push({ kind: "summary", idempotencyKey: key("summary"), session, summary });
     deliveries.push({ kind: "session.end", idempotencyKey: key("end"), session });

@@ -158,7 +158,7 @@ stretch, for example after adding names. The old one stays in use until the
 new one is complete, and stays on disk after that (`segments.jsonl`,
 `session-1.json`). Speakers and their names are kept; the summary cites
 lines, so it has to be written again. A session that was already sent to
-another app should be removed there first, or its lines appear twice.
+another app has to be sent again; that replaces its lines there.
 
 The best installed model for the first language is used. For Macedonian that
 is the BuzzASR fine-tune, which can't be downloaded in the app yet: put
@@ -209,8 +209,9 @@ doesn't pay for them twice.
 
 **Send to dualityheart** on a session's page sends its transcript, with the
 speakers' names, and its summary to the connected campaign's Overseer tab;
-never the audio. It happens only when you press it. Name the speakers first:
-lines that were sent keep their names. Sending again replaces the summary.
+never the audio. It happens only when you press it. Sending again, after
+naming speakers or transcribing again, replaces the lines and the summary
+there.
 
 ## Tuning transcription (development)
 

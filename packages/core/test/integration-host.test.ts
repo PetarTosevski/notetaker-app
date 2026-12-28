@@ -68,6 +68,11 @@ describe("IntegrationHost.send", () => {
     await host.send("fake", record);
     await host.pump();
     await host.flushed();
+    // One version per sending, higher the second time: the receiver replaces the lines.
+    const versions = integration.received.flatMap((d) => (d.kind === "segments" ? [d.transcriptVersion] : []));
+    expect(new Set(versions.slice(0, 3)).size).toBe(1);
+    expect(new Set(versions.slice(3)).size).toBe(1);
+    expect(versions[3]).toBeGreaterThan(versions[0]!);
     const keys = integration.received.map((d) => d.idempotencyKey);
     expect(new Set(keys).size).toBe(10);
     // dualityheart takes keys of at most 96 characters; ids are 40 long.

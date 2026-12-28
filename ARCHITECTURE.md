@@ -267,7 +267,11 @@ Two complementary surfaces, both defined in `packages/protocol`:
   `POST /notetaker/v1/deliveries` with `Authorization: Bearer <token>`,
   `Idempotency-Key: <delivery.idempotencyKey>` and body
   `{ schemaVersion: 1, delivery }`; the answer is `{ ok: true, duplicate? }`.
-  A repeated key is acknowledged without being applied again. 401, 403, 404,
+  A repeated key is acknowledged without being applied again. A whole
+  transcript sent at once (**Send to dualityheart**) carries
+  `transcriptVersion` on its `segments` deliveries; the receiver keeps only
+  the lines of the highest version, so sending again after naming speakers
+  or transcribing again replaces the old lines. 401, 403, 404,
   410 and other 4xx stop retries (`INTEGRATION_REJECTED`); network errors,
   timeouts (20 s), 408, 429, 5xx and malformed answers are retried
   (`INTEGRATION_FAILED`). Redirects are refused so the token never travels

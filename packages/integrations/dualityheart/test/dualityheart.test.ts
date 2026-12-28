@@ -10,6 +10,9 @@ const conn: PushConnection = { url: "https://happy-otter-123.convex.site", token
 class StubReceiver {
   readonly applied = new Map<string, PushRequest>();
   readonly requests: { url: string; init: RequestInit }[] = [];
+  /** The session's lines by seq, and the transcript version they belong to. */
+  readonly lines = new Map<number, string>();
+  private version = 0;
   /** Replace to simulate a broken server. */
   respond: ((url: string, init: RequestInit) => Response | Promise<Response>) | undefined;
 
@@ -27,10 +30,20 @@ class StubReceiver {
       if (!body.success || key !== body.data.delivery.idempotencyKey) return new Response("", { status: 400 });
       const duplicate = this.applied.has(key);
       if (!duplicate) this.applied.set(key, body.data);
+      if (!duplicate && body.data.delivery.kind === "segments") this.keepLines(body.data.delivery);
       return Response.json({ ok: true, duplicate });
     }
     return new Response("", { status: 404 });
   };
+
+  /** A higher version replaces every line; a lower one is dropped; a known seq is never overwritten. */
+  private keepLines(d: Extract<Delivery, { kind: "segments" }>): void {
+    const version = d.transcriptVersion ?? 0;
+    if (version < this.version) return;
+    if (version > this.version) this.lines.clear();
+    this.version = version;
+    for (const s of d.segments) if (!this.lines.has(s.seq)) this.lines.set(s.seq, `${s.speaker ?? ""}: ${s.text}`);
+  }
 }
 
 /** `null`: not connected. */
@@ -57,6 +70,22 @@ describeIntegrationContract("dualityheart (stub receiver)", {
 });
 
 describe("DualityheartIntegration", () => {
+  it("replaces the lines of a session that is sent again", async () => {
+    const { integration, receiver } = setup();
+    const line = (seq: number, text: string, speaker: string) => ({ id: `seg_${seq}_${text}`, sessionId: session.id, seq, channel: "mic" as const, speaker, text, startMs: seq * 1_000, endMs: seq * 1_000 + 500 });
+    const batch = (key: string, transcriptVersion: number | undefined, segments: ReturnType<typeof line>[]): Delivery => ({ kind: "segments", idempotencyKey: key, session, segments, ...(transcriptVersion !== undefined && { transcriptVersion }) });
+    // Shared live, then sent whole with names, then transcribed again (shorter) and sent once more.
+    await integration.onSegments(batch("live", undefined, [line(0, "old a", "Speaker 1"), line(1, "old b", "Speaker 2"), line(2, "old c", "Speaker 1")]));
+    await integration.onSegments(batch("v100", 100, [line(0, "old a", "Ана"), line(1, "old b", "Бојан"), line(2, "old c", "Ана")]));
+    expect([...receiver.lines.values()]).toEqual(["Ана: old a", "Бојан: old b", "Ана: old c"]);
+    await integration.onSegments(batch("v200-a", 200, [line(0, "new a", "Ана")]));
+    await integration.onSegments(batch("v200-b", 200, [line(1, "new b", "Бојан")]));
+    expect([...receiver.lines.values()]).toEqual(["Ана: new a", "Бојан: new b"]);
+    // A batch of the earlier sending that arrives late changes nothing.
+    await integration.onSegments(batch("v100-late", 100, [line(2, "old c", "Ана")]));
+    expect(receiver.lines.size).toBe(2);
+  });
+
   it("posts the delivery with its idempotency key and the bearer token", async () => {
     const { integration, receiver } = setup();
     await integration.onSessionStart(start);
