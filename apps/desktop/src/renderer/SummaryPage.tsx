@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { NO_STT_ENGINE, speakerNames, speakerOf } from "@notetaker/core";
-import type { SettingsView } from "@notetaker/protocol";
+import type { SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus } from "@notetaker/protocol";
 import { channelLabel, segmentStarts } from "./live-view.js";
 import { Sections } from "./NotesPanel.js";
 import { lineAt } from "./playback.js";
@@ -10,6 +10,7 @@ import { SpeakersPanel } from "./SpeakersPanel.js";
 import { Chapters } from "./Chapters.js";
 import { SharePanel } from "./SharePanel.js";
 import { SummaryPanel } from "./SummaryPanel.js";
+import { chaptersOf, chapterTalkers, sessionSteps, speakerLabel, talkers, voiceClass, type StepKey } from "./session-view.js";
 import { TranscriptionPanel } from "./TranscriptionPanel.js";
 import { errorCopy } from "./errors.js";
 import { durationMs, formatDuration, statusLabel } from "./sessions.js";
@@ -24,6 +25,39 @@ interface Props {
   onTranscribed: () => void;
 }
 
+type Tab = "summary" | "points" | "transcript";
+
+/** What the session's steps are doing now, for the Steps panel. The panels
+ *  that start them keep their own copy. */
+function useStepStatuses(sessionId: string | undefined) {
+  const [transcription, setTranscription] = useState<TranscriptionStatus>();
+  const [speakers, setSpeakers] = useState<SpeakersStatus>();
+  const [summary, setSummary] = useState<SummaryStatus>();
+  useEffect(() => {
+    setTranscription(undefined);
+    setSpeakers(undefined);
+    setSummary(undefined);
+    if (sessionId === undefined) return;
+    const offs = [
+      window.notetaker.onTranscription((s) => s.sessionId === sessionId && setTranscription(s)),
+      window.notetaker.onSpeakers((s) => s.sessionId === sessionId && setSpeakers(s)),
+      window.notetaker.onSummary((s) => s.sessionId === sessionId && setSummary(s)),
+    ];
+    let current = true;
+    void window.notetaker.transcription({ type: "transcription.status", sessionId }).then((r) => current && r.ok && setTranscription(r.status));
+    void window.notetaker.speakers({ type: "speakers.status", sessionId }).then((r) => current && r.ok && setSpeakers(r.status));
+    void window.notetaker.summary({ type: "summary.status", sessionId }).then((r) => current && r.ok && setSummary(r.status));
+    return () => {
+      current = false;
+      for (const off of offs) off();
+    };
+  }, [sessionId]);
+  return { transcription, speakers, summary };
+}
+
+const STEP_MARK = { done: "✓", running: "…", todo: "○", waiting: "·" } as const;
+const STEP_LABEL = { done: "done", running: "running", todo: "not done yet", waiting: "waiting" } as const;
+
 const time = (ms: number | undefined) => (ms === undefined ? "–" : new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }));
 
 /** A finished session: summary, notes, transcript, export. */
@@ -36,11 +70,30 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
   const [recordingMessage, setRecordingMessage] = useState<string>();
   const [exportMessage, setExportMessage] = useState<string>();
   const player = usePlayer(session);
+  const statuses = useStepStatuses(session?.id);
+  const people = useMemo(() => talkers(segments, voices, names), [segments, voices, names]);
+  const [chosenTab, setTab] = useState<Tab>();
+  /** The speaker whose lines are shown alone. */
+  const [only, setOnly] = useState<number>();
+  useEffect(() => {
+    setTab(undefined);
+    setOnly(undefined);
+  }, [session?.id]);
   const playing = player.now && lineAt(segments, player.now.channel, player.now.ms);
   if (!session) return null;
 
+  const points = summary?.sections.some((s) => s.items.length > 0) ? summary.sections : !summary && notes ? notes.sections : undefined;
+  const tab: Tab = chosenTab === "points" && !points ? "summary" : (chosenTab ?? (summary || segments.length === 0 ? "summary" : "transcript"));
+  const person = only === undefined ? undefined : people.find((p) => p.speaker === only);
+  const showSpeaker = (speaker: number) => {
+    setOnly(speaker);
+    setTab("transcript");
+  };
+
   /** A citation: show the line, and play it when there is audio. */
   const showSource = (segmentId: string) => {
+    setTab("transcript");
+    setOnly(undefined);
     const line = segments.find((l) => l.id === segmentId);
     if (line && player.available) player.playFrom(line.channel, line.startMs);
   };
@@ -48,6 +101,18 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
   const ms = durationMs(session);
   const story = session.profile === "ttrpg-session";
   const profileTitle = settings?.profiles.find((p) => p.id === session.profile)?.title ?? session.profile;
+  const steps = sessionSteps({
+    lines: segments.length,
+    people: speakers ? new Set(speakers.turns.map((t) => t.speaker)).size : undefined,
+    named: names.size,
+    hasSummary: summary !== undefined,
+    keySet: settings?.claudeKeySet ?? false,
+    ...statuses,
+  });
+  const openStep = (key: StepKey) => {
+    if (key === "transcript" || key === "summary") setTab(key);
+    else document.getElementById("speakers-panel")?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
   const sharedWith = settings?.integrations.filter((a) => session.shareWith?.includes(a.id)).map((a) => a.title) ?? session.shareWith ?? [];
 
   async function exportAs(format: "markdown" | "json") {
@@ -79,11 +144,37 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
             </div>
           </header>
 
+          <div className="doc-tabs" role="tablist" aria-label="Parts of the session">
+            <button role="tab" id="tab-summary" aria-selected={tab === "summary"} aria-controls="pane-summary" onClick={() => setTab("summary")}>
+              Summary
+            </button>
+            {points && (
+              <button role="tab" id="tab-points" aria-selected={tab === "points"} aria-controls="pane-points" onClick={() => setTab("points")}>
+                {summary ? "Key points" : "Notes"}
+              </button>
+            )}
+            <button role="tab" id="tab-transcript" aria-selected={tab === "transcript"} aria-controls="pane-transcript" onClick={() => setTab("transcript")}>
+              Transcript <span className="count">{segments.length}</span>
+            </button>
+          </div>
+
+          <div role="tabpanel" id="pane-summary" aria-labelledby="tab-summary" hidden={tab !== "summary"} className="tab-pane">
           <section className="panel" aria-labelledby="summary-h">
             <h2 id="summary-h">Summary</h2>
             {summary && (
               <>
                 {summary.keynote !== undefined && <p className="keynote">{summary.keynote}</p>}
+                {people.length > 0 && (
+                  <ul className="chips" aria-label="Who talked">
+                    {people.map((p) => (
+                      <li key={p.speaker}>
+                        <button className={`chip ${p.className}`} onClick={() => showSpeaker(p.speaker)} title={`Show what ${p.label} said`}>
+                          {p.label} <span className="count">{Math.round(p.share * 100)}%</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {summary.overview
                   .split(/\n{2,}/)
                   .filter((p) => p.trim() !== "")
@@ -112,31 +203,70 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
             )}
           </section>
 
-          {summary?.chapters && summary.chapters.length > 0 && <Chapters chapters={summary.chapters} starts={starts} onShowSource={showSource} />}
+          {summary?.chapters && summary.chapters.length > 0 && (
+            <Chapters
+              chapters={summary.chapters}
+              starts={starts}
+              onShowSource={showSource}
+              talkers={(c) => chapterTalkers(c, segments, voices, names)}
+              {...(player.available && { onPlay: (ms: number) => player.playFrom(segments[0]?.channel ?? "mic", ms) })}
+            />
+          )}
+          </div>
 
-          {summary && summary.sections.some((s) => s.items.length > 0) && (
-            <section className="panel" aria-labelledby="lists-h">
-              <h2 id="lists-h">Key points</h2>
-              <Sections sections={summary.sections} starts={starts} onShowSource={showSource} />
-            </section>
+          {points && (
+            <div role="tabpanel" id="pane-points" aria-labelledby="tab-points" hidden={tab !== "points"} className="tab-pane">
+              <section className="panel" aria-labelledby="lists-h">
+                <h2 id="lists-h">{summary ? "Key points" : "Notes"}</h2>
+                <Sections sections={points} starts={starts} onShowSource={showSource} />
+              </section>
+            </div>
           )}
 
-          {!summary && notes && (
-            <section className="panel" aria-labelledby="notes-h">
-              <h2 id="notes-h">Notes</h2>
-              <Sections sections={notes.sections} starts={starts} onShowSource={showSource} />
-            </section>
-          )}
-
+          <div role="tabpanel" id="pane-transcript" aria-labelledby="tab-transcript" hidden={tab !== "transcript"} className="tab-pane">
           <section className="panel" aria-labelledby="transcript-h">
             <div className="panel-head">
-              <h2 id="transcript-h">Transcript</h2>
+              <h2 id="transcript-h">{person ? person.label : "Transcript"}</h2>
               <span className="muted small">
-                {segments.length} {segments.length === 1 ? "line" : "lines"}
+                {person ? `${person.lines} of ${segments.length} lines` : `${segments.length} ${segments.length === 1 ? "line" : "lines"}`}
               </span>
             </div>
             {segments.length > 0 && player.available && (
               <TranscriptionPanel key={session.id} again sessionId={session.id} startedAt={session.startedAt ?? session.createdAt} onPlay={(at) => player.playFrom("mic", at)} onDone={onTranscribed} />
+            )}
+            {person && (
+              <div className="speaker-page">
+                <p>
+                  Talked for {formatDuration(person.ms)}, {Math.round(person.share * 100)}% of the session's talk.
+                </p>
+                {summary?.chapters && (
+                  <ul className="chips" aria-label={`Chapters ${person.label} talks in`}>
+                    {chaptersOf(person.speaker, summary.chapters, segments, voices)
+                      .slice(0, 6)
+                      .map(({ chapter, ms: talk }) => (
+                        <li key={chapter.firstSeq}>
+                          <span className="chip">
+                            {chapter.title} <span className="count">{formatDuration(talk)}</span>
+                          </span>
+                        </li>
+                      ))}
+                  </ul>
+                )}
+                <div className="buttons">
+                  <button onClick={() => setOnly(undefined)}>Show everyone</button>
+                </div>
+              </div>
+            )}
+            {!person && people.length > 1 && (
+              <ul className="chips" aria-label="Show one speaker">
+                {people.map((p) => (
+                  <li key={p.speaker}>
+                    <button className={`chip ${p.className}`} onClick={() => showSpeaker(p.speaker)}>
+                      {p.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
             {segments.length === 0 && session.sttEngine === NO_STT_ENGINE ? (
               <TranscriptionPanel key={session.id} sessionId={session.id} startedAt={session.startedAt ?? session.createdAt} onPlay={(at) => player.playFrom("mic", at)} onDone={onTranscribed} />
@@ -146,7 +276,8 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
               <div className="transcript-doc">
                 {segments.map((s, i) => {
                   const speaker = voices[i];
-                  const who = speaker === undefined ? channelLabel(s.channel) : { label: names.get(speaker) ?? `Speaker ${speaker}`, className: `voice-${((speaker - 1) % 6) + 1}` };
+                  if (only !== undefined && speaker !== only) return null;
+                  const who = speaker === undefined ? channelLabel(s.channel) : { label: speakerLabel(speaker, names), className: voiceClass(speaker) };
                   // The name is shown when the speaker changes.
                   const same = speaker !== undefined && i > 0 && voices[i - 1] === speaker;
                   return (
@@ -166,9 +297,27 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
               </div>
             )}
           </section>
+          </div>
         </div>
 
         <aside className="side">
+          <section className="panel" aria-labelledby="steps-h">
+            <h2 id="steps-h">Steps</h2>
+            <ol className="steps">
+              {steps.map((step) => (
+                <li key={step.key} className={`step ${step.state}`}>
+                  <span className="mark" aria-hidden="true">
+                    {STEP_MARK[step.state]}
+                  </span>
+                  <button className="link" onClick={() => openStep(step.key)} aria-label={`${step.title}: ${STEP_LABEL[step.state]}`}>
+                    {step.title}
+                  </button>
+                  <span className="muted small">{step.note}</span>
+                  {step.state === "running" && <progress max={1} value={step.progress ?? 0} aria-label={`${step.title} progress`} />}
+                </li>
+              ))}
+            </ol>
+          </section>
           <section className="panel">
             <h2>Recording</h2>
             <div className="buttons">

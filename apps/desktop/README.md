@@ -205,6 +205,15 @@ sent, only when you press the button, and it uses your Claude API credits.
 Finished steps are kept in `summary.jsonl`, so trying again after a failure
 doesn't pay for them twice.
 
+## A session's page
+
+Three tabs: **Summary** (keynote, who talked and how much, the story, and
+chapters that open to details and can be played from their start), **Key
+points** (the lists of the notes profile) and **Transcript**. A speaker's
+chip shows only their lines, with how long they talked and in which
+chapters. **Steps** at the side shows what was done to the session
+(transcript, speakers, names, summary) and how far a running step is.
+
 ## Sending a finished session
 
 **Send to dualityheart** on a session's page sends its transcript, with the

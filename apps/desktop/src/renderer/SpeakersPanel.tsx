@@ -41,7 +41,7 @@ export function SpeakersPanel({ sessionId, speakers, onDone, children }: Props) 
   const found = new Set(speakers?.turns.map((t) => t.speaker)).size;
 
   return (
-    <section className="panel">
+    <section className="panel" id="speakers-panel">
       <h2>Speakers</h2>
       {status.state === "done" && children}
       {status.state === "running" ? (
