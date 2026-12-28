@@ -117,6 +117,10 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   GenAI in an Electron utility process. A clip that ends in a loop (laughter,
   shouting) is heard again in halves. `FallbackTranscriber` goes over to
   whisper.cpp for the rest of the job when the GPU fails or hangs.
+  Measured (2026-12-28) on a real 245-minute game, BuzzASR int8 on the
+  Arc 140T: 3 h 26 min, 0.84x real time. Against the transcript from before
+  the lost-speech fix (mnt-2b1.17): clips under 4 characters per second 86
+  -> 8 of 613, empty clips 26 -> 0, 21% more text.
   Built for speakers (2026-12-24, mnt-2b1.4): `analyzeVoices` (core) finds
   the voices in 10-minute blocks through a `VoiceAnalyzer`, and `linkVoices`
   matches them across blocks to the number of people the user gives. Only
@@ -318,8 +322,9 @@ after"). The list below is the original 2026-11 order.
 ## Open questions
 
 - Is local Macedonian transcription and diarization good enough on a real
-  table recording? Decided by a bench on 20–30 minutes of a real session;
-  Soniox is the fallback if not.
+  table recording? The whole 2026-12-24 game is transcribed (numbers under
+  "Built for the Intel GPU"); the user reads it and decides. Soniox is the
+  fallback if not.
 - Should players consent to recording in the app (an indicator or announcement)?
   Recording laws vary, and some places require everyone's consent.
 - GPU or CPU build of whisper.cpp: speed no longer matters, so the CPU build
