@@ -2,7 +2,7 @@ import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { BatchClip, BatchTranscriber } from "@notetaker/core";
+import { NotetakerError, type BatchClip, type BatchTranscriber } from "@notetaker/core";
 import { TranscriptionStatus, type Session } from "@notetaker/protocol";
 import { FileSessionStore } from "../src/main/file-session-store.js";
 import { RecordingStore } from "../src/main/recording-store.js";
@@ -43,6 +43,7 @@ async function setup(transcriber: BatchTranscriber, over: Partial<TranscriptionS
   let open = 0;
   let time = 0;
   let glossary: string[] = [];
+  let preferred: string | undefined;
   const service = new TranscriptionService({
     root,
     recordings,
@@ -54,7 +55,12 @@ async function setup(transcriber: BatchTranscriber, over: Partial<TranscriptionS
     clock: { now: () => (time += 10_000) },
     // One block of the fixture is 60 ms; loud, so no clip counts as silent.
     decode: async (webm) => new Int16Array(countBlocks(webm) * 960).fill(5_000),
-    locate: (languages) => ({ model: "large", languages }),
+    engines: [
+      { id: "local", title: "On this laptop", cloud: false, made: (id) => id !== "cloud-fake" },
+      { id: "cloud", title: "Cloud", cloud: true, made: (id) => id === "cloud-fake" },
+    ],
+    preferred: { load: async () => preferred, save: async (id) => void (preferred = id) },
+    locate: (languages, engine) => ({ model: engine === "cloud" ? "cloud-1" : "large", languages }),
     open: async () => {
       open++;
       return { transcriber, close: async () => void open-- };
@@ -271,6 +277,67 @@ describe("TranscriptionService", () => {
     expect(two).toMatchObject({ ok: false, code: "TRANSCRIPTION_BUSY" });
     await service.idle();
     const bare = await setup(new Scripted(), { locate: () => undefined });
-    expect(await bare.service.handle(start)).toMatchObject({ ok: false, code: "STT_ENGINE_MISSING" });
+    expect(await bare.service.handle({ ...start, again: true })).toMatchObject({ ok: false, code: "STT_ENGINE_MISSING" });
+  });
+
+  it("offers the ways to transcribe, uses the chosen one and remembers it", async () => {
+    const opened: string[] = [];
+    const cloud = new Scripted();
+    Object.assign(cloud, { id: "cloud-fake" });
+    const { service, store } = await setup(cloud, {
+      locate: (languages, engine) => (engine === "cloud" ? { model: "cloud-1", languages } : undefined),
+      open: async (_languages, engine) => (opened.push(engine), { transcriber: cloud, close: async () => undefined }),
+    });
+    expect(await service.handle(status)).toMatchObject({
+      ok: true,
+      status: {
+        state: "ready",
+        engine: "local",
+        model: null,
+        engines: [
+          { id: "local", title: "On this laptop", cloud: false, model: null },
+          { id: "cloud", title: "Cloud", cloud: true, model: "cloud-1" },
+        ],
+      },
+    });
+    expect(await service.handle(start)).toMatchObject({ ok: false, code: "STT_ENGINE_MISSING" });
+    expect(await service.handle({ ...start, engine: "nowhere" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    expect(await service.handle({ ...start, engine: "cloud" })).toMatchObject({ ok: true, status: { state: "running", engine: "cloud" } });
+    await service.idle();
+    expect(opened).toEqual(["cloud"]);
+    expect((await store.get("ses_1"))!.session).toMatchObject({ sttEngine: "cloud-fake", sttModel: "cloud-1" });
+    // The next time nothing is named, the remembered one is offered and used.
+    expect(await service.handle(status)).toMatchObject({ ok: true, status: { engine: "cloud", model: "cloud-1" } });
+    await service.handle({ ...start, again: true });
+    await service.idle();
+    expect(opened).toEqual(["cloud", "cloud"]);
+  });
+
+  it("goes on with the way a started transcript was made, and says when a cloud one has no key", async () => {
+    let fail = true;
+    const cloud = new Scripted((n) => {
+      if (fail && n === 2) throw new NotetakerError("STT_NO_CREDIT");
+    });
+    Object.assign(cloud, { id: "cloud-fake" });
+    const opened: string[] = [];
+    let key = true;
+    const { service } = await setup(cloud, {
+      locate: (languages, engine) => (engine === "cloud" && !key ? undefined : { model: engine === "cloud" ? "cloud-1" : "large", languages }),
+      open: async (_languages, engine) => (opened.push(engine), { transcriber: cloud, close: async () => undefined }),
+      preferred: { load: async () => "local", save: async () => undefined },
+    });
+    await service.handle({ ...start, engine: "cloud" });
+    await service.idle();
+    // The service's own word for it, not "couldn't be transcribed".
+    expect(await service.handle(status)).toMatchObject({ ok: true, status: { state: "partial", lastError: "STT_NO_CREDIT", engine: "cloud" } });
+    expect(cloud.calls).toBe(2);
+    key = false;
+    expect(await service.handle(start)).toMatchObject({ ok: false, code: "STT_KEY_MISSING" });
+    key = true;
+    fail = false;
+    await service.handle(start);
+    await service.idle();
+    expect(opened).toEqual(["cloud", "cloud"]);
+    expect(await service.handle(status)).toMatchObject({ ok: true, status: { state: "done" } });
   });
 });

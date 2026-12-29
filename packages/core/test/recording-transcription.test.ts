@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clips, errorCode, transcribeRecording, type BatchClip, type BatchTranscriber, type ClipLog, type DoneClip, type RecordingSource } from "../src/index.js";
+import { clips, errorCode, NotetakerError, transcribeRecording, type BatchClip, type BatchTranscriber, type ClipLog, type DoneClip, type RecordingSource } from "../src/index.js";
 import { describeBatchTranscriberContract } from "../src/testing/index.js";
 
 const RATE = 16_000;
@@ -74,6 +74,29 @@ describe("clips", () => {
   it("marks only true silence as silent", async () => {
     expect((await collect(clips(blocks(sound(5_000, 0), 1_000)))).map((c) => c.silent)).toEqual([true]);
     expect((await collect(clips(blocks(join(sound(4_000, 0), sound(300, 0.002)), 1_000)))).map((c) => c.silent)).toEqual([false]);
+  });
+});
+
+describe("a transcriber's own clip length", () => {
+  it("cuts longer clips for a transcriber that asks for them", async () => {
+    const audio = sound(100_000);
+    const lengths = (await collect(clips(blocks(audio, 16_000), 40_000))).map((c) => c.endMs - c.startMs);
+    expect(lengths.length).toBe(3);
+    expect(lengths.slice(0, 2).every((ms) => ms > 31_000 && ms <= 40_000)).toBe(true);
+    expect(lengths.reduce((a, b) => a + b, 0)).toBe(100_000);
+
+    const heard: number[] = [];
+    const long: BatchTranscriber = { id: "long", maxClipMs: 40_000, transcribe: (c) => (heard.push(c.samples.length), Promise.resolve([])) };
+    await transcribeRecording({ source: { parts: [{ id: "a", channel: "mic", startMs: 0, durationMs: 100_000 }], pcm: () => blocks(audio, 16_000) }, transcriber: long, log: new MemoryLog(), languages: [] });
+    expect(heard.length).toBe(3);
+  });
+
+  it("passes on a failure that has a code, without trying again", async () => {
+    let calls = 0;
+    const refused: BatchTranscriber = { id: "refused", transcribe: () => (calls++, Promise.reject(new NotetakerError("STT_NO_CREDIT"))) };
+    const run = transcribeRecording({ source: { parts: [{ id: "a", channel: "mic", startMs: 0, durationMs: 5_000 }], pcm: () => blocks(sound(5_000), 16_000) }, transcriber: refused, log: new MemoryLog(), languages: [] });
+    await expect(run).rejects.toMatchObject({ code: "STT_NO_CREDIT" });
+    expect(calls).toBe(1);
   });
 });
 

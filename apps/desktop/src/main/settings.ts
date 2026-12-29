@@ -56,6 +56,12 @@ export class SettingsService {
       case "settings.clearClaudeKey":
         await this.secrets.clearClaudeKey();
         break;
+      case "settings.setSonioxKey":
+        if (!(await this.secrets.setSonioxKey(cmd.key))) return failure(new NotetakerError("SECRETS_UNAVAILABLE"));
+        break;
+      case "settings.clearSonioxKey":
+        await this.secrets.clearSonioxKey();
+        break;
       case "settings.createPairingCode":
         if (this.api.port() === null) return failure(new NotetakerError("API_NOT_FOUND"));
         pairing = this.api.createPairingCode();
@@ -100,6 +106,7 @@ export class SettingsService {
   private async view(pairing?: { code: string; expiresAt: number }): Promise<SettingsView> {
     return {
       claudeKeySet: await this.secrets.hasClaudeKey(),
+      sonioxKeySet: await this.secrets.hasSonioxKey(),
       secretsAvailable: await this.secrets.available(),
       systemAudio: this.options.capture?.systemAudio ?? false,
       micProcessing: this.options.capture?.micProcessing ?? true,

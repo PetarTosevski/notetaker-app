@@ -141,6 +141,16 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   kept short: they end at pauses found in the audio (Whisper's segments also
   break mid-word) and after 8 s. sherpa-onnx runs in an Electron
   utility process.
+  Built for a choice of transcriber (2026-12-29, mnt-i1h; the user asked to
+  switch between the local model and Soniox): `stt-soniox` is a second
+  `BatchTranscriber` (upload a wav, create a job, poll, read tokens, delete
+  both). A transcriber may name its clip length (`maxClipMs`: Soniox 5 min,
+  Whisper keeps 28 s). The desktop registers the ways in one list in the
+  composition root; `TranscriptionService` takes the engine named in
+  `transcription.start`, else the one that made the clips already there,
+  else the one used last. A failure with a code (key rejected, no credit)
+  is passed on instead of being retried. The Soniox key is in `SecretStore`.
+  Not yet run against the real service.
   Built for repair (2026-12-29, mnt-2b1.21, after the user judged the local
   text of a real game far too poor): `repairTranscript` (core) sends the
   transcript to a `TranscriptRepairer` 80 lines at a time, each with the 12

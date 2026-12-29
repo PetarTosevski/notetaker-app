@@ -21,11 +21,17 @@ export interface ClipLine {
   language?: string;
 }
 
-/** Port: turns finished audio into text, one clip (at most 30 s) at a time.
+/** Clips are this long at most unless the transcriber names another length. */
+export const DEFAULT_CLIP_MS = 28_000;
+
+/** Port: turns finished audio into text, one clip at a time.
  *  Unlike an SttEngine it may be slower than real time. */
 export interface BatchTranscriber {
   readonly id: string;
   readonly model?: string | undefined;
+  /** The longest clip it wants, for one that hears better with more around
+   *  a sentence. Without it clips are at most 28 s, Whisper's window. */
+  readonly maxClipMs?: number | undefined;
   transcribe(clip: BatchClip): Promise<ClipLine[]>;
 }
 
@@ -86,7 +92,7 @@ export async function transcribeRecording(o: TranscribeRecordingOptions): Promis
   const lines: TranscriptLine[] = [];
   let before = 0;
   for (const part of o.source.parts) {
-    for await (const clip of clips(o.source.pcm(part))) {
+    for await (const clip of clips(o.source.pcm(part), o.transcriber.maxClipMs)) {
       let result = done.get(`${part.id}:${clip.startMs}`);
       if (!result) {
         await o.beforeClip?.();
@@ -114,6 +120,9 @@ async function attempt(transcriber: BatchTranscriber, clip: BatchClip): Promise<
     try {
       return await transcriber.transcribe(clip);
     } catch (cause) {
+      // A failure with a code (a rejected key, no credit) stays as it is:
+      // trying again gives the same.
+      if (cause instanceof NotetakerError) throw cause;
       if (n === ATTEMPTS) throw new NotetakerError("TRANSCRIPTION_FAILED", undefined, { cause });
     }
   }
@@ -123,7 +132,6 @@ async function attempt(transcriber: BatchTranscriber, clip: BatchClip): Promise<
 
 const WINDOW = (BATCH_SAMPLE_RATE * 30) / 1000;
 /** Whisper spends the same time on 1 s as on 30 s, so clips are filled up. */
-const MAX_WINDOWS = Math.floor(28_000 / 30);
 /** The cut goes into the quietest moment of the clip's last stretch. */
 const SEARCH_WINDOWS = Math.floor(8_000 / 30);
 /** Pauses are judged over ~150 ms, longer than the gaps inside words. */
@@ -139,10 +147,10 @@ export interface Clip {
   silent: boolean;
 }
 
-/** Cuts audio into clips of at most 28 s. Every sample is in exactly one
- *  clip, and the same audio always gives the same clips. */
-export async function* clips(audio: AsyncIterable<Int16Array>): AsyncGenerator<Clip> {
-  const max = MAX_WINDOWS * WINDOW;
+/** Cuts audio into clips of at most `maxMs` (28 s unless given). Every sample
+ *  is in exactly one clip, and the same audio always gives the same clips. */
+export async function* clips(audio: AsyncIterable<Int16Array>, maxMs = DEFAULT_CLIP_MS): AsyncGenerator<Clip> {
+  const max = Math.max(SEARCH_WINDOWS + 2 * SMOOTH + 1, Math.floor(maxMs / 30)) * WINDOW;
   const buffer = new Int16Array(max);
   let filled = 0;
   let start = 0;

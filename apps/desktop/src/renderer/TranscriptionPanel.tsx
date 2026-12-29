@@ -21,6 +21,8 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
   const [status, setStatus] = useState<TranscriptionStatus>();
   const [languages, setLanguages] = useState<string>();
   const [names, setNames] = useState<string>();
+  /** The way picked here; until then the one the app would use. */
+  const [picked, setPicked] = useState<string>();
   /** Asked to transcribe again. */
   const [asked, setAsked] = useState(false);
   /** Audio in the chosen stretch, once known. */
@@ -63,6 +65,8 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
   } else if (!status || status.state === "none" || status.state === "done") return error ? <p role="alert">{error}</p> : <p className="muted">Nothing was transcribed.</p>;
 
   const percent = Math.floor(status.progress * 100);
+  // While it runs only the name is known; "soniox" is the one that uploads.
+  const cloud = status.engines?.find((e) => e.id === status.engine)?.cloud ?? status.engine === "soniox";
   if (status.state === "running") {
     // One clip is a fraction of a percent: show that it moves.
     const fine = (Math.floor(status.progress * 1000) / 10).toFixed(1);
@@ -70,10 +74,14 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
       status.phase === "trim"
         ? "Listening for where the session starts and ends…"
         : status.phase === "prepare"
-          ? "Starting the speech model…"
+          ? cloud
+            ? "Connecting to Soniox…"
+            : "Starting the speech model…"
           : status.remainingMs !== undefined
             ? `Finished in about ${formatDuration(status.remainingMs)}.`
-            : "Working. The first result takes a minute or two.";
+            : cloud
+              ? "Uploading and waiting for the first result."
+              : "Working. The first result takes a minute or two.";
     return (
       <div className="transcription">
         <div className="progress-row">
@@ -92,7 +100,7 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
           )}
           {doing}
         </p>
-        <p className="muted small">Keep the laptop plugged in and the lid open. You can stop and continue later.</p>
+        <p className="muted small">{cloud ? "Keep the laptop online and the lid open." : "Keep the laptop plugged in and the lid open."} You can stop and continue later.</p>
       </div>
     );
   }
@@ -101,12 +109,17 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
   const namesText = names ?? (status.glossary ?? []).join(", ");
   const glossary = parseGlossary(namesText);
   const tooLong = !Glossary.safeParse(glossary).success;
+  const engines = status.engines ?? [];
+  const chosen = engines.find((e) => e.id === (picked ?? status.engine));
+  const elsewhere = chosen?.cloud ?? false;
+  // A started transcript is one way's work: another way starts over.
+  const startsOver = status.state === "partial" && chosen !== undefined && chosen.id !== status.engine;
   return (
     <form
       className="transcription"
       onSubmit={(e) => {
         e.preventDefault();
-        void send({ type: "transcription.start", sessionId, languages: parseLanguages(text), glossary, again });
+        void send({ type: "transcription.start", sessionId, languages: parseLanguages(text), glossary, again, ...(chosen && { engine: chosen.id }) });
       }}
     >
       {problem && <p role="alert" className="warn">{problem}</p>}
@@ -118,9 +131,31 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
       ) : (
         <TrimPanel sessionId={sessionId} startedAt={startedAt} onPlay={onPlay} onChosen={setChosenMs} />
       )}
+      {engines.length > 1 && (
+        <fieldset className="engines">
+          <legend className="muted small">Transcribe with</legend>
+          {engines.map((e) => (
+            <label key={e.id} className={e.model === null ? "off" : undefined}>
+              <input type="radio" name={`engine-${sessionId}`} value={e.id} checked={chosen?.id === e.id} disabled={e.model === null} onChange={() => setPicked(e.id)} />
+              <span>
+                <strong>{e.title}</strong>{" "}
+                <span className="muted small">
+                  {e.model === null
+                    ? e.cloud
+                      ? "Add a Soniox API key in Settings to use it."
+                      : "No speech model is installed."
+                    : e.cloud
+                      ? "Fast. Uploads this recording's audio to Soniox; about $0.10 per hour."
+                      : "Private and free. Can take longer than the recording."}
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <div className="transcribe-row">
-        <button type="submit" className="primary" disabled={tooLong}>
-          {status.state === "partial" ? `Continue transcribing (${percent}%)` : again ? "Transcribe again" : chosenMs === undefined ? "Transcribe" : `Transcribe ${formatDuration(chosenMs)}`}
+        <button type="submit" className="primary" disabled={tooLong || chosen?.model === null}>
+          {status.state === "partial" && !startsOver ? `Continue transcribing (${percent}%)` : again ? "Transcribe again" : chosenMs === undefined ? "Transcribe" : `Transcribe ${formatDuration(chosenMs)}`}
         </button>
         {again && status.state === "done" && (
           <button type="button" onClick={() => setAsked(false)}>
@@ -142,7 +177,12 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
         </p>
       )}
       {status.state === "partial" && <p className="muted small">Changed names count from here on; what is already transcribed stays.</p>}
-      <p className="muted small">Runs on this laptop, and can take longer than what it transcribes.</p>
+      {startsOver && <p className="warn small">What is transcribed so far was made the other way and will be done again.</p>}
+      <p className="muted small">
+        {elsewhere
+          ? "The audio of this recording is sent to Soniox and deleted there when its text is back. The transcript is stored on this laptop only."
+          : "Runs on this laptop, and can take longer than what it transcribes."}
+      </p>
     </form>
   );
 }

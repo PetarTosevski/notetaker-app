@@ -37,6 +37,21 @@ describe("SecretStore", () => {
     expect(JSON.parse(files.contents ?? "")).toEqual({ schemaVersion: 1 });
   });
 
+  it("keeps a Soniox key next to the Claude key, each on its own", async () => {
+    const files = memoryFiles();
+    const store = new SecretStore(fakeEncryptor(), files);
+    await store.setClaudeKey(KEY);
+    expect(await store.hasSonioxKey()).toBe(false);
+    expect(await store.setSonioxKey("soniox-secret-0123456789")).toBe(true);
+    expect(files.contents).not.toContain("soniox-secret");
+    const reopened = new SecretStore(fakeEncryptor(), files);
+    expect(await reopened.sonioxKey()).toBe("soniox-secret-0123456789");
+    await reopened.clearSonioxKey();
+    expect(await reopened.hasSonioxKey()).toBe(false);
+    expect(await reopened.claudeKey()).toBe(KEY);
+    expect(await new SecretStore(fakeEncryptor(false), memoryFiles()).setSonioxKey("x")).toBe(false);
+  });
+
   it("refuses to store a key when the OS can't encrypt", async () => {
     const files = memoryFiles();
     const store = new SecretStore(fakeEncryptor(false), files);

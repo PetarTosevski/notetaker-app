@@ -2,6 +2,9 @@ import type { NotetakerErrorCode } from "@notetaker/core";
 
 /** User-facing copy per error code (rule E3: the UI keys on the code). */
 const COPY: Partial<Record<NotetakerErrorCode, string>> = {
+  STT_KEY_MISSING: "Soniox has no API key. Add one in Settings, or transcribe on this laptop.",
+  STT_KEY_INVALID: "Soniox rejected the API key. Check it in Settings. What is done so far is kept.",
+  STT_NO_CREDIT: "The Soniox account has no credit left. Add credit at console.soniox.com and continue; what is done so far is kept.",
   STT_ENGINE_MISSING: "Speech recognition isn't installed yet. Download a model below or in Settings.",
   WHISPER_DOWNLOAD_FAILED: "The download stopped. Press Download again to continue where it left off.",
   WHISPER_DOWNLOAD_CORRUPT: "The download was damaged and was deleted. Press Download to try again.",

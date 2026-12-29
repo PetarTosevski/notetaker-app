@@ -22,6 +22,7 @@
     "@notetaker/local-api": "workspace:*",
     "@notetaker/protocol": "workspace:*",
     "@notetaker/stt-openvino": "workspace:*",
+    "@notetaker/stt-soniox": "workspace:*",
     "@notetaker/stt-whisper": "workspace:*",
     "@notetaker/summarizer-claude": "workspace:*",
     "@testing-library/react": "16.3.3",

@@ -23,6 +23,8 @@ const KIND: Record<DeliveryView["kind"], string> = {
  *  never read back (rule S1); the page only learns whether one is set. */
 export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) {
   const [key, setKey] = useState("");
+  const [sonioxKey, setSonioxKey] = useState("");
+  const [replacingSoniox, setReplacingSoniox] = useState(false);
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [replacing, setReplacing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -36,6 +38,8 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
       if (!result.ok) return setMessage({ section, text: section === "send" ? connectErrorCopy(result.code) : errorCopy(result.code) });
       onChange(result.settings);
       setKey("");
+      setSonioxKey("");
+      setReplacingSoniox(false);
       setCodes({});
       setReplacing(false);
       if (done) setMessage({ section, text: done });
@@ -51,6 +55,7 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
     );
 
   const keySet = settings?.claudeKeySet ?? false;
+  const sonioxSet = settings?.sonioxKeySet ?? false;
   const api = settings?.localApi;
   const deliveries = settings?.deliveries ?? [];
   const connectable = (settings?.integrations ?? []).filter((a) => a.connectable);
@@ -106,6 +111,50 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
           <h2 id="s-speech">Speech recognition</h2>
           <p className="muted">Runs on this laptop. Audio is not uploaded.</p>
           {whisper ? <WhisperPanel status={whisper} onStatus={onWhisper} /> : <p className="muted">Loading…</p>}
+        </section>
+
+        <section className="panel" aria-labelledby="s-soniox">
+          <h2 id="s-soniox">Soniox (optional)</h2>
+          <p className="muted">
+            A paid service that can transcribe a recording instead of this laptop, in minutes. You choose it per recording, and only then is that recording's audio uploaded to Soniox. Uses your own
+            key from console.soniox.com, stored encrypted on this laptop.
+          </p>
+          <div className="row">
+            <div className="grow">
+              <strong>Soniox API key</strong> <span className={`badge ${sonioxSet ? "ok" : ""}`}>{sonioxSet ? "Key set" : "Not set"}</span>
+              {sonioxSet && <div className="muted small">Never shown again. Replace it to change it.</div>}
+            </div>
+            {sonioxSet && !replacingSoniox && (
+              <div className="buttons">
+                <button disabled={busy} onClick={() => setReplacingSoniox(true)}>
+                  Replace
+                </button>
+                <button className="danger" disabled={busy} onClick={() => void run("soniox", { type: "settings.clearSonioxKey" }, "Key removed. Recordings are transcribed on this laptop.")}>
+                  Remove
+                </button>
+              </div>
+            )}
+          </div>
+          {(!sonioxSet || replacingSoniox) && (
+            <form
+              className="inline-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run("soniox", { type: "settings.setSonioxKey", key: sonioxKey }, "Saved. Choose Soniox when you transcribe a recording.");
+              }}
+            >
+              <input type="password" aria-label="Soniox API key" autoComplete="off" value={sonioxKey} onChange={(e) => setSonioxKey(e.target.value)} />
+              <button className="primary" disabled={busy || settings?.secretsAvailable === false || sonioxKey.trim() === ""} type="submit">
+                Save key
+              </button>
+              {replacingSoniox && (
+                <button type="button" onClick={() => setReplacingSoniox(false)}>
+                  Cancel
+                </button>
+              )}
+            </form>
+          )}
+          {note("soniox")}
         </section>
 
         {connectable.length > 0 && (

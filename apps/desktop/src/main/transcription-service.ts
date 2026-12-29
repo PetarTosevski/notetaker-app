@@ -44,16 +44,37 @@ export interface TranscriptionServiceDeps {
   isBusy(sessionId: string): boolean;
   /** A short WebM file to 16 kHz mono PCM. */
   decode(webm: Buffer): Promise<Int16Array>;
-  /** The model and languages that would be used, if one is installed. */
-  locate(languages: readonly string[]): { model: string; languages: readonly string[] } | undefined;
-  open(languages: readonly string[]): Promise<{ transcriber: BatchTranscriber; close(): Promise<void> }>;
+  /** The ways to transcribe; the first is used when nothing says otherwise. */
+  engines: readonly TranscriptionEngine[];
+  /** The way chosen last time, kept for the next recording. */
+  preferred: { load(): Promise<string | undefined>; save(engine: string): Promise<void> };
+  /** The model and languages a way would use; undefined when it can't be
+   *  used now (nothing installed, no key). */
+  locate(languages: readonly string[], engine: string): Found | undefined | Promise<Found | undefined>;
+  open(languages: readonly string[], engine: string): Promise<{ transcriber: BatchTranscriber; close(): Promise<void> }>;
   delay(ms: number): Promise<void>;
   publish(status: TranscriptionStatus): void;
   warn(message: string): void;
 }
 
+interface Found {
+  model: string;
+  languages: readonly string[];
+}
+
+/** A way to transcribe that can be chosen. */
+export interface TranscriptionEngine {
+  id: string;
+  title: string;
+  /** The audio leaves this computer. */
+  cloud: boolean;
+  /** Clips in a log whose header names this BatchTranscriber id are its work. */
+  made(transcriberId: string): boolean;
+}
+
 interface Job {
   sessionId: string;
+  engine: string;
   /** The transcript it makes: 1, or higher for a session that has one. */
   revision: number;
   saved: boolean;
@@ -91,7 +112,7 @@ export class TranscriptionService {
         case "transcription.status":
           break;
         case "transcription.start":
-          await this.start(command.sessionId, command.languages, command.glossary, command.again);
+          await this.start(command.sessionId, command.languages, command.glossary, command.again, command.engine);
           break;
         case "transcription.stop":
           if (this.job?.sessionId === command.sessionId) await this.shutdown();
@@ -129,17 +150,22 @@ export class TranscriptionService {
 
   // ------------------------------------------------------------- internals
 
-  private async start(sessionId: string, languages: string[], glossary: string[] | undefined, again: boolean): Promise<void> {
+  private async start(sessionId: string, languages: string[], glossary: string[] | undefined, again: boolean, asked: string | undefined): Promise<void> {
     if (this.job || this.deps.isBusy(sessionId)) throw new NotetakerError("TRANSCRIPTION_BUSY");
-    const found = this.deps.locate(languages);
-    if (!found) throw new NotetakerError("STT_ENGINE_MISSING");
+    if (asked !== undefined && !this.deps.engines.some((e) => e.id === asked)) throw new NotetakerError("INPUT_INVALID");
     // Claimed before the first await, so two starts can't both run.
-    const job: Job = { sessionId, revision: 1, saved: false, phase: "trim", progress: 0, doneMs: 0, totalMs: 0, remainingMs: undefined, model: found.model, languages: [...found.languages], stopped: false, close: undefined, finished: Promise.resolve() };
+    const job: Job = { sessionId, engine: asked ?? "", revision: 1, saved: false, phase: "trim", progress: 0, doneMs: 0, totalMs: 0, remainingMs: undefined, model: "", languages, stopped: false, close: undefined, finished: Promise.resolve() };
     this.job = job;
     let work: { record: SessionRecord; parts: RecordingPart[] };
     try {
       work = await this.usable(sessionId, again);
       job.revision = nextRevision(work.record);
+      job.engine = asked ?? (await this.engine(sessionId, job.revision));
+      const found = await this.deps.locate(languages, job.engine);
+      if (!found) throw new NotetakerError(this.deps.engines.find((e) => e.id === job.engine)?.cloud ? "STT_KEY_MISSING" : "STT_ENGINE_MISSING");
+      job.model = found.model;
+      job.languages = [...found.languages];
+      if (asked !== undefined) await this.deps.preferred.save(asked);
       // Shown from the first moment: a bar at 0 looks like lost work.
       const before = await this.saved(sessionId, job.revision);
       if (before) Object.assign(job, before);
@@ -172,6 +198,16 @@ export class TranscriptionService {
     return { record, parts };
   }
 
+  /** The way used when none is named: the one that made the clips there
+   *  are, else the one chosen last, else the first. */
+  private async engine(sessionId: string, revision: number): Promise<string> {
+    const { engines } = this.deps;
+    const log = await clipLog.read(this.logPath(sessionId, revision));
+    const started = log?.items.length ? engines.find((e) => e.made(log.header.engine)) : undefined;
+    const preferred = started ? undefined : await this.deps.preferred.load();
+    return (started ?? engines.find((e) => e.id === preferred) ?? engines[0]!).id;
+  }
+
   /** How far earlier runs got; undefined when there is nothing yet. */
   private async saved(sessionId: string, revision: number): Promise<{ progress: number; doneMs: number; totalMs: number } | undefined> {
     const session = (await this.deps.store.get(sessionId))?.session;
@@ -197,7 +233,7 @@ export class TranscriptionService {
     if (job.stopped) return;
     job.phase = "prepare";
     this.publishProgress(job);
-    const engine = await this.deps.open(languages).catch((cause: unknown) => {
+    const engine = await this.deps.open(languages, job.engine).catch((cause: unknown) => {
       throw cause instanceof NotetakerError ? cause : new NotetakerError("STT_OPEN_FAILED", undefined, { cause });
     });
     job.close = () => engine.close();
@@ -287,7 +323,9 @@ export class TranscriptionService {
     const revision = nextRevision(record);
     const log = await clipLog.read(this.logPath(sessionId, revision));
     const languages = log?.header.languages ?? (session.languages.length > 0 ? session.languages : SUGGESTED);
-    const base = { sessionId, progress: 0, languages, model: this.deps.locate(languages)?.model ?? null, glossary: await this.deps.glossary.load() };
+    const engine = await this.engine(sessionId, revision);
+    const engines = await Promise.all(this.deps.engines.map(async ({ id, title, cloud }) => ({ id, title, cloud, model: (await this.deps.locate(languages, id))?.model ?? null })));
+    const base = { sessionId, progress: 0, languages, model: engines.find((e) => e.id === engine)?.model ?? null, engine, engines, glossary: await this.deps.glossary.load() };
     const lastError = this.errors.get(sessionId);
     const parts = await this.parts(sessionId);
     if (revision > 1 && (!log?.items.length || parts.length === 0)) {
@@ -322,7 +360,7 @@ function nextRevision({ session, revision = 1 }: SessionRecord): number {
 }
 
 function running(job: Job): TranscriptionStatus {
-  return { sessionId: job.sessionId, state: "running", ...(job.revision > 1 && { again: true as const }), phase: job.phase, progress: job.progress, ...(job.totalMs > 0 && { doneMs: job.doneMs, totalMs: job.totalMs }), ...(job.remainingMs !== undefined && { remainingMs: job.remainingMs }), model: job.model, languages: job.languages };
+  return { sessionId: job.sessionId, state: "running", ...(job.revision > 1 && { again: true as const }), phase: job.phase, progress: job.progress, ...(job.engine !== "" && { engine: job.engine }), ...(job.totalMs > 0 && { doneMs: job.doneMs, totalMs: job.totalMs }), ...(job.remainingMs !== undefined && { remainingMs: job.remainingMs }), model: job.model, languages: job.languages };
 }
 
 function failure(e: NotetakerError): TranscriptionResult {

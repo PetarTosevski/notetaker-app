@@ -391,6 +391,9 @@ export const Glossary = z
   .max(60)
   .refine((terms) => terms.join(", ").length <= GLOSSARY_MAX_CHARS, "glossary too long");
 
+/** Names a way to transcribe a recording: "local", "soniox". */
+export const TranscriberId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
+
 /** preferences.json in the app's data folder: choices the user made in
  *  Settings (rule D2: readers dispatch on schemaVersion). */
 export const PreferencesFile = z.discriminatedUnion("schemaVersion", [
@@ -398,6 +401,8 @@ export const PreferencesFile = z.discriminatedUnion("schemaVersion", [
     theme: z.enum(["system", "light", "dark"]).optional(),
     backgroundShortcuts: z.boolean().optional(),
     glossary: Glossary.optional(),
+    /** What transcribes recordings unless another is chosen (2026-12-29). */
+    transcriber: TranscriberId.optional(),
   }),
 ]);
 export type PreferencesFile = z.infer<typeof PreferencesFile>;
@@ -670,6 +675,21 @@ export const TranscriptionStatus = z.object({
   remainingMs: z.number().int().nonnegative().optional(),
   /** The model it runs (or would run) with; null when none is installed. */
   model: z.string().nullable(),
+  /** The way it runs, or would run when started without naming one. */
+  engine: TranscriberId.optional(),
+  /** The ways to choose from, while it isn't running. */
+  engines: z
+    .array(
+      z.object({
+        id: TranscriberId,
+        title: z.string().max(80),
+        /** The audio leaves this computer. */
+        cloud: z.boolean(),
+        /** null: can't be used now (nothing installed, no key). */
+        model: z.string().nullable(),
+      }),
+    )
+    .optional(),
   /** The languages it continues with, or a suggestion for the start. */
   languages: SessionLanguages,
   /** The saved names and words, while it isn't running. */
@@ -684,6 +704,9 @@ export const TranscriptionCommand = z.discriminatedUnion("type", [
   /** Start, or continue where it stopped. A glossary replaces the saved one;
    *  clips that are finished stay as they are. */
   z.object({ type: z.literal("transcription.start"), sessionId: Id, languages: SessionLanguages, glossary: Glossary.optional(),
+    /** Which way; without it the one a started transcript was made with,
+     *  else the one used last. */
+    engine: TranscriberId.optional(),
     /** Needed to replace a finished transcript. */
     again: z.boolean().default(false) }),
   z.object({ type: z.literal("transcription.stop"), sessionId: Id }),
@@ -768,11 +791,16 @@ export type ApiClientView = z.infer<typeof ApiClientView>;
 /** A Claude API key as typed by the user (never sent back out). */
 export const ClaudeApiKey = z.string().trim().regex(/^sk-ant-[A-Za-z0-9_-]{20,200}$/, "Claude API key");
 
+/** A Soniox API key as typed by the user (never sent back out). */
+export const SonioxApiKey = z.string().trim().regex(/^[A-Za-z0-9_-]{16,200}$/, "Soniox API key");
+
 /** Settings requests from the desktop UI to its main process (IPC). */
 export const SettingsCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("settings.get") }),
   z.object({ type: z.literal("settings.setClaudeKey"), key: ClaudeApiKey }),
   z.object({ type: z.literal("settings.clearClaudeKey") }),
+  z.object({ type: z.literal("settings.setSonioxKey"), key: SonioxApiKey }),
+  z.object({ type: z.literal("settings.clearSonioxKey") }),
   /** A one-time code for pairing an app with the local API. */
   z.object({ type: z.literal("settings.createPairingCode") }),
   z.object({ type: z.literal("settings.revokeApiClient"), clientId: Id }),
@@ -810,6 +838,8 @@ export type DeliveryView = z.infer<typeof DeliveryView>;
  *  their values (rule S1). */
 export const SettingsView = z.object({
   claudeKeySet: z.boolean(),
+  /** A key for transcribing with Soniox is stored. */
+  sonioxKeySet: z.boolean().default(false),
   /** false when the OS can't encrypt secrets (no keychain). */
   secretsAvailable: z.boolean(),
   /** The computer's sound (call audio) can be captured (Windows). */

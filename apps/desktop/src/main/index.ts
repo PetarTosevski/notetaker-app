@@ -10,7 +10,7 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, Notification, powerSaveBlocker, protocol, safeStorage, shell, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
-import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type Integration } from "@notetaker/core";
+import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type BatchTranscriber, type Integration } from "@notetaker/core";
 import { FallbackTranscriber, patientFetch, type OpenTranscriber, WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
 import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, ShareCommand, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
@@ -39,7 +39,8 @@ import { SpeakerService } from "./speaker-service.js";
 import { provisionSpeakerModels } from "./speaker-models.js";
 import { openOpenVinoWorker } from "./openvino-worker-process.js";
 import { openVoiceWorker } from "./voice-worker-process.js";
-import { TranscriptionService } from "./transcription-service.js";
+import { SonioxBatchTranscriber, SONIOX_MODEL } from "@notetaker/stt-soniox";
+import { TranscriptionService, type TranscriptionEngine } from "./transcription-service.js";
 import { SessionExporter } from "./session-export.js";
 import { SettingsService } from "./settings.js";
 import { WhisperSetup } from "./whisper-setup.js";
@@ -337,6 +338,64 @@ const imports = () => (importService ??= new ImportService({ recordings: recordi
 
 /** One clip may take minutes on a slow or throttled laptop. */
 const BATCH_CLIP_TIMEOUT_MS = 20 * 60_000;
+/** A way to transcribe a recording that can be chosen in the Transcribe form.
+ *  A new one is one more entry in `transcribers` (rule 3). */
+interface Transcriber extends TranscriptionEngine {
+  locate(languages: readonly string[]): Promise<{ model: string; languages: readonly string[] } | undefined>;
+  open(languages: readonly string[]): Promise<{ transcriber: BatchTranscriber; close(): Promise<void> }>;
+}
+const batchWhisper = (languages: readonly string[]) =>
+  locateBatchWhisper({ dir: join(app.getPath("userData"), "whisper"), platform: process.platform, env: app.isPackaged ? {} : process.env, exists: existsSync }, languages);
+const SONIOX_ID = "soniox";
+const transcribers: Transcriber[] = [
+  {
+    id: "local",
+    title: "On this laptop",
+    cloud: false,
+    made: (id) => id !== SONIOX_ID,
+    locate: (languages) => {
+      const install = batchWhisper(languages);
+      return Promise.resolve(install && { model: batchModelName(install), languages: install.languages });
+    },
+    open: async (languages) => {
+      const install = batchWhisper(languages);
+      if (!install) throw new NotetakerError("STT_ENGINE_MISSING");
+      const onCpu = async (): Promise<OpenTranscriber> => {
+        // Normal priority: Windows keeps a low-priority background process on a
+        // few slow cores, which made this take twice as long (2026-12-26).
+        const server = new WhisperServerProcess({ binary: install.binary, model: install.model, threads: availableParallelism() });
+        await server.start();
+        return { transcriber: new WhisperServerClient({ baseUrl: server.baseUrl, timeoutMs: BATCH_CLIP_TIMEOUT_MS, fetch: patientFetch }), close: () => server.stop() };
+      };
+      const { gpu } = install;
+      const engine = new FallbackTranscriber(gpu ? () => Promise.resolve(openOpenVinoWorker(gpu, GPU_CLIP_TIMEOUT_MS)) : onCpu, onCpu, (cause) =>
+        console.warn(`transcription: going on without the GPU: ${cause instanceof Error ? cause.message : String(cause)}`),
+      );
+      await engine.ready();
+      return { transcriber: new WhisperBatchTranscriber(engine, batchModelName(install)), close: () => engine.close() };
+    },
+  },
+  {
+    id: SONIOX_ID,
+    title: "Soniox",
+    cloud: true,
+    made: (id) => id === SONIOX_ID,
+    locate: async (languages) => ((await secrets().hasSonioxKey()) ? { model: SONIOX_MODEL, languages } : undefined),
+    open: async () => {
+      // Read here and kept in this process only (rule 9).
+      const apiKey = await secrets().sonioxKey();
+      if (apiKey === undefined) throw new NotetakerError("STT_KEY_MISSING");
+      const transcriber = new SonioxBatchTranscriber({ apiKey, warn: (m) => console.warn(m) });
+      return { transcriber, close: () => transcriber.close() };
+    },
+  },
+];
+function transcriberOf(id: string): Transcriber {
+  const found = transcribers.find((t) => t.id === id);
+  if (!found) throw new NotetakerError("INPUT_INVALID");
+  return found;
+}
+
 /** The first one also waits for the model to load. */
 const GPU_CLIP_TIMEOUT_MS = 6 * 60_000;
 const decoder = new AudioDecoderWindow();
@@ -355,27 +414,13 @@ const transcription = () =>
     },
     clock: systemClock,
     decode: (webm) => decoder.decode(webm),
-    locate: (languages) => {
-      const install = locateBatchWhisper({ dir: join(app.getPath("userData"), "whisper"), platform: process.platform, env: app.isPackaged ? {} : process.env, exists: existsSync }, languages);
-      return install && { model: batchModelName(install), languages: install.languages };
+    engines: transcribers,
+    preferred: {
+      load: async () => (await preferences().load())?.transcriber,
+      save: async (transcriber) => void (await preferences().update({ transcriber })),
     },
-    open: async (languages) => {
-      const install = locateBatchWhisper({ dir: join(app.getPath("userData"), "whisper"), platform: process.platform, env: app.isPackaged ? {} : process.env, exists: existsSync }, languages);
-      if (!install) throw new NotetakerError("STT_ENGINE_MISSING");
-      const onCpu = async (): Promise<OpenTranscriber> => {
-        // Normal priority: Windows keeps a low-priority background process on a
-        // few slow cores, which made this take twice as long (2026-12-26).
-        const server = new WhisperServerProcess({ binary: install.binary, model: install.model, threads: availableParallelism() });
-        await server.start();
-        return { transcriber: new WhisperServerClient({ baseUrl: server.baseUrl, timeoutMs: BATCH_CLIP_TIMEOUT_MS, fetch: patientFetch }), close: () => server.stop() };
-      };
-      const { gpu } = install;
-      const engine = new FallbackTranscriber(gpu ? () => Promise.resolve(openOpenVinoWorker(gpu, GPU_CLIP_TIMEOUT_MS)) : onCpu, onCpu, (cause) =>
-        console.warn(`transcription: going on without the GPU: ${cause instanceof Error ? cause.message : String(cause)}`),
-      );
-      await engine.ready();
-      return { transcriber: new WhisperBatchTranscriber(engine, batchModelName(install)), close: () => engine.close() };
-    },
+    locate: (languages, engine) => transcriberOf(engine).locate(languages),
+    open: (languages, engine) => transcriberOf(engine).open(languages),
     delay: (ms) => new Promise((r) => setTimeout(r, ms)),
     publish: (status) => {
       keepAwake("transcription", status.state === "running");

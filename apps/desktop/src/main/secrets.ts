@@ -23,6 +23,8 @@ export interface SecretFiles {
 const SecretsFileV1 = z.object({
   schemaVersion: z.literal(1),
   claudeApiKey: z.string().optional(),
+  /** Added 2026-12-29 as an optional field (widening). */
+  sonioxApiKey: z.string().optional(),
   /** Push integrations (dualityheart): the url and target in plain text,
    *  the token encrypted. Added 2026-11-30 as an optional field (widening). */
   pushConnections: z
@@ -78,6 +80,32 @@ export class SecretStore {
   async clearClaudeKey(): Promise<void> {
     const next = { ...(await this.load()) };
     delete next.claudeApiKey;
+    await this.save(next);
+  }
+
+  async hasSonioxKey(): Promise<boolean> {
+    return (await this.load()).sonioxApiKey !== undefined;
+  }
+
+  async sonioxKey(): Promise<string | undefined> {
+    const stored = (await this.load()).sonioxApiKey;
+    if (stored === undefined || !(await this.available())) return undefined;
+    const plain = await this.decrypt(stored, "the Soniox key");
+    if (plain?.reEncrypt) await this.setSonioxKey(plain.value);
+    return plain?.value;
+  }
+
+  /** Returns false when the OS can't encrypt (the key is not stored in plain text). */
+  async setSonioxKey(key: string): Promise<boolean> {
+    if (!(await this.available())) return false;
+    const sonioxApiKey = (await this.encryptor.encryptStringAsync(key)).toString("base64");
+    await this.save({ ...(await this.load()), sonioxApiKey });
+    return true;
+  }
+
+  async clearSonioxKey(): Promise<void> {
+    const next = { ...(await this.load()) };
+    delete next.sonioxApiKey;
     await this.save(next);
   }
 

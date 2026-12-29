@@ -178,6 +178,33 @@ its native files, and `buzzasr-mk-int8/`, the model exported with
 itself, and goes on with whisper.cpp when the GPU fails. The first start
 compiles the model, which takes about a minute.
 
+## Transcribing with Soniox instead (optional)
+
+A recording can be transcribed by [Soniox](https://soniox.com), a paid cloud
+service, instead of this laptop. It takes minutes instead of hours and writes
+two languages in one sentence each in its own spelling.
+
+1. Make an API key at console.soniox.com and paste it in **Settings →
+   Soniox**. It is stored encrypted, like the Claude key.
+2. In the Transcribe form (or **Transcribe again…**) choose **Soniox** under
+   *Transcribe with*. The choice is remembered for the next recording.
+
+What to know:
+
+- **The audio of that recording is uploaded to Soniox**, five minutes at a
+  time. Nothing is uploaded unless you choose it for a recording.
+- Each upload and its result are deleted at Soniox as soon as the text is
+  back. If the app is killed in between, a piece can stay there; Soniox
+  removes stored files after 30 days.
+- It costs about $0.10 per hour of audio (Soniox's price, 2026-12), paid to
+  Soniox on your key.
+- The names list is sent along as a hint. Speakers are still told apart on
+  this laptop.
+- A transcript is made one way from start to end: continuing goes on with
+  the way it was started; choosing the other way starts over.
+- Not yet run against the real service (2026-12-29): tested with a stand-in
+  built from Soniox's documentation.
+
 ## Telling speakers apart
 
 On a transcribed recording, enter how many people talked under **Speakers**

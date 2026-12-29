@@ -58,6 +58,7 @@ describe("SettingsService", () => {
       ok: true,
       settings: {
         claudeKeySet: false,
+        sonioxKeySet: false,
         secretsAvailable: true,
         systemAudio: false,
         micProcessing: true,
@@ -79,6 +80,19 @@ describe("SettingsService", () => {
     expect(await secrets.claudeKey()).toBe(KEY);
 
     expect(await service.handle({ type: "settings.clearClaudeKey" })).toMatchObject({ ok: true, settings: { claudeKeySet: false } });
+  });
+
+  it("saves and removes a Soniox key, and only says whether one is set", async () => {
+    const { service, secrets } = setup();
+    const saved = await service.handle({ type: "settings.setSonioxKey", key: " 0123456789abcdefABCDEF_-xyz " });
+    expect(saved).toMatchObject({ ok: true, settings: { sonioxKeySet: true, claudeKeySet: false } });
+    expect(JSON.stringify(saved)).not.toContain("0123456789abcdef");
+    expect(await secrets.sonioxKey()).toBe("0123456789abcdefABCDEF_-xyz");
+    expect(await service.handle({ type: "settings.setSonioxKey", key: "too short" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    expect(await service.handle({ type: "settings.clearSonioxKey" })).toMatchObject({ ok: true, settings: { sonioxKeySet: false } });
+    expect(await secrets.sonioxKey()).toBeUndefined();
+    const { service: bare } = setup(false);
+    expect(await bare.handle({ type: "settings.setSonioxKey", key: "0123456789abcdefABCDEF" })).toMatchObject({ ok: false, code: "SECRETS_UNAVAILABLE" });
   });
 
   it("rejects invalid requests and keys by code", async () => {

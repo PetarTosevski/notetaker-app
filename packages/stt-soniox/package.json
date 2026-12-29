@@ -1,0 +1,17 @@
+{
+  "name": "@notetaker/stt-soniox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Transcribes recorded audio with Soniox's cloud service (the audio is uploaded).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@notetaker/core": "workspace:*",
+    "zod": "4.6.7"
+  }
+}
