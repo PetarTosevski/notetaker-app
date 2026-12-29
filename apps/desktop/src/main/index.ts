@@ -3,14 +3,14 @@
  * whisper-server and the controller, and owns the window and IPC.
  */
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, openAsBlob } from "node:fs";
 import { availableParallelism } from "node:os";
 import { promisify } from "node:util";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, Notification, powerSaveBlocker, protocol, safeStorage, shell, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
-import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type BatchTranscriber, type Integration } from "@notetaker/core";
+import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type BatchTranscriber, type Integration, type JobTranscriber } from "@notetaker/core";
 import { FallbackTranscriber, patientFetch, type OpenTranscriber, WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
 import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, ShareCommand, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
@@ -39,7 +39,7 @@ import { SpeakerService } from "./speaker-service.js";
 import { provisionSpeakerModels } from "./speaker-models.js";
 import { openOpenVinoWorker } from "./openvino-worker-process.js";
 import { openVoiceWorker } from "./voice-worker-process.js";
-import { SonioxBatchTranscriber, SONIOX_MODEL } from "@notetaker/stt-soniox";
+import { SonioxBatchTranscriber, SonioxJobTranscriber, SONIOX_MODEL } from "@notetaker/stt-soniox";
 import { TranscriptionService, type TranscriptionEngine } from "./transcription-service.js";
 import { SessionExporter } from "./session-export.js";
 import { SettingsService } from "./settings.js";
@@ -343,6 +343,8 @@ const BATCH_CLIP_TIMEOUT_MS = 20 * 60_000;
 interface Transcriber extends TranscriptionEngine {
   locate(languages: readonly string[]): Promise<{ model: string; languages: readonly string[] } | undefined>;
   open(languages: readonly string[]): Promise<{ transcriber: BatchTranscriber; close(): Promise<void> }>;
+  /** Its service for a whole recording file as one job, when it has one. */
+  openJobs?(): Promise<{ transcriber: JobTranscriber; close(): Promise<void> }>;
 }
 const batchWhisper = (languages: readonly string[]) =>
   locateBatchWhisper({ dir: join(app.getPath("userData"), "whisper"), platform: process.platform, env: app.isPackaged ? {} : process.env, exists: existsSync }, languages);
@@ -379,13 +381,20 @@ const transcribers: Transcriber[] = [
     id: SONIOX_ID,
     title: "Soniox",
     cloud: true,
-    made: (id) => id === SONIOX_ID,
+    // "soniox" in pieces, "soniox-whole" as one job per file.
+    made: (id) => id.startsWith(SONIOX_ID),
     locate: async (languages) => ((await secrets().hasSonioxKey()) ? { model: SONIOX_MODEL, languages } : undefined),
     open: async () => {
       // Read here and kept in this process only (rule 9).
       const apiKey = await secrets().sonioxKey();
       if (apiKey === undefined) throw new NotetakerError("STT_KEY_MISSING");
       const transcriber = new SonioxBatchTranscriber({ apiKey, warn: (m) => console.warn(m) });
+      return { transcriber, close: () => transcriber.close() };
+    },
+    openJobs: async () => {
+      const apiKey = await secrets().sonioxKey();
+      if (apiKey === undefined) throw new NotetakerError("STT_KEY_MISSING");
+      const transcriber = new SonioxJobTranscriber({ apiKey, warn: (m) => console.warn(m) });
       return { transcriber, close: () => transcriber.close() };
     },
   },
@@ -421,6 +430,9 @@ const transcription = () =>
     },
     locate: (languages, engine) => transcriberOf(engine).locate(languages),
     open: (languages, engine) => transcriberOf(engine).open(languages),
+    openJobs: async (engine) => transcriberOf(engine).openJobs?.(),
+    // Read from the disk as it is sent, not held in memory.
+    upload: (path) => openAsBlob(path, { type: "audio/webm" }),
     delay: (ms) => new Promise((r) => setTimeout(r, ms)),
     publish: (status) => {
       keepAwake("transcription", status.state === "running");

@@ -4,20 +4,27 @@ import {
   NO_STT_ENGINE,
   NotetakerError,
   transcribeRecording,
+  transcribeRecordingByJobs,
+  turnsOf,
   type BatchTranscriber,
+  type JobBook,
+  type JobTranscriber,
   type Clock,
   type RecordingSource,
   type SessionStore,
   type TranscriptLine,
 } from "@notetaker/core";
-import { TranscriptionCommand, type RecordingPart, type SessionRecord, type TranscriptionStatus, type Trim } from "@notetaker/protocol";
+import { TranscriptionCommand, TranscriptionJobsFile, type RecordingPart, type SessionRecord, type TranscriptionStatus, type Trim } from "@notetaker/protocol";
 import type { TranscriptionResult } from "../shared/bridge.js";
+import { jsonFile } from "./json-file.js";
 import { completeParts, recordingSource } from "./recording-source.js";
 import type { RecordingStore } from "./recording-store.js";
 import { clipLog } from "./work-log.js";
 
 /** Finished clips. Each transcript of a recording has a log of its own. */
 const logName = (revision: number) => (revision === 1 ? "transcription.jsonl" : `transcription-${revision}.jsonl`);
+/** Jobs at a service whose results are not in the log yet. */
+const jobsName = (revision: number) => (revision === 1 ? "transcription.jobs.json" : `transcription-${revision}.jobs.json`);
 const WAIT_MS = 5_000;
 /** Audio to have gone through before the speed says anything. */
 const ESTIMATE_AFTER_MS = 60_000;
@@ -31,7 +38,7 @@ export interface TranscriptionServiceDeps {
   /** The sessions folder. */
   root: string;
   recordings: Pick<RecordingStore, "get" | "path" | "trim">;
-  store: Pick<SessionStore, "get" | "appendSegment" | "putSession" | "replaceTranscript">;
+  store: Pick<SessionStore, "get" | "appendSegment" | "putSession" | "replaceTranscript" | "putSpeakers">;
   /** The session being recorded: it can't be transcribed yet, and while
    *  there is one the job waits, so it never competes with a recording. */
   activeSessionId(): string | undefined;
@@ -52,6 +59,11 @@ export interface TranscriptionServiceDeps {
    *  used now (nothing installed, no key). */
   locate(languages: readonly string[], engine: string): Found | undefined | Promise<Found | undefined>;
   open(languages: readonly string[], engine: string): Promise<{ transcriber: BatchTranscriber; close(): Promise<void> }>;
+  /** A way's service that takes a whole recording file as one job, when
+   *  it has one. Such a way is tried whole first, then in pieces. */
+  openJobs?(engine: string): Promise<{ transcriber: JobTranscriber; close(): Promise<void> } | undefined>;
+  /** A stored recording file, to hand to such a service. */
+  upload?(path: string): Promise<Blob>;
   delay(ms: number): Promise<void>;
   publish(status: TranscriptionStatus): void;
   warn(message: string): void;
@@ -78,7 +90,9 @@ interface Job {
   /** The transcript it makes: 1, or higher for a session that has one. */
   revision: number;
   saved: boolean;
-  phase: "trim" | "prepare" | "transcribe";
+  phase: "trim" | "prepare" | "transcribe" | "upload" | "wait";
+  /** The service gave up on the whole recording. */
+  inPieces: boolean;
   progress: number;
   doneMs: number;
   totalMs: number;
@@ -154,7 +168,7 @@ export class TranscriptionService {
     if (this.job || this.deps.isBusy(sessionId)) throw new NotetakerError("TRANSCRIPTION_BUSY");
     if (asked !== undefined && !this.deps.engines.some((e) => e.id === asked)) throw new NotetakerError("INPUT_INVALID");
     // Claimed before the first await, so two starts can't both run.
-    const job: Job = { sessionId, engine: asked ?? "", revision: 1, saved: false, phase: "trim", progress: 0, doneMs: 0, totalMs: 0, remainingMs: undefined, model: "", languages, stopped: false, close: undefined, finished: Promise.resolve() };
+    const job: Job = { sessionId, engine: asked ?? "", revision: 1, saved: false, phase: "trim", inPieces: false, progress: 0, doneMs: 0, totalMs: 0, remainingMs: undefined, model: "", languages, stopped: false, close: undefined, finished: Promise.resolve() };
     this.job = job;
     let work: { record: SessionRecord; parts: RecordingPart[] };
     try {
@@ -203,9 +217,100 @@ export class TranscriptionService {
   private async engine(sessionId: string, revision: number): Promise<string> {
     const { engines } = this.deps;
     const log = await clipLog.read(this.logPath(sessionId, revision));
-    const started = log?.items.length ? engines.find((e) => e.made(log.header.engine)) : undefined;
+    const made = log?.items.length ? log.header.engine : (await this.waiting(sessionId, revision))?.engine;
+    const started = made === undefined ? undefined : engines.find((e) => e.made(made));
     const preferred = started ? undefined : await this.deps.preferred.load();
     return (started ?? engines.find((e) => e.id === preferred) ?? engines[0]!).id;
+  }
+
+  /** Jobs handed to a service by an earlier run, if any are left. */
+  private async waiting(sessionId: string, revision: number): Promise<{ engine: string; jobs: Record<string, string> } | undefined> {
+    const file = await this.jobsFile(sessionId, revision).load();
+    return file && Object.keys(file.jobs).length > 0 ? file : undefined;
+  }
+
+  private jobsFile(sessionId: string, revision: number) {
+    return jsonFile(join(this.deps.root, sessionId, jobsName(revision)), TranscriptionJobsFile, (m) => this.deps.warn(m));
+  }
+
+  /** The jobs of one service for one transcript, kept on disk. */
+  private jobBook(sessionId: string, revision: number, engine: string): JobBook {
+    const file = this.jobsFile(sessionId, revision);
+    // Another service's jobs mean nothing to this one.
+    const load = async () => {
+      const stored = await file.load();
+      return stored?.engine === engine ? stored.jobs : {};
+    };
+    return {
+      get: async (partId) => (await load())[partId],
+      set: async (partId, job) => {
+        const jobs = { ...(await load()) };
+        if (job === undefined) delete jobs[partId];
+        else jobs[partId] = job;
+        await file.save({ schemaVersion: 1, engine, jobs });
+      },
+    };
+  }
+
+  /**
+   * Has the way's service transcribe each recording file as one job, if it
+   * can. True when that made the transcript (or was stopped); false when
+   * the pieces have to do it: no such service, a file too long for a job,
+   * pieces that were already started, or a service that gave up twice.
+   */
+  private async byJobs(job: Job, record: SessionRecord, parts: RecordingPart[], trim: Trim | undefined): Promise<boolean> {
+    const { session } = record;
+    const upload = this.deps.upload && ((path: string) => this.deps.upload!(path));
+    const engine = await this.deps.openJobs?.(job.engine).catch((cause: unknown) => {
+      throw cause instanceof NotetakerError ? cause : new NotetakerError("STT_OPEN_FAILED", undefined, { cause });
+    });
+    if (!engine || !upload) return false;
+    job.close = () => engine.close();
+    try {
+      const { transcriber } = engine;
+      const path = this.logPath(session.id, job.revision);
+      const before = await clipLog.read(path);
+      if (before?.items.length && before.header.engine !== transcriber.id && this.deps.engines.find((e) => e.id === job.engine)?.made(before.header.engine)) return false;
+      if (parts.some((p) => (p.durationMs ?? 0) > transcriber.maxJobMs)) return false;
+      if (job.stopped) return true;
+      const start = session.startedAt ?? session.createdAt;
+      const byId = new Map(parts.map((p) => [p.id, p]));
+      const lines = await transcribeRecordingByJobs({
+        parts: parts.map((p) => ({ id: p.id, channel: p.channel, startMs: Math.max(0, p.startedAt - start), durationMs: p.durationMs ?? 0 })),
+        file: (p) => upload(this.deps.recordings.path(session.id, byId.get(p.id)!)),
+        transcriber,
+        // No trim in the header: a job hears the whole file, and another
+        // stretch is cut from the same result.
+        log: await clipLog.open(path, { schemaVersion: 1, engine: transcriber.id, model: job.model, languages: job.languages }),
+        jobs: this.jobBook(session.id, job.revision, transcriber.id),
+        languages: job.languages,
+        glossary: await this.deps.glossary.load(),
+        keep: trim,
+        wait: async (ms) => {
+          await this.deps.delay(ms);
+          if (job.stopped) throw new Error("stopped");
+        },
+        onProgress: ({ phase, doneMs, totalMs }) => {
+          Object.assign(job, { phase, doneMs, totalMs, progress: totalMs === 0 ? 0 : Math.min(1, doneMs / totalMs) });
+          this.publishProgress(job);
+        },
+        warn: (m) => this.deps.warn(m),
+      });
+      await this.save(job.revision, record, parts, lines.map(({ speaker: _, ...line }) => line), transcriber.id, job.model, trim);
+      // The service's own word on who spoke, in place of what was found before.
+      const turns = turnsOf(lines);
+      if (turns.length > 0) await this.deps.store.putSpeakers({ sessionId: session.id, turns, renames: [], createdAt: this.deps.clock.now() });
+      job.saved = true;
+      return true;
+    } catch (e) {
+      if (job.stopped || errorCode(e) !== "STT_JOB_FAILED") throw e;
+      this.deps.warn("transcription: the service gave up on the whole recording twice; going on in pieces");
+      job.inPieces = true;
+      return false;
+    } finally {
+      job.close = undefined;
+      await engine.close();
+    }
   }
 
   /** How far earlier runs got; undefined when there is nothing yet. */
@@ -230,6 +335,10 @@ export class TranscriptionService {
     const { session } = record;
     this.publishProgress(job);
     const trim = (await this.deps.decideTrim(session.id)) ?? undefined;
+    if (job.stopped) return;
+    job.phase = "prepare";
+    this.publishProgress(job);
+    if (await this.byJobs(job, record, parts, trim)) return;
     if (job.stopped) return;
     job.phase = "prepare";
     this.publishProgress(job);
@@ -335,9 +444,11 @@ export class TranscriptionService {
     const done = (log?.items ?? []).reduce((n, c) => n + c.endMs - c.startMs, 0);
     const trim = (await this.deps.recordings.trim(sessionId)) ?? undefined;
     const total = recordingSource(session, parts, () => "", (webm) => this.deps.decode(webm), trim).parts.reduce((n, p) => n + p.durationMs, 0);
+    // A job waiting at a service is work to continue, not to start.
+    const waiting = (await this.waiting(sessionId, revision)) !== undefined;
     return {
       ...base,
-      state: done > 0 ? "partial" : "ready",
+      state: done > 0 || waiting ? "partial" : "ready",
       ...(revision > 1 && { again: true as const }),
       progress: total > 0 ? Math.min(1, done / total) : 0,
       ...(lastError !== undefined && { lastError }),
@@ -360,7 +471,7 @@ function nextRevision({ session, revision = 1 }: SessionRecord): number {
 }
 
 function running(job: Job): TranscriptionStatus {
-  return { sessionId: job.sessionId, state: "running", ...(job.revision > 1 && { again: true as const }), phase: job.phase, progress: job.progress, ...(job.engine !== "" && { engine: job.engine }), ...(job.totalMs > 0 && { doneMs: job.doneMs, totalMs: job.totalMs }), ...(job.remainingMs !== undefined && { remainingMs: job.remainingMs }), model: job.model, languages: job.languages };
+  return { sessionId: job.sessionId, state: "running", ...(job.revision > 1 && { again: true as const }), phase: job.phase, ...(job.inPieces && { inPieces: true as const }), progress: job.progress, ...(job.engine !== "" && { engine: job.engine }), ...(job.totalMs > 0 && { doneMs: job.doneMs, totalMs: job.totalMs }), ...(job.remainingMs !== undefined && { remainingMs: job.remainingMs }), model: job.model, languages: job.languages };
 }
 
 function failure(e: NotetakerError): TranscriptionResult {

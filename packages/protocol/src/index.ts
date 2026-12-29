@@ -494,8 +494,19 @@ export const TranscriptionLogClip = z.object({
   partId: Id,
   startMs: OffsetMs,
   endMs: OffsetMs,
-  lines: z.array(z.object({ channel: Channel, text: z.string().min(1), startMs: OffsetMs, endMs: OffsetMs, language: LanguageCode.optional() })),
+  lines: z.array(
+    z.object({ channel: Channel, text: z.string().min(1), startMs: OffsetMs, endMs: OffsetMs, language: LanguageCode.optional(),
+      /** The label of a service that tells speakers apart (2026-12-29). */
+      speaker: z.string().min(1).max(16).optional() }),
+  ),
 });
+
+/** Jobs handed to a transcription service whose results are not stored
+ *  yet, by the recording part they are for (transcription-N.jobs.json). */
+export const TranscriptionJobsFile = z.discriminatedUnion("schemaVersion", [
+  z.object({ schemaVersion: z.literal(1), engine: z.string().min(1).max(64), jobs: z.record(Id, z.string().min(1).max(500)) }),
+]);
+export type TranscriptionJobsFile = z.infer<typeof TranscriptionJobsFile>;
 
 /** Send a finished session to a connected app (desktop UI → main). */
 export const ShareCommand = z.object({ type: z.literal("share.send"), sessionId: Id, integrationId: IntegrationId });
@@ -667,7 +678,9 @@ export const TranscriptionStatus = z.object({
   /** 0..1 while running. */
   progress: z.number().min(0).max(1).default(0),
   /** What it is doing while running. */
-  phase: z.enum(["trim", "prepare", "transcribe"]).optional(),
+  phase: z.enum(["trim", "prepare", "transcribe", "upload", "wait"]).optional(),
+  /** The service gave up on the whole recording, so it goes in pieces. */
+  inPieces: z.literal(true).optional(),
   /** Audio gone through so far, and all there is to do. */
   doneMs: z.number().nonnegative().optional(),
   totalMs: z.number().nonnegative().optional(),

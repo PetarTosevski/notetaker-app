@@ -1,4 +1,4 @@
-import type { ClipLine } from "@notetaker/core";
+import type { ClipLine, JobLine } from "@notetaker/core";
 import { z } from "zod";
 
 /** One piece of a word, as Soniox returns it. A token that starts a word
@@ -21,7 +21,12 @@ const SENTENCE_END = /[.!?…]["»”)]?$/;
 /** Tokens to lines: a new line after a sentence, at a change of speaker,
  *  after a pause, and when one gets long. Times are whole ms inside the clip. */
 export function toLines(tokens: readonly SonioxToken[], clipMs: number): ClipLine[] {
-  const lines: ClipLine[] = [];
+  return toSpeakerLines(tokens, clipMs).map(({ speaker: _, ...line }) => line);
+}
+
+/** The same lines with Soniox's label for who says each. */
+export function toSpeakerLines(tokens: readonly SonioxToken[], clipMs: number): JobLine[] {
+  const lines: JobLine[] = [];
   let open: { text: string; startMs: number; endMs: number; speaker: string | undefined; languages: Map<string, number> } | undefined;
   let lastEnd = 0;
   const close = () => {
@@ -29,7 +34,7 @@ export function toLines(tokens: readonly SonioxToken[], clipMs: number): ClipLin
     if (open && text !== "") {
       const startMs = Math.max(lines.at(-1)?.startMs ?? 0, open.startMs);
       const language = [...open.languages].sort((a, b) => b[1] - a[1])[0]?.[0];
-      lines.push({ text, startMs, endMs: Math.max(startMs, open.endMs), ...(language !== undefined && { language }) });
+      lines.push({ text, startMs, endMs: Math.max(startMs, open.endMs), ...(language !== undefined && { language }), ...(open.speaker !== undefined && { speaker: open.speaker.slice(0, 16) }) });
     }
     open = undefined;
   };

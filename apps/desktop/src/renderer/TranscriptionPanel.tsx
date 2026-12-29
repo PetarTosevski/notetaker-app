@@ -73,6 +73,10 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
     const doing =
       status.phase === "trim"
         ? "Listening for where the session starts and ends…"
+        : status.phase === "upload"
+          ? "Uploading the recording to Soniox…"
+          : status.phase === "wait"
+            ? "Soniox is transcribing it. A long recording takes some minutes; you can close the app and continue later."
         : status.phase === "prepare"
           ? cloud
             ? "Connecting to Soniox…"
@@ -86,7 +90,7 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
       <div className="transcription">
         <div className="progress-row">
           {status.phase === "transcribe" ? <progress max={1} value={status.progress} aria-label="Transcription progress" /> : <progress aria-label="Preparing" />}
-          <span className="mono small">{fine}%</span>
+          {status.phase === "transcribe" && <span className="mono small">{fine}%</span>}
           <button onClick={() => void send({ type: "transcription.stop", sessionId })}>Stop</button>
         </div>
         <p role="status">
@@ -100,6 +104,7 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
           )}
           {doing}
         </p>
+        {status.inPieces && <p className="warn small">Soniox could not take the recording whole, so it goes in five-minute pieces. Speakers then have to be found on this laptop afterwards.</p>}
         <p className="muted small">{cloud ? "Keep the laptop online and the lid open." : "Keep the laptop plugged in and the lid open."} You can stop and continue later.</p>
       </div>
     );
@@ -180,7 +185,7 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
       {startsOver && <p className="warn small">What is transcribed so far was made the other way and will be done again.</p>}
       <p className="muted small">
         {elsewhere
-          ? "The audio of this recording is sent to Soniox and deleted there when its text is back. The transcript is stored on this laptop only."
+          ? "The recording is sent to Soniox whole and deleted there when its text is back. Soniox also tells the speakers apart, which replaces speakers and names found before. The transcript is stored on this laptop only."
           : "Runs on this laptop, and can take longer than what it transcribes."}
       </p>
     </form>

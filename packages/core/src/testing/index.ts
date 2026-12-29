@@ -8,3 +8,4 @@ export * from "./fake-integration.js";
 export * from "./batch-transcriber-contract.js";
 export * from "./voice-analyzer-contract.js";
 export * from "./recording-summarizer-contract.js";
+export * from "./job-transcriber-contract.js";

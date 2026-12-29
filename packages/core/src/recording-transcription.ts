@@ -61,7 +61,8 @@ export interface DoneClip {
   /** Start inside the part: with the part id, this identifies the clip. */
   startMs: number;
   endMs: number;
-  lines: TranscriptLine[];
+  /** `speaker`: the label a service gave, where it tells speakers apart. */
+  lines: (TranscriptLine & { speaker?: string })[];
 }
 
 /** Port: finished clips survive a restart, so the job goes on from there. */

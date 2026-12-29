@@ -150,6 +150,15 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   `transcription.start`, else the one that made the clips already there,
   else the one used last. A failure with a code (key rejected, no credit)
   is passed on instead of being retried. The Soniox key is in `SecretStore`.
+  Whole recordings (mnt-u2c.11, same day): port `JobTranscriber` (submit /
+  result / discard) and `transcribeRecordingByJobs`, one job per stored
+  file, so the service's speaker labels mean the same person throughout.
+  The job's name is kept in `transcription-N.jobs.json` until its lines are
+  in the work log, so a restart asks the same job instead of uploading
+  again. A job the service gave up on is removed and sent once more; then
+  `STT_JOB_FAILED` makes `TranscriptionService` go on in pieces. The
+  service's turns are stored as `SessionSpeakers`. The log of such a run
+  has no trim: another stretch is cut from the same result.
   Not yet run against the real service.
   Built for repair (2026-12-29, mnt-2b1.21, after the user judged the local
   text of a real game far too poor): `repairTranscript` (core) sends the

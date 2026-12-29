@@ -191,15 +191,30 @@ two languages in one sentence each in its own spelling.
 
 What to know:
 
-- **The audio of that recording is uploaded to Soniox**, five minutes at a
-  time. Nothing is uploaded unless you choose it for a recording.
-- Each upload and its result are deleted at Soniox as soon as the text is
-  back. If the app is killed in between, a piece can stay there; Soniox
-  removes stored files after 30 days.
+- **The recording is uploaded to Soniox**, each stored audio file whole.
+  Nothing is uploaded unless you choose it for a recording.
+- **Soniox also tells the speakers apart.** Its speakers replace the ones
+  found on this laptop before, and names given to those. Naming works the
+  same afterwards; remembering a voice for later sessions needs the
+  speakers to be found on this laptop.
+- **A job is remembered.** Once a file is uploaded the work goes on at
+  Soniox. If the app is closed, the laptop sleeps or the network drops,
+  **Continue transcribing** asks the same job for its result: nothing is
+  uploaded or paid for twice.
+- If Soniox gives up on a file, it is sent once more. If that fails too,
+  the recording goes in five-minute pieces instead (the form says so), and
+  speakers then have to be found on this laptop.
+- The upload and its result are deleted at Soniox once the text is stored
+  here. A job you stop and never continue stays there until Soniox's own
+  clean-up after 30 days.
+- A file longer than 295 minutes, or a recording in several files, can't
+  have one set of speakers: a long file goes in pieces, and several files
+  get speakers numbered per file.
+- Only the chosen stretch (the trim) ends up in the transcript, but the
+  whole file is uploaded and paid for.
 - It costs about $0.10 per hour of audio (Soniox's price, 2026-12), paid to
   Soniox on your key.
-- The names list is sent along as a hint. Speakers are still told apart on
-  this laptop.
+- The names list is sent along as a hint.
 - A transcript is made one way from start to end: continuing goes on with
   the way it was started; choosing the other way starts over.
 - Not yet run against the real service (2026-12-29): tested with a stand-in

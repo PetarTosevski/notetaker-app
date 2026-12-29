@@ -27,6 +27,7 @@ export const sttMessages = {
   STT_KEY_MISSING: "The speech-to-text service has no API key set.",
   STT_KEY_INVALID: "The speech-to-text service rejected the API key.",
   STT_NO_CREDIT: "The speech-to-text service account has no credit left.",
+  STT_JOB_FAILED: "The speech-to-text service couldn't transcribe the recording.",
   TRANSCRIPTION_FAILED: "The recording couldn't be transcribed. What is done so far is kept.",
   TRANSCRIPTION_BUSY: "Another recording is being transcribed.",
   TRANSCRIPTION_EXISTS: "This session already has a transcript.",

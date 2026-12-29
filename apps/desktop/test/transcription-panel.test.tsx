@@ -29,7 +29,7 @@ describe("TranscriptionPanel", () => {
 
     fireEvent.click(radio(/Soniox/));
     expect(radio(/Soniox/).checked).toBe(true);
-    expect(screen.getByText(/The audio of this recording is sent to Soniox and deleted there/)).toBeTruthy();
+    expect(screen.getByText(/The recording is sent to Soniox whole and deleted there/)).toBeTruthy();
     expect(screen.queryByText(/Runs on this laptop/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Transcribe again" }));
@@ -52,9 +52,17 @@ describe("TranscriptionPanel", () => {
     expect(screen.getByRole("button", { name: "Transcribe again" })).toBeTruthy();
   });
 
-  it("says it is uploading while Soniox runs", async () => {
-    open({ sessionId: "ses_1", state: "running", phase: "transcribe", progress: 0.1, model: "stt-async-v6", engine: "soniox", languages: ["mk"] });
-    expect(await screen.findByText(/Uploading and waiting for the first result/)).toBeTruthy();
+  it("says what Soniox is doing while it runs, and when it had to go in pieces", async () => {
+    const running = { sessionId: "ses_1", state: "running" as const, progress: 0, model: "stt-async-v6", engine: "soniox", languages: ["mk"] };
+    open({ ...running, phase: "upload" });
+    expect(await screen.findByText(/Uploading the recording to Soniox/)).toBeTruthy();
     expect(screen.getByText(/Keep the laptop online/)).toBeTruthy();
+    cleanup();
+    open({ ...running, phase: "wait" });
+    expect(await screen.findByText(/Soniox is transcribing it/)).toBeTruthy();
+    cleanup();
+    open({ ...running, phase: "transcribe", progress: 0.1, inPieces: true });
+    expect(await screen.findByText(/could not take the recording whole/)).toBeTruthy();
+    expect(screen.getByText(/Uploading and waiting for the first result/)).toBeTruthy();
   });
 });

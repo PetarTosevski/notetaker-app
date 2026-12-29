@@ -2,7 +2,7 @@ import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { NotetakerError, type BatchClip, type BatchTranscriber } from "@notetaker/core";
+import { FakeJobTranscriber, NotetakerError, type BatchClip, type BatchTranscriber } from "@notetaker/core";
 import { TranscriptionStatus, type Session } from "@notetaker/protocol";
 import { FileSessionStore } from "../src/main/file-session-store.js";
 import { RecordingStore } from "../src/main/recording-store.js";
@@ -338,6 +338,126 @@ describe("TranscriptionService", () => {
     await service.handle(start);
     await service.idle();
     expect(opened).toEqual(["cloud", "cloud"]);
+    expect(await service.handle(status)).toMatchObject({ ok: true, status: { state: "done" } });
+  });
+});
+
+describe("TranscriptionService with a service that takes the whole recording", () => {
+  const cloudStart = { ...start, engine: "cloud" };
+  const talk = (n: number) => [
+    { text: `A${n}`, startMs: 1_000, endMs: 2_000, speaker: "1" },
+    { text: `B${n}`, startMs: 3_000, endMs: 4_000, speaker: "2" },
+  ];
+  async function whole(jobs: FakeJobTranscriber, over: Partial<TranscriptionServiceDeps> = {}) {
+    const pieces = new Scripted();
+    Object.assign(pieces, { id: "cloud-fake" });
+    const uploaded: string[] = [];
+    let stopAtWait: number | undefined;
+    let waits = 0;
+    const made = await setup(pieces, {
+      engines: [
+        { id: "local", title: "On this laptop", cloud: false, made: (id) => id === "fake" },
+        { id: "cloud", title: "Cloud", cloud: true, made: (id) => id === "cloud-fake" || id === "fake-jobs" },
+      ],
+      openJobs: async (engine) => (engine === "cloud" ? { transcriber: jobs, close: async () => undefined } : undefined),
+      upload: async (path) => (uploaded.push(path.split("/").pop()!), new Blob(["x"])),
+      delay: async () => {
+        if (++waits === stopAtWait) void made.service.handle({ type: "transcription.stop", sessionId: "ses_1" });
+      },
+      ...over,
+    });
+    return { ...made, pieces, uploaded, stopAt: (n: number) => void ((stopAtWait = n), (waits = 0)) };
+  }
+
+  it("sends each recording file as one job and stores the service's speakers", async () => {
+    const jobs = new FakeJobTranscriber(talk);
+    const { service, store, published, pieces, uploaded } = await whole(jobs);
+    await service.handle(cloudStart);
+    await service.idle();
+    expect(uploaded).toHaveLength(2);
+    expect(pieces.calls).toBe(0);
+    const record = (await store.get("ses_1"))!;
+    expect(record.session).toMatchObject({ status: "done", sttEngine: "fake-jobs", sttModel: "cloud-1" });
+    expect(record.segments.map((x) => [x.text, x.startMs])).toEqual([["A1", 1_000], ["B1", 3_000], ["A2", 101_000], ["B2", 103_000]]);
+    expect(record.segments[0]).not.toHaveProperty("speaker");
+    expect(record.speakers).toMatchObject({ sessionId: "ses_1", renames: [], turns: [{ speaker: 1, startMs: 1_000 }, { speaker: 2 }, { speaker: 3, startMs: 101_000 }, { speaker: 4 }] });
+    expect(published.map((x) => x.phase).filter((x, i, all) => x !== all[i - 1])).toEqual(["trim", "prepare", "upload", "wait", "upload", "wait", undefined]);
+    expect(published.at(-1)).toMatchObject({ state: "done" });
+    expect(jobs.discarded).toEqual(["job-1", "job-2"]);
+  });
+
+  it("continues with the same job after a stop: nothing is uploaded twice", async () => {
+    const jobs = new FakeJobTranscriber(talk);
+    jobs.looksNeeded = 3;
+    const { service, store, uploaded, stopAt } = await whole(jobs);
+    stopAt(2);
+    await service.handle(cloudStart);
+    await service.idle();
+    expect(uploaded).toHaveLength(1);
+    expect(jobs.discarded).toEqual([]);
+    expect((await store.get("ses_1"))!.session.sttEngine).toBe("none");
+    // Work to continue, the way it was started.
+    expect(await service.handle(status)).toMatchObject({ ok: true, status: { state: "partial", engine: "cloud" } });
+
+    await service.handle(start);
+    await service.idle();
+    expect(uploaded).toHaveLength(2);
+    expect(jobs.submitted).toHaveLength(2);
+    expect((await store.get("ses_1"))!.segments).toHaveLength(4);
+    expect(await service.handle(status)).toMatchObject({ ok: true, status: { state: "done" } });
+  });
+
+  it("goes on in pieces when the service gave up on the recording twice, and says so", async () => {
+    const jobs = new FakeJobTranscriber(talk);
+    jobs.failing = new Set([1, 2]);
+    const { service, store, published, pieces, uploaded } = await whole(jobs);
+    await service.handle(cloudStart);
+    await service.idle();
+    expect(uploaded).toHaveLength(2);
+    expect(jobs.discarded).toEqual(["job-1", "job-2"]);
+    expect(pieces.calls).toBeGreaterThan(0);
+    expect(published.some((x) => x.inPieces === true && x.phase === "transcribe")).toBe(true);
+    const record = (await store.get("ses_1"))!;
+    expect(record.session.sttEngine).toBe("cloud-fake");
+    expect(record.speakers).toBeUndefined();
+    // Continuing a transcript started in pieces doesn't try the whole again.
+    expect(jobs.submitted).toHaveLength(2);
+  });
+
+  it("uses pieces for a file longer than one job takes, and the chosen stretch only", async () => {
+    const long = new FakeJobTranscriber(talk);
+    long.maxJobMs = 50_000;
+    const a = await whole(long);
+    await a.service.handle(cloudStart);
+    await a.service.idle();
+    expect(long.submitted).toHaveLength(0);
+    expect(a.pieces.calls).toBeGreaterThan(0);
+  });
+
+  it("keeps only the lines of the chosen stretch", async () => {
+    const jobs = new FakeJobTranscriber(talk);
+    const { service, store } = await whole(jobs, { decideTrim: async () => ({ startMs: 2_500, endMs: 102_000 }) });
+    await service.handle(cloudStart);
+    await service.idle();
+    const record = (await store.get("ses_1"))!;
+    expect(record.segments.map((x) => x.text)).toEqual(["B1", "A2"]);
+    expect(record.speakers!.turns.map((t) => t.speaker)).toEqual([1, 2]);
+  });
+
+  it("reports a refusal by its code and keeps the job for later", async () => {
+    const jobs = new FakeJobTranscriber(talk);
+    jobs.onLook = () => {
+      throw new NotetakerError("STT_NO_CREDIT");
+    };
+    const { service, pieces } = await whole(jobs);
+    await service.handle(cloudStart);
+    await service.idle();
+    expect(await service.handle(status)).toMatchObject({ ok: true, status: { state: "partial", lastError: "STT_NO_CREDIT" } });
+    expect(pieces.calls).toBe(0);
+    jobs.onLook = () => undefined;
+    await service.handle(start);
+    await service.idle();
+    expect(jobs.submitted).toHaveLength(2);
     expect(await service.handle(status)).toMatchObject({ ok: true, status: { state: "done" } });
   });
 });

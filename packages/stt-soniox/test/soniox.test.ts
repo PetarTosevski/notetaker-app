@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { errorCode } from "@notetaker/core";
-import { describeBatchTranscriberContract } from "@notetaker/core/testing";
-import { SonioxBatchTranscriber, toLines, wav } from "../src/index.js";
+import { describeBatchTranscriberContract, describeJobTranscriberContract } from "@notetaker/core/testing";
+import { SonioxBatchTranscriber, SonioxJobTranscriber, toLines, toSpeakerLines, wav } from "../src/index.js";
 
 const speech = Int16Array.from({ length: 16_000 * 5 }, (_, i) => Math.round(Math.sin(i / 10) * 8_000));
 const t = (text: string, start_ms: number, end_ms: number, speaker = "1", language = "mk") => ({ text, start_ms, end_ms, speaker, language });
@@ -36,7 +36,8 @@ function service(o: { states?: object[]; fail?: Partial<Record<string, { status:
     return Response.json({ error_type: "not_found" }, { status: 404 });
   };
   const make = (extra: object = {}) => new SonioxBatchTranscriber({ apiKey: "key-1", fetch, delay: async (ms) => void waits.push(ms), ...extra });
-  return { calls, waits, make, sent: () => calls.map((c) => `${c.method} ${c.path}`) };
+  const jobs = (extra: object = {}) => new SonioxJobTranscriber({ apiKey: "key-1", fetch, delay: async (ms) => void waits.push(ms), ...extra });
+  return { calls, waits, make, jobs, sent: () => calls.map((c) => `${c.method} ${c.path}`) };
 }
 
 describeBatchTranscriberContract("soniox", {
@@ -131,7 +132,79 @@ describe("SonioxBatchTranscriber", () => {
   });
 });
 
+describeJobTranscriberContract("soniox", {
+  make: () => service().jobs(),
+  makeFailing: () => service({ states: [{ status: "error", error_type: "invalid_audio_file" }] }).jobs(),
+  audio: new Blob(["webm bytes"]),
+  audioMs: 10_000,
+});
+
+describe("SonioxJobTranscriber", () => {
+  const audio = { file: new Blob(["webm bytes"], { type: "audio/webm" }), name: "p1.webm" };
+
+  it("uploads the file as it is, asks for speakers, and names the job by both ids", async () => {
+    const s = service();
+    const t = s.jobs();
+    expect(t.maxJobMs).toBe(295 * 60_000);
+    const job = await t.submit(audio, { languages: ["mk"], glossary: ["Никта"] });
+    expect(job).toBe("file-1/job-1");
+    expect(s.sent()).toEqual(["POST /v1/files", "POST /v1/transcriptions"]);
+    const upload = (s.calls[0]!.body as FormData).get("file") as File;
+    expect([upload.name, upload.size]).toEqual(["p1.webm", 10]);
+    expect(s.calls[1]!.body).toEqual({ model: "stt-async-v6", file_id: "file-1", language_hints: ["mk"], enable_language_identification: true, enable_speaker_diarization: true, context: { terms: ["Никта"] } });
+  });
+
+  it("answers 'not yet' until the job is done, then the lines with who says them, from any instance", async () => {
+    const s = service();
+    const job = await s.jobs().submit(audio, { languages: [] });
+    const later = s.jobs();
+    expect(await later.result(job)).toBeUndefined();
+    expect(await later.result(job)).toBeUndefined();
+    expect(await later.result(job)).toEqual([
+      { text: "Добар ден.", startMs: 200, endMs: 910, language: "mk", speaker: "1" },
+      { text: "Let's go", startMs: 950, endMs: 1_500, language: "en", speaker: "1" },
+      { text: "Ајде", startMs: 1_600, endMs: 2_000, language: "mk", speaker: "2" },
+      { text: "крај", startMs: 4_000, endMs: 9_999, language: "mk", speaker: "2" },
+    ]);
+    // Nothing is deleted until it is told to.
+    expect(s.sent().filter((x) => x.startsWith("DELETE"))).toEqual([]);
+    await later.discard(job);
+    expect(s.sent().slice(-2)).toEqual(["DELETE /v1/transcriptions/job-1", "DELETE /v1/files/file-1"]);
+  });
+
+  it("tells a job the service gave up on from an empty account and from a lost connection", async () => {
+    for (const status of ["error", "failed"]) {
+      const t = service({ states: [{ status, error_type: "transcription_output_too_long" }] }).jobs();
+      expect(errorCode(await t.result("file-1/job-1").catch((e: unknown) => e))).toBe("STT_JOB_FAILED");
+    }
+    const credit = service({ states: [{ status: "error", error_type: "organization_balance_exhausted" }] }).jobs();
+    expect(errorCode(await credit.result("file-1/job-1").catch((e: unknown) => e))).toBe("STT_NO_CREDIT");
+    const down = service({ fail: { "GET /v1/transcriptions/job-1": { status: 500 } } }).jobs();
+    const e = await down.result("file-1/job-1").catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect(errorCode(e)).toBeUndefined();
+    await expect(down.result("../etc")).rejects.toThrow(/not the name of a job/);
+  });
+
+  it("removes the upload when no job could be made, and only warns when it can't delete", async () => {
+    const s = service({ fail: { "POST /v1/transcriptions": { status: 402, error_type: "organization_balance_exhausted" } } });
+    expect(errorCode(await s.jobs().submit(audio, { languages: [] }).catch((e: unknown) => e))).toBe("STT_NO_CREDIT");
+    expect(s.sent().at(-1)).toBe("DELETE /v1/files/file-1");
+
+    const warned: string[] = [];
+    const busy = service({ fail: { "DELETE /v1/transcriptions/job-1": { status: 409, error_type: "transcription_invalid_state" } } });
+    await expect(busy.jobs({ warn: (m: string) => warned.push(m) }).discard("file-1/job-1")).resolves.toBeUndefined();
+    expect(warned).toHaveLength(1);
+    expect(busy.sent().at(-1)).toBe("DELETE /v1/files/file-1");
+  });
+});
+
 describe("toLines", () => {
+  it("keeps the speaker's label only where it is asked for", () => {
+    expect(toSpeakerLines([t("Здраво", 0, 300, "7")], 1_000)).toEqual([{ text: "Здраво", startMs: 0, endMs: 300, language: "mk", speaker: "7" }]);
+    expect(toLines([t("Здраво", 0, 300, "7")], 1_000)).toEqual([{ text: "Здраво", startMs: 0, endMs: 300, language: "mk" }]);
+  });
+
   it("starts a line after a sentence, a pause, another speaker, and when one gets long", () => {
     expect(toLines([t("Здраво", 0, 300), t(" пак", 2_000, 2_300)], 5_000).map((l) => l.text)).toEqual(["Здраво", "пак"]);
     const long = Array.from({ length: 80 }, (_, i) => t(` збор${i}`, i * 100, i * 100 + 90));
