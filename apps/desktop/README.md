@@ -104,7 +104,11 @@ an hour per channel:
 
 Audio is written to disk every 5 seconds, so a crash loses at most that; the
 cut-off file is completed at the next start. If only the window crashes, it
-loads again and carries on in a new part. While a session records, the
+loads again and carries on in a new part. If the whole app quit or crashed,
+open the session from History and press **Continue recording**: it goes on
+as the same session in a new part, with the time in between as a gap, like a
+pause. That is offered until the recording is turned into text, and for 3
+hours after its last audio; later, start a new session. While a session records, the
 app keeps Windows from going to sleep by itself (closing the lid still
 suspends it, unless Windows is set to do nothing). **Show audio files** on a
 finished session opens its folder. Nothing deletes recordings yet: remove a

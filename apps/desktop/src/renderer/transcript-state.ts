@@ -13,6 +13,9 @@ export interface TranscriptState {
   speakers: SessionSpeakers | undefined;
   /** The last error, if any, by code (UI copy keys on the code: rule E3). */
   error: { code: string; fatal: boolean } | undefined;
+  /** The stored session as it was left when the app quit or crashed while
+   *  recording it: what decides whether its recording can go on. */
+  interrupted: Session | undefined;
 }
 
 export const initialTranscript: TranscriptState = {
@@ -24,6 +27,7 @@ export const initialTranscript: TranscriptState = {
   summary: undefined,
   speakers: undefined,
   error: undefined,
+  interrupted: undefined,
 };
 
 /** A live event, or a stored session opened from history. */
@@ -36,13 +40,14 @@ export type TranscriptAction = NotetakerEvent | { type: "record.loaded"; record:
 export function stateFromRecord(record: SessionRecord): TranscriptState {
   const { session } = record;
   const status = session.status === "done" ? "done" : "failed";
-  return { ...initialTranscript, session: { ...session, status }, status, segments: record.segments, notes: record.notes, summary: record.summary, speakers: record.speakers };
+  const interrupted = session.status === "done" || session.status === "failed" ? undefined : session;
+  return { ...initialTranscript, session: { ...session, status }, status, segments: record.segments, notes: record.notes, summary: record.summary, speakers: record.speakers, interrupted };
 }
 
 /** Folds the session's events into what the transcript view shows. */
 export function reduceTranscript(state: TranscriptState, event: TranscriptAction): TranscriptState {
   if (event.type === "record.loaded") return stateFromRecord(event.record);
-  if (event.type === "session.attached") return { ...stateFromRecord(event.record), session: event.record.session, status: event.record.session.status };
+  if (event.type === "session.attached") return { ...stateFromRecord(event.record), session: event.record.session, status: event.record.session.status, interrupted: undefined };
   if (state.session && event.sessionId !== state.session.id && event.type !== "session.started") return state;
   switch (event.type) {
     case "session.started":

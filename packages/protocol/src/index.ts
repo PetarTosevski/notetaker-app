@@ -674,6 +674,9 @@ export const NotetakerCommand = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("session.pause"), sessionId: Id }),
   z.object({ type: z.literal("session.resume"), sessionId: Id }),
+  /** Goes on recording a stored session that was interrupted (the app quit
+   *  or crashed) and wasn't turned into text yet. */
+  z.object({ type: z.literal("session.continue"), sessionId: Id }),
   z.object({ type: z.literal("session.stop"), sessionId: Id }),
   /** Try the final summary again after a summary error. */
   z.object({ type: z.literal("summary.retry"), sessionId: Id }),

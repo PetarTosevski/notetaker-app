@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NotetakerEvent, type RecordingChunk } from "@notetaker/protocol";
+import { NotetakerEvent, type RecordingChunk, type RecordingPart, type Session } from "@notetaker/protocol";
 import {
   builtInProfiles,
   FakeSttEngine,
@@ -25,6 +25,8 @@ function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer, a
   const integration = new FakeIntegration();
   const integrations = new IntegrationHost({ integrations: [integration], outbox: new InMemoryOutboxStore(), clock, emit: (e) => events.push(e) });
   const recorded: RecordingChunk[] = [];
+  /** What the recording store holds from earlier runs. */
+  const stored = { parts: new Map<string, RecordingPart[]>(), trimsCleared: [] as string[], processing: new Set<string>() };
   const openParts = new Set<string>();
   const recordings: RecordingSink = {
     isOpen: (id) => openParts.has(id),
@@ -35,9 +37,12 @@ function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer, a
     },
     whenDrained: async () => undefined,
     close: async () => openParts.clear(),
+    get: async (id) => stored.parts.get(id),
+    clearTrim: async (id) => void stored.trimsCleared.push(id),
   };
   const controller = new DesktopController({
     recordings,
+    isProcessing: (id) => stored.processing.has(id),
     makeSummarizer: async () => summarizer,
     ...(audioTap && { audioTap }),
     store,
@@ -51,7 +56,7 @@ function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer, a
     ids: new SequentialIds(),
     emit: (e) => events.push(NotetakerEvent.parse(e)),
   });
-  return { controller, events, clock, store, integration, recorded };
+  return { controller, events, clock, store, integration, recorded, stored };
 }
 
 const chunk = (ms = 100) => ({ channel: "mic", sampleRate: 16_000, samples: new Int16Array(16 * ms) });
@@ -325,5 +330,66 @@ describe("DesktopController", () => {
     await controller.settled();
     await controller.tick();
     expect(integration.calls).toEqual([]);
+  });
+});
+
+describe("continuing an interrupted session", () => {
+  /** A record-only session that was being recorded when the app died. */
+  const interrupted: Session = { id: "ses_old", title: "Game night", profile: "ttrpg-session", status: "recording", channels: ["mic"], sttEngine: "none", languages: ["mk"], createdAt: 400, startedAt: 500 };
+  const firstPart: RecordingPart = { id: "p0", channel: "mic", file: "mic-001.webm", startedAt: 500, status: "ready", durationMs: 300 };
+
+  async function crashed() {
+    const s = setup();
+    await s.store.putSession(interrupted);
+    s.stored.parts.set(interrupted.id, [firstPart]);
+    return s;
+  }
+
+  it("goes on as the same session, on the same timeline, and takes new audio", async () => {
+    const { controller, events, store, stored, clock, recorded } = await crashed();
+    clock.advance(60_000);
+    const r = await controller.command({ type: "session.continue", sessionId: interrupted.id });
+    expect(r).toMatchObject({ ok: true, session: { id: "ses_old", status: "recording", title: "Game night", createdAt: 400, startedAt: 500, sttEngine: "none", languages: ["mk"] } });
+    expect(events.map((e) => e.type)).toEqual(["session.started"]);
+    expect(controller.activeSessionId).toBe("ses_old");
+    expect(stored.trimsCleared).toEqual(["ses_old"]);
+
+    const chunk = { sessionId: "ses_old", channel: "mic", partId: "p1", seq: 0, startedAt: clock.now(), data: new Uint8Array([1]), last: true };
+    expect(await controller.recordingChunk(chunk)).toEqual({ ok: true });
+    expect(recorded).toHaveLength(1);
+
+    clock.advance(5_000);
+    await controller.command({ type: "session.stop", sessionId: "ses_old" });
+    await controller.settled();
+    expect((await store.get("ses_old"))?.session).toMatchObject({ status: "done", startedAt: 500, endedAt: clock.now() });
+    expect(await store.list(10)).toHaveLength(1);
+  });
+
+  it("refuses a session that ended, has a transcript, is being worked on, or stopped hours ago", async () => {
+    const { controller, store, stored, clock } = await crashed();
+    const refused = async () => controller.command({ type: "session.continue", sessionId: interrupted.id });
+    expect(await controller.command({ type: "session.continue", sessionId: "ses_none" })).toMatchObject({ ok: false, code: "SESSION_NOT_FOUND" });
+
+    stored.processing.add(interrupted.id);
+    expect(await refused()).toMatchObject({ ok: false, code: "SESSION_CANT_CONTINUE" });
+    stored.processing.clear();
+
+    await store.putSession({ ...interrupted, status: "done" });
+    expect(await refused()).toMatchObject({ ok: false, code: "SESSION_CANT_CONTINUE" });
+    await store.putSession({ ...interrupted, sttEngine: "whisper.cpp" });
+    expect(await refused()).toMatchObject({ ok: false, code: "SESSION_CANT_CONTINUE" });
+    await store.putSession(interrupted);
+
+    // Three hours after the last audio (which ended at 800) it is over.
+    clock.advance(3 * 3_600_000);
+    expect(await refused()).toMatchObject({ ok: false, code: "SESSION_CANT_CONTINUE" });
+    expect(stored.trimsCleared).toEqual([]);
+    expect(controller.isRecording).toBe(false);
+  });
+
+  it("refuses while another session is running", async () => {
+    const { controller } = await crashed();
+    await started(controller);
+    expect(await controller.command({ type: "session.continue", sessionId: interrupted.id })).toMatchObject({ ok: false, code: "SESSION_ALREADY_ACTIVE" });
   });
 });

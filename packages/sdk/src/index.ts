@@ -94,6 +94,10 @@ export class NotetakerClient {
   resume(sessionId: string): Promise<Session> {
     return this.command({ type: "session.resume", sessionId });
   }
+  /** Goes on recording a session that was interrupted. */
+  continue(sessionId: string): Promise<Session> {
+    return this.command({ type: "session.continue", sessionId });
+  }
   stop(sessionId: string): Promise<Session> {
     return this.command({ type: "session.stop", sessionId });
   }

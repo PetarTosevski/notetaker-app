@@ -116,4 +116,25 @@ describe("RecordingStore", () => {
     await store.close();
     expect((await store.get("ses_1"))![1]).toMatchObject({ status: "ready" });
   });
+
+  it("takes a new part after a crash and forgets the cut, as the recording got longer", async () => {
+    const crashed = new RecordingStore(root);
+    await crashed.write(chunk(0));
+    const store = new RecordingStore(root);
+    await store.recover();
+    await store.setTrimOptions("ses_1", [{ trim: { startMs: 0, endMs: 10_000 }, audioMs: 10_000, recommended: true }, { trim: null, audioMs: 20_000, recommended: false }]);
+    expect(await store.trim("ses_1")).toEqual({ startMs: 0, endMs: 10_000 });
+
+    await store.clearTrim("ses_1");
+    await store.clearTrim("ses_none"); // no recording: nothing to forget
+    expect(await store.trim("ses_1")).toBeUndefined();
+    expect(await store.trimOptions("ses_1")).toBeUndefined();
+
+    for (const seq of [0, 1, 2]) await store.write(chunk(seq, { partId: "p2", startedAt: 90_000 }));
+    expect(await store.get("ses_1")).toMatchObject([
+      { id: "p1", file: "mic-001.webm", startedAt: 5_000, status: "ready" },
+      { id: "p2", file: "mic-002.webm", startedAt: 90_000, status: "ready", durationMs: 60_000 },
+    ]);
+    await crashed.close();
+  });
 });

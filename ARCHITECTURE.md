@@ -181,7 +181,10 @@ and carry over. Reads are validated with
 the protocol schemas; a torn last line or a corrupt file is skipped with a
 warning. `NotetakerQuery` (`sessions.list`, `sessions.get`) serves the
 History view now and the local API later. A session stored as recording or
-paused was interrupted and opens as failed.
+paused was interrupted and opens as failed. While it has no transcript and
+its last audio is under 3 hours old (`canContinue`), `session.continue`
+starts a `RecordingSession` with the stored id and start, so new parts land
+on the same timeline; the cut that was chosen for it is forgotten.
 
 ## Audio storage (OneDrive)
 

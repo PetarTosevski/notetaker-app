@@ -1,5 +1,6 @@
-import { AudioChunk, NotetakerCommand, NotetakerQuery, RecordingChunk, type NotetakerEvent, type Session, type SessionRecord } from "@notetaker/protocol";
+import { AudioChunk, NotetakerCommand, NotetakerQuery, RecordingChunk, type NotetakerEvent, type RecordingPart, type Session, type SessionRecord } from "@notetaker/protocol";
 import {
+  canContinue,
   DEFAULT_SAMPLE_RATE,
   NotetakerError,
   RecordingSession,
@@ -22,6 +23,10 @@ export interface RecordingSink {
   write(chunk: RecordingChunk): Promise<void>;
   whenDrained(ms: number): Promise<void>;
   close(): Promise<void>;
+  /** The session's parts so far; undefined when it has no recording. */
+  get(sessionId: string): Promise<RecordingPart[] | undefined>;
+  /** Forgets where the recording was cut: it is about to get longer. */
+  clearTrim(sessionId: string): Promise<void>;
 }
 
 /** How long quitting waits for the window to hand over its last audio. */
@@ -42,6 +47,8 @@ export interface ControllerDeps {
   store: SessionStore;
   /** Pushes sessions to integrations through the outbox. */
   integrations?: IntegrationHost;
+  /** The session is being imported, transcribed or otherwise worked on. */
+  isProcessing?(sessionId: string): boolean;
   /** Gets a copy of the transcribed audio (development: NOTETAKER_SAVE_AUDIO). */
   audioTap?: AudioTap;
 }
@@ -190,6 +197,8 @@ export class DesktopController {
         this.find(cmd.sessionId).resume();
         this.recorder.snapshot(this.find(cmd.sessionId).snapshot());
         break;
+      case "session.continue":
+        return this.continue(cmd.sessionId);
       case "session.stop":
         await this.find(cmd.sessionId).stop();
         break;
@@ -245,23 +254,60 @@ export class DesktopController {
           },
           ...(this.deps.notesIntervalMs !== undefined && { intervalMs: this.deps.notesIntervalMs }),
         });
-      this.unsubscribe?.();
-      this.unsubscribe = session.subscribe((e) => {
-        this.deps.emit(e);
-        this.recorder.handle(e);
-        this.deps.integrations?.handle(e);
-        // A failed session's final status isn't in any event: store it.
-        if (e.type === "error" && e.fatal) this.recorder.snapshot(session.snapshot());
-        if (e.type === "session.ended" || (e.type === "error" && e.fatal)) void this.deps.audioTap?.close();
-        notes?.handle(e);
-      });
-      this.session = session;
-      this.notes = notes;
-      await session.start();
-      return session.snapshot();
+      return await this.open(session, notes);
     } finally {
       this.starting = false;
     }
+  }
+
+  /** Goes on with a stored session that was interrupted: the same session,
+   *  a new part of its recording. Record only, as there is no transcript to
+   *  add to. */
+  private async continue(sessionId: string): Promise<Session> {
+    if (this.starting || (this.session && (isLive(this.session) || this.session.currentStatus === "finalizing"))) {
+      throw new NotetakerError("SESSION_ALREADY_ACTIVE");
+    }
+    this.starting = true;
+    try {
+      const stored = (await this.deps.store.get(sessionId))?.session;
+      if (!stored) throw new NotetakerError("SESSION_NOT_FOUND");
+      const parts = (await this.deps.recordings.get(sessionId)) ?? [];
+      if (this.deps.isProcessing?.(sessionId) || !canContinue(stored, parts, this.deps.clock.now())) throw new NotetakerError("SESSION_CANT_CONTINUE");
+      await this.deps.recordings.clearTrim(sessionId);
+      const session = new RecordingSession(
+        {
+          title: stored.title,
+          profile: stored.profile,
+          channels: stored.channels,
+          languages: stored.languages,
+          ...(stored.shareWith && { shareWith: stored.shareWith }),
+          ...(stored.workspaceId !== undefined && { workspaceId: stored.workspaceId }),
+          continues: stored,
+        },
+        { clock: this.deps.clock, ids: this.deps.ids },
+      );
+      return await this.open(session, undefined);
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  /** Makes the session the running one and starts it. */
+  private async open(session: RecordingSession, notes: SessionNotes | undefined): Promise<Session> {
+    this.unsubscribe?.();
+    this.unsubscribe = session.subscribe((e) => {
+      this.deps.emit(e);
+      this.recorder.handle(e);
+      this.deps.integrations?.handle(e);
+      // A failed session's final status isn't in any event: store it.
+      if (e.type === "error" && e.fatal) this.recorder.snapshot(session.snapshot());
+      if (e.type === "session.ended" || (e.type === "error" && e.fatal)) void this.deps.audioTap?.close();
+      notes?.handle(e);
+    });
+    this.session = session;
+    this.notes = notes;
+    await session.start();
+    return session.snapshot();
   }
 
   private find(sessionId: string): RecordingSession {

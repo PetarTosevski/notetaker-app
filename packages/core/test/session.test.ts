@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { NotetakerEvent, type NotetakerEventType } from "@notetaker/protocol";
 import {
+  canContinue,
+  CONTINUE_WITHIN_MS,
   errorCode,
   FakeSttEngine,
   ManualClock,
@@ -234,3 +236,39 @@ function captureUncaught() {
     },
   };
 }
+
+describe("continuing an interrupted session", () => {
+  it("keeps the stored session's id and start, so new audio lands on the same timeline", async () => {
+    const clock = new ManualClock(90_000);
+    const session = new RecordingSession(
+      { title: "Session 12", profile: "ttrpg-session", channels: ["mic"], continues: { id: "ses_old", createdAt: 1_000, startedAt: 2_000 } },
+      { clock, ids: new SequentialIds() },
+    );
+    const events: NotetakerEvent[] = [];
+    session.subscribe((e) => events.push(e));
+    await session.start();
+    clock.advance(10_000);
+    await session.stop();
+    expect(session.id).toBe("ses_old");
+    expect(events.map((e) => e.type)).toEqual(["session.started", "session.finalizing", "session.ended"]);
+    expect(events.every((e) => e.sessionId === "ses_old")).toBe(true);
+    expect(session.snapshot()).toMatchObject({ id: "ses_old", status: "done", createdAt: 1_000, startedAt: 2_000, endedAt: 100_000 });
+  });
+
+  it("can go on only when the session never ended, has no transcript, and its last audio is recent", () => {
+    const session = { status: "recording", sttEngine: "none", createdAt: 1_000, startedAt: 2_000 } as const;
+    const parts = [{ startedAt: 2_000, durationMs: 60_000 }, { startedAt: 70_000, durationMs: 30_000 }];
+    const lastAudio = 100_000;
+    expect(canContinue(session, parts, lastAudio + CONTINUE_WITHIN_MS)).toBe(true);
+    expect(canContinue(session, parts, lastAudio + CONTINUE_WITHIN_MS + 1)).toBe(false);
+    // Nothing was recorded before the crash: the start counts.
+    expect(canContinue(session, [], 2_000 + CONTINUE_WITHIN_MS)).toBe(true);
+    expect(canContinue(session, [], 2_000 + CONTINUE_WITHIN_MS + 1)).toBe(false);
+    // A part the crash cut off has no length yet.
+    expect(canContinue(session, [{ startedAt: 2_000 }], 3_000)).toBe(true);
+    expect(canContinue({ ...session, status: "paused" }, parts, lastAudio)).toBe(true);
+    expect(canContinue({ ...session, status: "done" }, parts, lastAudio)).toBe(false);
+    expect(canContinue({ ...session, status: "failed" }, parts, lastAudio)).toBe(false);
+    expect(canContinue({ ...session, sttEngine: "whisper.cpp" }, parts, lastAudio)).toBe(false);
+  });
+});

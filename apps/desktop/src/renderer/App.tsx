@@ -1,4 +1,4 @@
-import { ForgottenWatch, NO_STT_ENGINE, systemClock, type NotetakerErrorCode } from "@notetaker/core";
+import { canContinue, ForgottenWatch, NO_STT_ENGINE, systemClock, type NotetakerErrorCode } from "@notetaker/core";
 import type { Channel, RecordingChunk, SettingsView } from "@notetaker/protocol";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { HistoryPage } from "./HistoryPage.js";
@@ -86,6 +86,21 @@ export function App() {
   }, [state.status]);
 
   const sessionId = state.session?.id;
+
+  // An interrupted recording can go on while its last audio is recent.
+  const [continuable, setContinuable] = useState(false);
+  const interrupted = state.interrupted;
+  useEffect(() => {
+    setContinuable(false);
+    if (!interrupted) return;
+    let current = true;
+    void window.notetaker.recordingParts(interrupted.id).then((r) => {
+      if (current) setContinuable(canContinue(interrupted, r.ok ? r.parts : [], systemClock.now()));
+    });
+    return () => {
+      current = false;
+    };
+  }, [interrupted]);
 
   // The elapsed clock ticks while the session runs.
   useEffect(() => {
@@ -227,6 +242,23 @@ export function App() {
       });
       // The mic starts when the session does (below), however it was started.
       if (!result.ok) setLocalError({ code: result.code, fatal: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Goes on recording the open, interrupted session. */
+  async function continueRecording() {
+    if (!interrupted) return;
+    setBusy(true);
+    setLocalError(undefined);
+    try {
+      const result = await window.notetaker.command({ type: "session.continue", sessionId: interrupted.id });
+      // As with a new session, the mic opens when the session starts.
+      if (!result.ok) {
+        setLocalError({ code: result.code, fatal: false });
+        setContinuable(false);
+      }
     } finally {
       setBusy(false);
     }
@@ -429,6 +461,15 @@ export function App() {
           {errorCopy(error.code, error.fatal)}
           <button className="link" onClick={() => setLocalError(undefined)}>
             Dismiss
+          </button>
+        </div>
+      )}
+
+      {onSessionPage && continuable && !live && (
+        <div className="banner" role="status">
+          This recording was interrupted. You can go on recording into the same session, or use it as it is.
+          <button className="primary" disabled={busy} onClick={() => void continueRecording()}>
+            Continue recording
           </button>
         </div>
       )}

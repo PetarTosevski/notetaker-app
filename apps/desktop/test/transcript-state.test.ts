@@ -141,6 +141,12 @@ describe("opening a stored session", () => {
     const s = reduceTranscript(initialTranscript, { type: "record.loaded", record: { session: { ...session, status: "done" }, segments: [segment] } });
     expect(s).toMatchObject({ status: "done", segments: [segment], partials: {} });
     expect(stateFromRecord({ session, segments: [] }).status).toBe("failed"); // stored as "recording": interrupted
+    // What it was left as is kept, so its recording can be continued.
+    expect(stateFromRecord({ session, segments: [] }).interrupted).toEqual(session);
+    expect(s.interrupted).toBeUndefined();
+    // Once it runs again it is a live session like any other.
+    const again = reduceTranscript(stateFromRecord({ session, segments: [] }), { type: "session.started", sessionId: session.id, at: 5, session });
+    expect(again).toMatchObject({ status: "recording", interrupted: undefined });
   });
 });
 

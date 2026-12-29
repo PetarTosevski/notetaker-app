@@ -15,6 +15,7 @@ export const sessionMessages = {
   SESSION_NOT_RECORDING: "The session isn't recording.",
   SESSION_ALREADY_ACTIVE: "A session is already running.",
   SESSION_NOT_FOUND: "That session doesn't exist.",
+  SESSION_CANT_CONTINUE: "That session's recording can't be continued.",
 } as const satisfies Record<string, string>;
 
 export const sttMessages = {

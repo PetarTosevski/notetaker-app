@@ -127,6 +127,16 @@ export class RecordingStore {
     });
   }
 
+  /** Forgets the cut and what was found: the recording is getting longer.
+   *  Nothing happens when the session has no recording yet. */
+  clearTrim(sessionId: string): Promise<void> {
+    return this.run(async () => {
+      const manifest = SAFE_ID.test(sessionId) ? await this.manifest(sessionId).load() : undefined;
+      if (!manifest || (manifest.trim === undefined && manifest.trimOptions === undefined)) return;
+      await this.manifest(sessionId).save({ schemaVersion: manifest.schemaVersion, sessionId: manifest.sessionId, parts: manifest.parts });
+    });
+  }
+
   /** What the app found when it listened; undefined = it didn't yet. */
   async trimOptions(sessionId: string): Promise<TrimOption[] | undefined> {
     if (!SAFE_ID.test(sessionId)) return undefined;

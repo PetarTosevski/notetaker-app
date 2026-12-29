@@ -18,6 +18,11 @@ export class ImportService {
 
   constructor(private readonly deps: ImportServiceDeps) {}
 
+  /** The session is being filled from a file right now. */
+  isImporting(sessionId: string): boolean {
+    return this.session?.id === sessionId;
+  }
+
   async handle(raw: unknown): Promise<CommandResult> {
     const parsed = ImportCommand.safeParse(raw);
     if (!parsed.success) return failure(new NotetakerError("INPUT_INVALID"));

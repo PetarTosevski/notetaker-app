@@ -278,7 +278,11 @@ const controller = new DesktopController({
     write: (chunk) => recordings().write(chunk),
     whenDrained: (ms) => recordings().whenDrained(ms),
     close: () => recordings().close(),
+    get: (id) => recordings().get(id),
+    clearTrim: (id) => recordings().clearTrim(id),
   },
+  isProcessing: (id) =>
+    (importService?.isImporting(id) ?? false) || (transcriptionService?.isRunningFor(id) ?? false) || (speakerService?.isRunning ?? false) || (summaryService?.isRunningFor(id) ?? false),
   profiles,
   integrations,
   // Created before app.ready, but only touched by commands after it.

@@ -19,6 +19,9 @@ export interface SessionOptions {
   languages?: string[];
   /** Integrations that receive the session; none = private. */
   shareWith?: string[];
+  /** The stored session this one goes on with after an interruption: same
+   *  id and start, so the new audio lands on the same timeline. */
+  continues?: Pick<Session, "id" | "createdAt" | "startedAt">;
 }
 
 export interface SessionDeps {
@@ -45,6 +48,24 @@ export const NO_STT_ENGINE = "none";
 
 export const DEFAULT_SAMPLE_RATE = 16_000;
 
+/** A recording that stopped longer ago than this was over (the same limit
+ *  as the cut the app recommends); what comes later is a new session. */
+export const CONTINUE_WITHIN_MS = 3 * 3_600_000;
+
+/**
+ * Whether an interrupted session's recording can go on: it never ended, was
+ * not turned into text yet, and its last audio is recent.
+ */
+export function canContinue(
+  session: Pick<Session, "status" | "sttEngine" | "createdAt" | "startedAt">,
+  parts: readonly { startedAt: number; durationMs?: number | undefined }[],
+  now: number,
+): boolean {
+  if (session.status === "done" || session.status === "failed" || session.sttEngine !== NO_STT_ENGINE) return false;
+  const last = Math.max(session.startedAt ?? session.createdAt, ...parts.map((p) => p.startedAt + (p.durationMs ?? 0)));
+  return now - last <= CONTINUE_WITHIN_MS;
+}
+
 /**
  * One recording session: owns the status machine, feeds audio to the speech
  * engine and turns its results into protocol events. It does not summarize,
@@ -69,8 +90,9 @@ export class RecordingSession {
     if (unknown && unknown.length > 0) {
       throw new NotetakerError("STT_LANGUAGE_UNSUPPORTED", `Unknown language code: ${unknown.join(", ")}.`);
     }
-    this.id = deps.ids.next("ses");
-    this.createdAt = deps.clock.now();
+    this.id = options.continues?.id ?? deps.ids.next("ses");
+    this.createdAt = options.continues?.createdAt ?? deps.clock.now();
+    this.startedAt = options.continues?.startedAt;
   }
 
   /** Subscribe to events; returns the unsubscribe function. */
@@ -115,7 +137,7 @@ export class RecordingSession {
       this.fail("STT_OPEN_FAILED", cause);
       throw new NotetakerError("STT_OPEN_FAILED", undefined, { cause });
     }
-    this.startedAt = this.deps.clock.now();
+    this.startedAt ??= this.deps.clock.now();
     this.moveTo("recording");
     this.emit({ type: "session.started", session: this.snapshot() });
   }

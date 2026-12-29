@@ -12,6 +12,7 @@ const COPY: Partial<Record<NotetakerErrorCode, string>> = {
   STT_OPEN_FAILED: "Whisper couldn't start. Check that the model file is complete and not corrupted.",
   STT_STREAM_FAILED: "Transcription hit a problem. Recording continues; some words may be missing.",
   SESSION_ALREADY_ACTIVE: "A recording is already running.",
+  SESSION_CANT_CONTINUE: "This recording can't be continued any more. Start a new session instead.",
   MIC_DENIED: "Microphone access was denied. Allow it in Windows Settings → Privacy → Microphone.",
   MIC_NOT_FOUND: "No microphone was found. Plug one in or pick a default input device in Windows sound settings.",
   MIC_FAILED: "The microphone couldn't be opened.",
