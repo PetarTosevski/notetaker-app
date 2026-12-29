@@ -303,7 +303,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
         <aside className="side">
           <section className="panel" aria-labelledby="steps-h">
             <h2 id="steps-h">Steps</h2>
-            <ol className="steps">
+            <ol className="steps" aria-labelledby="steps-h">
               {steps.map((step) => (
                 <li key={step.key} className={`step ${step.state}`}>
                   <span className="mark" aria-hidden="true">

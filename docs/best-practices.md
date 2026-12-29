@@ -118,6 +118,8 @@ Why: a bug shown as "Something went wrong" is a bug nobody fixes (dualityheart C
 
 **Q5. Coverage thresholds on `packages/*/src` (`pnpm test:coverage`), only ever raised** (dualityheart TE14). · Enforced by: `vitest.config.ts` thresholds.
 
+**Q6. Test a screen the way it is used**: a `*.test.tsx` file that starts with `// @vitest-environment jsdom`, renders the component with Testing Library, finds things by role and name, and replaces `window.notetaker` with `stubBridge` (`apps/desktop/test/bridge-stub.ts`). Logic stays in plain `.ts` files with their own tests (Q1); the screen test covers what only shows once it is rendered. · Enforced by: review. Example: `summary-page.test.tsx`.
+
 ## T. Tooling and dependencies
 
 **T1. `pnpm check` = lint + typecheck + knip + tests, green before any task is called done** (both projects). · Enforced by: definition of done; the pre-commit hook (`scripts/pre-commit.sh`, installed by `pnpm install`) runs ESLint on staged files and the typecheck. Skip once with `git commit --no-verify`.

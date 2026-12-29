@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    include: ["packages/**/test/**/*.test.ts", "apps/*/test/**/*.test.ts"],
+    include: ["packages/**/test/**/*.test.ts", "apps/*/test/**/*.test.{ts,tsx}"],
     // `pnpm test:coverage`: thresholds keep the engine's pure logic tested
     // (rule Q5). Raise them as coverage grows, never lower them.
     coverage: {
