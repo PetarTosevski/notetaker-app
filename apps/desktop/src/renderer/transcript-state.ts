@@ -1,5 +1,5 @@
 export { formatOffset } from "@notetaker/core";
-import type { Channel, NotesUpdate, NotetakerEvent, PartialTranscript, Session, SessionRecord, SessionSpeakers, Summary, TranscriptSegment } from "@notetaker/protocol";
+import type { Channel, NotesUpdate, NotetakerEvent, PartialTranscript, Session, SessionRecord, SessionSpeakers, Summary, TranscriptRepair, TranscriptSegment } from "@notetaker/protocol";
 
 export interface TranscriptState {
   session: Session | undefined;
@@ -11,6 +11,8 @@ export interface TranscriptState {
   summary: Summary | undefined;
   /** Who spoke when, once worked out from the recording. */
   speakers: SessionSpeakers | undefined;
+  /** The corrected reading of the transcript, once Claude made one. */
+  repair: TranscriptRepair | undefined;
   /** The last error, if any, by code (UI copy keys on the code: rule E3). */
   error: { code: string; fatal: boolean } | undefined;
   /** The stored session as it was left when the app quit or crashed while
@@ -26,6 +28,7 @@ export const initialTranscript: TranscriptState = {
   notes: undefined,
   summary: undefined,
   speakers: undefined,
+  repair: undefined,
   error: undefined,
   interrupted: undefined,
 };
@@ -41,7 +44,7 @@ export function stateFromRecord(record: SessionRecord): TranscriptState {
   const { session } = record;
   const status = session.status === "done" ? "done" : "failed";
   const interrupted = session.status === "done" || session.status === "failed" ? undefined : session;
-  return { ...initialTranscript, session: { ...session, status }, status, segments: record.segments, notes: record.notes, summary: record.summary, speakers: record.speakers, interrupted };
+  return { ...initialTranscript, session: { ...session, status }, status, segments: record.segments, notes: record.notes, summary: record.summary, speakers: record.speakers, repair: record.repair, interrupted };
 }
 
 /** Folds the session's events into what the transcript view shows. */

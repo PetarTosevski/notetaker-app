@@ -52,6 +52,8 @@ export const summaryMessages = {
   SUMMARY_FAILED: "The notes couldn't be updated. They'll be retried.",
   SUMMARY_BUSY: "Another summary is being written.",
   SUMMARY_PROFILE_UNKNOWN: "That summary profile doesn't exist.",
+  REPAIR_FAILED: "The transcript couldn't be repaired. What is done so far is kept.",
+  REPAIR_BUSY: "Another transcript is being repaired.",
 } as const satisfies Record<string, string>;
 
 export const storeMessages = {

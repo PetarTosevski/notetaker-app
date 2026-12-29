@@ -3,6 +3,7 @@ import { errorCode, NotetakerError } from "./errors.js";
 import type { NewOutboxRow, OutboxRow, OutboxStore } from "./outbox.js";
 import type { Clock } from "./ports.js";
 import { speakerLabels } from "./speakers.js";
+import { repairedSegments } from "./transcript-repair.js";
 
 type DeliveryOf<K extends DeliveryKind> = Extract<Delivery, { kind: K }>;
 
@@ -163,7 +164,8 @@ export class IntegrationHost {
     if (!integration || !integration.accepts(record.session)) throw new NotetakerError("INTEGRATION_UNKNOWN");
     const { session, summary } = record;
     const labels = speakerLabels(record.segments, record.speakers);
-    const segments = record.segments.map((s, i) => ({ ...s, ...(labels[i] !== undefined && { speaker: labels[i].slice(0, 100) }) }));
+    // The other side gets the transcript as it reads with the corrections.
+    const segments = repairedSegments(record.segments, record.repair).map((s, i) => ({ ...s, ...(labels[i] !== undefined && { speaker: labels[i].slice(0, 100) }) }));
     const createdAt = this.deps.clock.now();
     // Part of every key: a receiver refuses a known key with new contents.
     const key = (what: string) => `${session.id}:${createdAt}:${what}`;

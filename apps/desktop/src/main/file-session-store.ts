@@ -1,7 +1,7 @@
 import { appendFile, mkdir, open, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { NotesUpdate, Session, SessionSpeakers, Summary, TranscriptSegment, type SessionRecord } from "@notetaker/protocol";
+import { NotesUpdate, Session, SessionSpeakers, Summary, TranscriptRepair, TranscriptSegment, type SessionRecord } from "@notetaker/protocol";
 import type { SessionStore } from "@notetaker/core";
 
 /** session.json (rule D2: schemaVersion, readers dispatch on it). */
@@ -11,6 +11,7 @@ const SessionFileV1 = z.object({
   notes: NotesUpdate.optional(),
   summary: Summary.optional(),
   speakers: SessionSpeakers.optional(),
+  repair: TranscriptRepair.optional(),
   /** Which transcript is the current one; without it, the first. */
   revision: z.number().int().min(2).optional(),
 });
@@ -84,6 +85,10 @@ export class FileSessionStore implements SessionStore {
     await this.change(speakers.sessionId, { speakers });
   }
 
+  async putRepair(repair: TranscriptRepair): Promise<void> {
+    await this.change(repair.sessionId, { repair });
+  }
+
   async list(limit: number): Promise<Session[]> {
     let ids: string[];
     try {
@@ -109,12 +114,13 @@ export class FileSessionStore implements SessionStore {
       ...(file.notes && { notes: file.notes }),
       ...(file.summary && { summary: file.summary }),
       ...(file.speakers && { speakers: file.speakers }),
+      ...(file.repair && { repair: file.repair }),
     };
   }
 
   // ------------------------------------------------------------- internals
 
-  private change(sessionId: string, patch: Partial<Pick<SessionFile, "notes" | "summary" | "speakers">>): Promise<void> {
+  private change(sessionId: string, patch: Partial<Pick<SessionFile, "notes" | "summary" | "speakers" | "repair">>): Promise<void> {
     return this.serial(async () => this.writeSessionFile({ ...(await this.requireSessionFile(sessionId)), ...patch }));
   }
 

@@ -1,4 +1,4 @@
-import type { NotesUpdate, NotetakerEvent, Session, SessionRecord, SessionSpeakers, Summary, TranscriptSegment } from "@notetaker/protocol";
+import type { NotesUpdate, NotetakerEvent, Session, SessionRecord, SessionSpeakers, Summary, TranscriptRepair, TranscriptSegment } from "@notetaker/protocol";
 import type { Clock } from "./ports.js";
 
 /**
@@ -12,13 +12,16 @@ export interface SessionStore {
   putSession(session: Session): Promise<void>;
   appendSegment(segment: TranscriptSegment): Promise<void>;
   /** Puts a new transcript in the place of the current one, all or nothing.
-   *  Notes and summary go with the old one, whose lines they cite; it is
-   *  kept aside, never edited (rule 8). Speakers stay: they go by time. */
+   *  Notes, summary and repair go with the old one, whose lines they cite;
+   *  it is kept aside, never edited (rule 8). Speakers stay: they go by time. */
   replaceTranscript(session: Session, segments: readonly TranscriptSegment[]): Promise<void>;
   putNotes(notes: NotesUpdate): Promise<void>;
   putSummary(summary: Summary): Promise<void>;
   /** Replaces who spoke when. */
   putSpeakers(speakers: SessionSpeakers): Promise<void>;
+  /** Replaces the corrected reading of the transcript; the transcript's
+   *  own lines stay as they are. */
+  putRepair(repair: TranscriptRepair): Promise<void>;
   /** Newest first (by createdAt). */
   list(limit: number): Promise<Session[]>;
   get(sessionId: string): Promise<SessionRecord | undefined>;
@@ -55,6 +58,10 @@ export class InMemorySessionStore implements SessionStore {
 
   async putSpeakers(speakers: SessionSpeakers): Promise<void> {
     this.require(speakers.sessionId).speakers = structuredClone(speakers);
+  }
+
+  async putRepair(repair: TranscriptRepair): Promise<void> {
+    this.require(repair.sessionId).repair = structuredClone(repair);
   }
 
   async list(limit: number): Promise<Session[]> {

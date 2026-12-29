@@ -189,6 +189,32 @@ another number it only regroups the voices, which takes a moment.
 `voices.jsonl` in the session's folder holds the voice fingerprints; they
 identify people, stay on the laptop and go away with the session's folder.
 
+## Repairing mis-heard words
+
+A room microphone and several people talking give a transcript with wrong
+word endings, similar-sounding words in the wrong place, names spelled a new
+way each time, and English words written by ear in Cyrillic. On the
+**Transcript** tab, **Repair mis-heard words** has Claude read the transcript,
+80 lines at a time with the 12 lines before them as context, and correct what
+the context makes clear. It also adds punctuation and capital letters, and
+spells the names from the names list.
+
+- The transcript itself is never changed. The corrected text is kept next to
+  it, line by line, and **Show the text as it was heard** switches back.
+- Lines that got other words are marked with a bar; hover over one to see
+  what was heard. Lines that only got punctuation are not marked.
+- Claude can only correct lines: it can't add, remove, merge or reorder
+  them, and a "correction" much longer or shorter than the line is refused.
+- It can still get a word wrong, or "correct" something that was right.
+- **Stop** keeps what is done; **Continue repairing** goes on from there.
+- Once repaired, the summary, the Markdown export and what is sent to other
+  apps use the corrected text. The JSON export holds both.
+- It needs the Claude API key and costs credit: the transcript text is sent
+  to Claude (never the audio), about as much text back as goes in.
+
+Transcribing again starts over with new lines, so the repair is dropped
+with the old transcript.
+
 ## Names and summaries
 
 Under **Speakers**, type a name for each speaker; every line, the summary and

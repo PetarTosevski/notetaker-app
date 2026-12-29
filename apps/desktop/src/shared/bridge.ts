@@ -1,4 +1,4 @@
-import type { AudioChunk, NameSuggestion, NotetakerEvent, RecordingChunk, RecordingPart, Session, SessionRecord, SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus, Trim, TrimOption, VoiceMatch, WhisperStatus } from "@notetaker/protocol";
+import type { AudioChunk, NameSuggestion, NotetakerEvent, RecordingChunk, RecordingPart, RepairStatus, Session, SessionRecord, SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus, Trim, TrimOption, VoiceMatch, WhisperStatus } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
 import type { ShortcutAction } from "./shortcuts.js";
 
@@ -16,6 +16,8 @@ export const IPC = {
   transcriptionStatus: "notetaker:transcription-status",
   summary: "notetaker:summary",
   summaryStatus: "notetaker:summary-status",
+  repair: "notetaker:repair",
+  repairStatus: "notetaker:repair-status",
   speakers: "notetaker:speakers",
   speakersStatus: "notetaker:speakers-status",
   event: "notetaker:event",
@@ -54,6 +56,7 @@ export type TranscriptionResult = { ok: true; status: TranscriptionStatus } | { 
 
 export type SpeakersResult = { ok: true; status: SpeakersStatus; /** Reply to speakers.suggest. */ suggestions?: NameSuggestion[]; /** Reply to speakers.recognize. */ matches?: VoiceMatch[] } | { ok: false; code: NotetakerErrorCode; message: string };
 
+export type RepairResult = { ok: true; status: RepairStatus } | { ok: false; code: NotetakerErrorCode; message: string };
 export type SummaryResult = { ok: true; status: SummaryStatus } | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type WhisperResult =
@@ -103,6 +106,9 @@ export interface NotetakerBridge {
   /** A SummaryCommand: summarize a transcribed recording. */
   summary(command: unknown): Promise<SummaryResult>;
   onSummary(listener: (status: SummaryStatus) => void): () => void;
+  /** A RepairCommand: have Claude correct a transcript's mis-heard words. */
+  repair(command: unknown): Promise<RepairResult>;
+  onRepair(listener: (status: RepairStatus) => void): () => void;
   /** A NotetakerQuery: stored sessions. */
   query(query: unknown): Promise<QueryResult>;
   /** A SettingsCommand. Secrets go in; only whether they are set comes out. */

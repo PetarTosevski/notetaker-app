@@ -32,6 +32,7 @@ import { Preferences } from "./preferences.js";
 import { PushConnections } from "./push-connections.js";
 import { batchModelName, locateBatchWhisper, modelName } from "./whisper-install.js";
 import { AudioDecoderWindow } from "./audio-decoder.js";
+import { RepairService } from "./repair-service.js";
 import { SummaryService } from "./summary-service.js";
 import { VoiceBook } from "./voice-book.js";
 import { SpeakerService } from "./speaker-service.js";
@@ -292,6 +293,7 @@ const controller = new DesktopController({
     appendSegment: (s) => sessionStore().appendSegment(s),
     putNotes: (n) => sessionStore().putNotes(n),
     putSummary: (s) => sessionStore().putSummary(s),
+    putRepair: (r) => sessionStore().putRepair(r),
     putSpeakers: (s) => sessionStore().putSpeakers(s),
     list: (n) => sessionStore().list(n),
     get: (id) => sessionStore().get(id),
@@ -345,7 +347,7 @@ const transcription = () =>
     recordings: recordings(),
     store: sessionStore(),
     activeSessionId: () => controller.activeSessionId,
-    isBusy: (id) => (speakerService?.isRunning ?? false) || (summaryService?.isRunningFor(id) ?? false),
+    isBusy: (id) => (speakerService?.isRunning ?? false) || (summaryService?.isRunningFor(id) ?? false) || (repairService?.isRunningFor(id) ?? false),
     decideTrim: (id) => trims().decide(id),
     glossary: {
       load: async () => (await preferences().load())?.glossary ?? [],
@@ -418,13 +420,33 @@ const summaries = () =>
     profiles,
     clock: systemClock,
     activeSessionId: () => controller.activeSessionId,
-    isTranscribing: (id) => transcriptionService?.isRunningFor(id) ?? false,
+    // A repair in progress changes what the summary would read.
+    isTranscribing: (id) => (transcriptionService?.isRunningFor(id) ?? false) || (repairService?.isRunningFor(id) ?? false),
     makeSummarizer: async (quality, signal) => {
       const key = await secrets().claudeKey();
       return key === undefined ? undefined : createClaudeRecordingSummarizer(key, quality, signal);
     },
     publish: (status) => {
       if (win && !win.isDestroyed()) win.webContents.send(IPC.summaryStatus, status);
+    },
+    warn: (m) => console.warn(m),
+  }));
+
+let repairService: RepairService | undefined;
+const repairs = () =>
+  (repairService ??= new RepairService({
+    root: join(app.getPath("userData"), "sessions"),
+    store: sessionStore(),
+    clock: systemClock,
+    activeSessionId: () => controller.activeSessionId,
+    isBusy: (id) => (transcriptionService?.isRunningFor(id) ?? false) || (summaryService?.isRunningFor(id) ?? false),
+    glossary: async () => (await preferences().load())?.glossary ?? [],
+    makeRepairer: async (signal) => {
+      const key = await secrets().claudeKey();
+      return key === undefined ? undefined : createClaudeRecordingSummarizer(key, "standard", signal);
+    },
+    publish: (status) => {
+      if (win && !win.isDestroyed()) win.webContents.send(IPC.repairStatus, status);
     },
     warn: (m) => console.warn(m),
   }));
@@ -482,6 +504,11 @@ ipcMain.handle(IPC.import, async (e, raw: unknown) => {
 ipcMain.handle(IPC.importChunk, async (e, raw: unknown) => {
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
   return imports().chunk(raw);
+});
+
+ipcMain.handle(IPC.repair, async (e, raw: unknown) => {
+  if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
+  return repairs().handle(raw);
 });
 
 ipcMain.handle(IPC.summary, async (e, raw: unknown) => {
@@ -669,6 +696,7 @@ app.on("before-quit", (e) => {
   void transcriptionService?.shutdown();
   void speakerService?.shutdown();
   void summaryService?.shutdown();
+  void repairService?.shutdown();
   void controller
     .shutdown(win !== undefined && !win.isDestroyed())
     .catch((err: unknown) => console.error("shutdown failed", err))

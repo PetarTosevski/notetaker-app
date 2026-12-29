@@ -1,5 +1,6 @@
 import type { NoteSection, SessionExportFile, SessionRecord, TranscriptSegment } from "@notetaker/protocol";
 import { speakerLabels } from "./speakers.js";
+import { repairedSegments } from "./transcript-repair.js";
 import { formatOffset } from "./transcript-store.js";
 
 /** "2 h 31 min", "39 min", "45 s". */
@@ -30,7 +31,9 @@ const escape = (text: string) => text.replace(MARKDOWN_SPECIAL, (c) => `\\${c}`)
  * UTC so the same record always gives the same file.
  */
 export function toMarkdown(record: SessionRecord, opts: { profileTitle?: string } = {}): string {
-  const { session, segments, notes, summary } = record;
+  const { session, notes, summary } = record;
+  // As it reads with the corrections; the .json export keeps both.
+  const segments = repairedSegments(record.segments, record.repair);
   const labels = speakerLabels(segments, record.speakers);
   const at = new Map(segments.map((s) => [s.id, s.startMs]));
   const out: string[] = [`# ${escape(session.title || "Untitled session")}`, ""];

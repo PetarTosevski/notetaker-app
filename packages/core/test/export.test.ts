@@ -39,6 +39,15 @@ describe("toMarkdown", () => {
     expect(text).toContain("**01:46:55 Call:**");
   });
 
+  it("writes the transcript as it reads with the corrections, and keeps both in the .json", () => {
+    const first = record.segments[0]!;
+    const repaired = { ...record, repair: { sessionId: record.session.id, lines: [{ id: first.id, text: "She tells you the bell rang last night." }], model: "m", createdAt: 1 } };
+    const text = toMarkdown(repaired);
+    expect(text).toContain("She tells you the bell rang last night.");
+    expect(text).not.toContain(first.text.slice(0, 40).replace(/\*/g, "\\*"));
+    expect(repaired.segments[0]!.text).toBe(first.text);
+  });
+
   it("writes facts, the summary with source times, and the transcript", () => {
     expect(toMarkdown(record, { profileTitle: "TTRPG session" })).toBe(
       [

@@ -63,6 +63,7 @@ describe("SessionRecorder", () => {
       putNotes: (n) => inner.putNotes(n),
       putSummary: (s) => inner.putSummary(s),
       putSpeakers: (s) => inner.putSpeakers(s),
+      putRepair: (r) => inner.putRepair(r),
       list: (n) => inner.list(n),
       get: (id) => inner.get(id),
     };

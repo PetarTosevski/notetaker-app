@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { NotetakerEvent, SessionRecord, SpeakersStatus, SummaryStatus, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
+import type { NotetakerEvent, RepairStatus, SessionRecord, SpeakersStatus, SummaryStatus, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
 import type { ShortcutAction } from "../shared/shortcuts.js";
-import { IPC, type CommandResult, type ExportResult, type NotetakerBridge, type PartsResult, type QueryResult, type RecordingResult, type SettingsResult, type SpeakersResult, type SummaryResult, type TranscriptionResult, type TrimResult, type WhisperResult } from "../shared/bridge.js";
+import { IPC, type CommandResult, type ExportResult, type NotetakerBridge, type PartsResult, type QueryResult, type RecordingResult, type RepairResult, type SettingsResult, type SpeakersResult, type SummaryResult, type TranscriptionResult, type TrimResult, type WhisperResult } from "../shared/bridge.js";
 
 const bridge: NotetakerBridge = {
   command: (command) => ipcRenderer.invoke(IPC.command, command) as Promise<CommandResult>,
@@ -35,6 +35,12 @@ const bridge: NotetakerBridge = {
     const handler = (_: unknown, status: SpeakersStatus) => listener(status);
     ipcRenderer.on(IPC.speakersStatus, handler);
     return () => void ipcRenderer.removeListener(IPC.speakersStatus, handler);
+  },
+  repair: (command) => ipcRenderer.invoke(IPC.repair, command) as Promise<RepairResult>,
+  onRepair: (listener) => {
+    const handler = (_: unknown, status: RepairStatus) => listener(status);
+    ipcRenderer.on(IPC.repairStatus, handler);
+    return () => void ipcRenderer.removeListener(IPC.repairStatus, handler);
   },
   summary: (command) => ipcRenderer.invoke(IPC.summary, command) as Promise<SummaryResult>,
   onSummary: (listener) => {

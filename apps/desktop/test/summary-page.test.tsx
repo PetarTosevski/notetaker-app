@@ -136,4 +136,32 @@ describe("a session's page", () => {
     expect(steps.getByText("1 of 2 named")).toBeTruthy();
     expect(steps.getByRole("button", { name: "Summary: done" })).toBeTruthy();
   });
+
+  it("shows the repaired text, marks lines with other words, and the text as heard on request", () => {
+    const repair = { sessionId: "ses_1", model: "m", createdAt: 9, lines: [{ id: "seg_1", text: "Го отворам ковчегот!" }, { id: "seg_2", text: "Наоѓаш сребрен клуч." }, { id: "seg_3", text: "Одиме кон Мочуриштето, anyway." }] };
+    open({ repair });
+    fireEvent.click(tab(/Transcript/));
+    expect(shownLines()).toEqual(["Добредојдовте назад.", "Го отворам ковчегот!", "Наоѓаш сребрен клуч.", "Одиме кон Мочуриштето, anyway."]);
+    // Only the last one says other words; the others got punctuation at most.
+    expect([...pane("pane-transcript").querySelectorAll(".line.reworded .text")].map((e) => e.textContent)).toEqual(["Одиме кон Мочуриштето, anyway."]);
+    expect(screen.getByText(/1 of 4 lines have other words/)).toBeTruthy();
+    expect(pane("pane-transcript").querySelector(".line.reworded .text")!.getAttribute("title")).toBe("Heard: Одиме кон мочуриштето.");
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show the text as it was heard" }));
+    expect(shownLines()).toEqual(segments.map((s) => s.text));
+  });
+
+  it("offers the repair with a key, and says what it needs without one", async () => {
+    const asked: unknown[] = [];
+    open({}, { repair: async (c) => (asked.push(c), { ok: true, status: { sessionId: "ses_1", state: "ready", progress: 0 } }) });
+    expect(screen.getByText(/Add a Claude API key in Settings to have mis-heard words corrected/)).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "Show the text as it was heard" })).toBeNull();
+    cleanup();
+
+    window.notetaker = stubBridge({ repair: async (c) => (asked.push(c), { ok: true, status: { sessionId: "ses_1", state: "ready", progress: 0 } }) });
+    render(<SummaryPage state={state()} settings={{ claudeKeySet: true, secretsAvailable: true, systemAudio: false, micProcessing: true, profiles: [], integrations: [], deliveries: [] } as never} canRetry={false} onRetrySummary={() => undefined} onTranscribed={() => undefined} />);
+    fireEvent.click(tab(/Transcript/));
+    fireEvent.click(await screen.findByRole("button", { name: "Repair mis-heard words" }));
+    expect(asked.at(-1)).toEqual({ type: "repair.start", sessionId: "ses_1" });
+  });
 });

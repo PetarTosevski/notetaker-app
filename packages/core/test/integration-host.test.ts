@@ -54,6 +54,18 @@ describe("IntegrationHost.send", () => {
     summary: { sessionId: "ses_1", overview: "Done.", sections: [], createdAt: 10 },
   };
 
+  it("sends a repaired transcript as it reads with the corrections", async () => {
+    const integration = new FakeIntegration();
+    const { host } = setup([integration]);
+    const first = record.segments[0]!;
+    await host.send("fake", { ...record, repair: { sessionId: record.session.id, lines: [{ id: first.id, text: "Поправен прв ред." }], model: "m", createdAt: 1 } });
+    await host.pump();
+    await host.flushed();
+    const lines = integration.received.flatMap((d) => (d.kind === "segments" ? d.segments : []));
+    expect(lines[0]).toMatchObject({ id: first.id, seq: first.seq, text: "Поправен прв ред." });
+    expect(lines.slice(1).map((l) => l.text)).toEqual(record.segments.slice(1).map((s) => s.text));
+  });
+
   it("sends a finished session with speaker names, and again under new keys", async () => {
     const integration = new FakeIntegration();
     const { host, clock, errors } = setup([integration]);

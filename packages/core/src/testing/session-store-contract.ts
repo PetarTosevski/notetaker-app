@@ -45,6 +45,8 @@ export function describeSessionStoreContract(name: string, fixture: SessionStore
       await store.putNotes({ sessionId: "ses_a", version: 2, coversThroughSeq: 1, sections: [], createdAt: 300 });
       await store.putSummary({ sessionId: "ses_a", overview: "Done.", sections: [], createdAt: 400 });
       await store.putSpeakers({ sessionId: "ses_a", expected: 2, turns: [{ channel: "mic", startMs: 0, endMs: 900, speaker: 1 }], renames: [], createdAt: 450 });
+      await store.putRepair({ sessionId: "ses_a", lines: [{ id: "x", text: "first try" }], model: "m", createdAt: 460 });
+      await store.putRepair({ sessionId: "ses_a", lines: [{ id: "ses_a_seg_1", text: "Line one" }], model: "m", createdAt: 470 });
       await store.putSession(contractSession("ses_a", 100, { status: "done", endedAt: 500 }));
 
       const record = SessionRecord.parse(await store.get("ses_a"));
@@ -53,6 +55,9 @@ export function describeSessionStoreContract(name: string, fixture: SessionStore
       expect(record.notes?.version).toBe(2);
       expect(record.summary?.overview).toBe("Done.");
       expect(record.speakers).toMatchObject({ expected: 2, turns: [{ speaker: 1 }] });
+      // The corrected reading is kept next to the lines, which stay as heard.
+      expect(record.repair).toEqual({ sessionId: "ses_a", lines: [{ id: "ses_a_seg_1", text: "Line one" }], model: "m", createdAt: 470 });
+      expect(record.segments.map((s) => s.text)).toEqual(["Line 0", "Line 1"]);
     });
 
     it("replaces a transcript as a whole, without the notes and summary that cite it", async () => {
@@ -63,6 +68,7 @@ export function describeSessionStoreContract(name: string, fixture: SessionStore
       await store.putNotes({ sessionId: "ses_r", version: 1, coversThroughSeq: 1, sections: [], createdAt: 200 });
       await store.putSummary({ sessionId: "ses_r", overview: "Old.", sections: [], createdAt: 400 });
       await store.putSpeakers({ sessionId: "ses_r", turns: [{ channel: "mic", startMs: 0, endMs: 900, speaker: 1 }], renames: [], createdAt: 450 });
+      await store.putRepair({ sessionId: "ses_r", lines: [{ id: "ses_r_seg_0", text: "Old fix" }], model: "m", createdAt: 460 });
       expect((await store.get("ses_r"))?.revision).toBeUndefined();
 
       const next = { ...seg("ses_r", 0), id: "ses_r_t2_seg_0", text: "Better" };
@@ -72,6 +78,7 @@ export function describeSessionStoreContract(name: string, fixture: SessionStore
       expect(record.segments).toHaveLength(1);
       expect(record.summary).toBeUndefined();
       expect(record.notes).toBeUndefined();
+      expect(record.repair).toBeUndefined();
 
       // Later writes belong to the new transcript.
       await store.appendSegment(seg("ses_r", 1));

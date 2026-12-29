@@ -141,6 +141,16 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   kept short: they end at pauses found in the audio (Whisper's segments also
   break mid-word) and after 8 s. sherpa-onnx runs in an Electron
   utility process.
+  Built for repair (2026-12-29, mnt-2b1.21, after the user judged the local
+  text of a real game far too poor): `repairTranscript` (core) sends the
+  transcript to a `TranscriptRepairer` 80 lines at a time, each with the 12
+  lines before it as heard, so stretches are independent and resumable
+  (`repair.jsonl`). The result is a `TranscriptRepair`: corrected text by
+  line id, stored next to the transcript, which is never edited (rule 8).
+  `acceptedRepairs` takes only lines of the stretch, once each, and refuses
+  text much longer or shorter than what was heard. `repairedSegments` gives
+  the corrected reading to the summary, the Markdown export and
+  `IntegrationHost.send`. Not yet measured on a real game.
   Built for names and summaries (2026-12-24, mnt-2b1.5, mnt-2b1.6):
   `summarizeRecording` (core) asks a `RecordingSummarizer` for an outline of
   the full transcript, then for each chapter from its own lines, then for the

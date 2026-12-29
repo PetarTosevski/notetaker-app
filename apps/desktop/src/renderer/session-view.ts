@@ -131,3 +131,13 @@ export function sessionSteps(i: StepsInput): Step[] {
             : { key: "summary", title: "Summary", state: "todo", note: "Not started" };
   return [transcript, speakers, names, summary];
 }
+
+const words = (text: string) => text.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w !== "");
+
+/** Whether a corrected line says other words than the line as it was heard,
+ *  or only got punctuation and capital letters. */
+export function wordsChanged(heard: string, corrected: string): boolean {
+  const a = words(heard);
+  const b = words(corrected);
+  return a.length !== b.length || a.some((w, i) => w !== b[i]);
+}

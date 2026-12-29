@@ -15,6 +15,7 @@ export * from "./export.js";
 export * from "./recording-transcription.js";
 export * from "./speakers.js";
 export * from "./recording-summary.js";
+export * from "./transcript-repair.js";
 export * from "./activity.js";
 export * from "./forgotten.js";
 export * from "./voice-match.js";

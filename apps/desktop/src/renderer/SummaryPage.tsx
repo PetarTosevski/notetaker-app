@@ -10,7 +10,8 @@ import { SpeakersPanel } from "./SpeakersPanel.js";
 import { Chapters } from "./Chapters.js";
 import { SharePanel } from "./SharePanel.js";
 import { SummaryPanel } from "./SummaryPanel.js";
-import { chaptersOf, chapterTalkers, sessionSteps, speakerLabel, talkers, voiceClass, type StepKey } from "./session-view.js";
+import { RepairPanel } from "./RepairPanel.js";
+import { chaptersOf, chapterTalkers, sessionSteps, speakerLabel, talkers, voiceClass, wordsChanged, type StepKey } from "./session-view.js";
 import { TranscriptionPanel } from "./TranscriptionPanel.js";
 import { errorCopy } from "./errors.js";
 import { durationMs, formatDuration, statusLabel } from "./sessions.js";
@@ -75,9 +76,14 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
   const [chosenTab, setTab] = useState<Tab>();
   /** The speaker whose lines are shown alone. */
   const [only, setOnly] = useState<number>();
+  /** Show the lines as they were heard, not as they were corrected. */
+  const [asHeard, setAsHeard] = useState(false);
+  const corrected = useMemo(() => new Map(state.repair?.lines.map((l) => [l.id, l.text])), [state.repair]);
+  const rewordedCount = useMemo(() => segments.filter((s) => corrected.has(s.id) && wordsChanged(s.text, corrected.get(s.id)!)).length, [segments, corrected]);
   useEffect(() => {
     setTab(undefined);
     setOnly(undefined);
+    setAsHeard(false);
   }, [session?.id]);
   const playing = player.now && lineAt(segments, player.now.channel, player.now.ms);
   if (!session) return null;
@@ -234,6 +240,17 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
             {segments.length > 0 && player.available && (
               <TranscriptionPanel key={session.id} again sessionId={session.id} startedAt={session.startedAt ?? session.createdAt} onPlay={(at) => player.playFrom("mic", at)} onDone={onTranscribed} />
             )}
+            {segments.length > 0 && <RepairPanel key={`repair-${session.id}`} sessionId={session.id} keySet={settings?.claudeKeySet ?? false} onDone={onTranscribed} />}
+            {state.repair && (
+              <p className="repair-note">
+                <label>
+                  <input type="checkbox" checked={asHeard} onChange={(e) => setAsHeard(e.target.checked)} /> Show the text as it was heard
+                </label>
+                <span className="muted small">
+                  Corrected by Claude: {rewordedCount} of {segments.length} lines have other words (marked), {corrected.size - rewordedCount} only got punctuation.
+                </span>
+              </p>
+            )}
             {person && (
               <div className="speaker-page">
                 <p>
@@ -280,8 +297,10 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
                   const who = speaker === undefined ? channelLabel(s.channel) : { label: speakerLabel(speaker, names), className: voiceClass(speaker) };
                   // The name is shown when the speaker changes.
                   const same = speaker !== undefined && i > 0 && voices[i - 1] === speaker;
+                  const fixed = corrected.get(s.id);
+                  const reworded = fixed !== undefined && wordsChanged(s.text, fixed);
                   return (
-                    <p key={s.id} id={`line-${s.id}`} className={`line ${playing === s ? "playing" : ""}`}>
+                    <p key={s.id} id={`line-${s.id}`} className={`line ${playing === s ? "playing" : ""} ${reworded ? "reworded" : ""}`}>
                       {player.available ? (
                         <button className="time" aria-label={`Play from ${formatOffset(s.startMs)}`} onClick={() => player.playFrom(s.channel, s.startMs)}>
                           {formatOffset(s.startMs)}
@@ -290,7 +309,9 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
                         <time>{formatOffset(s.startMs)}</time>
                       )}
                       <span className={`who ${who.className}`}>{same ? "" : who.label}</span>
-                      <span className="text">{s.text}</span>
+                      <span className="text" title={reworded ? (asHeard ? `Corrected: ${fixed}` : `Heard: ${s.text}`) : undefined}>
+                        {asHeard ? s.text : (fixed ?? s.text)}
+                      </span>
                     </p>
                   );
                 })}

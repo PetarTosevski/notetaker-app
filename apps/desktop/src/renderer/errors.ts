@@ -31,6 +31,8 @@ const COPY: Partial<Record<NotetakerErrorCode, string>> = {
   SUMMARY_FAILED: "The notes couldn't be updated just now. They'll be retried; the transcript is safe.",
   SUMMARY_KEY_INVALID: "Claude rejected the API key. Check it in Settings.",
   SUMMARY_UNAVAILABLE: "Notes are off. Add a Claude API key in Settings to get notes and a summary.",
+  REPAIR_FAILED: "The repair stopped because of an error. What is done so far is kept; continue to try again.",
+  REPAIR_BUSY: "Another transcript is being repaired. Wait for it, or stop it first.",
   SUMMARY_BUSY: "Another summary is being written. Wait for it, or stop it first.",
   SPEAKERS_MISSING: "Find the speakers first.",
   SUMMARY_PROFILE_UNKNOWN: "That notes profile doesn't exist.",

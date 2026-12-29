@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { errorCode, NotetakerError, speakerLabels, spokenLines, summarizeRecording, type Clock, type ProfileRegistry, type RecordingSummarizer, type SessionStore } from "@notetaker/core";
+import { errorCode, NotetakerError, repairedSegments, speakerLabels, spokenLines, summarizeRecording, type Clock, type ProfileRegistry, type RecordingSummarizer, type SessionStore } from "@notetaker/core";
 import { SummaryCommand, type SessionRecord, type SummaryStatus } from "@notetaker/protocol";
 import type { SummaryResult } from "../shared/bridge.js";
 import { summaryLog } from "./work-log.js";
@@ -107,7 +107,9 @@ export class SummaryService {
   }
 
   private async run(job: Job, record: SessionRecord, summarizer: RecordingSummarizer): Promise<void> {
-    const { session, segments, speakers, summary } = record;
+    const { session, speakers, summary } = record;
+    // Summarized as it reads with the corrections, when there are any.
+    const segments = repairedSegments(record.segments, record.repair);
     const lines = spokenLines(segments, speakerLabels(segments, speakers));
     // `after`: writing it again must not just return the finished steps.
     const input = createHash("sha256").update(JSON.stringify({ lines: lines.map((l) => [l.id, l.who, l.text]), after: summary?.createdAt ?? null })).digest("hex");

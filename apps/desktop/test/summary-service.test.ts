@@ -63,6 +63,21 @@ describe("SummaryService", () => {
     expect(published.at(-1)).toMatchObject({ state: "done" });
   });
 
+  it("summarizes the transcript as it reads with the corrections", async () => {
+    const texts: string[] = [];
+    const s = new Scripted();
+    const outline = s.outline.bind(s);
+    s.outline = async (request) => {
+      texts.push(...request.lines.map((l) => l.text));
+      return outline(request);
+    };
+    const { service, store } = await setup(async () => s);
+    await store.putRepair({ sessionId: "ses_1", lines: [{ id: "g1", text: "поправен" }], model: "m", createdAt: 1 });
+    await service.handle(start);
+    await service.idle();
+    expect(texts).toEqual(["t0", "поправен", "t2", "t3"]);
+  });
+
   it("doesn't start while the transcript is made again", async () => {
     const { service } = await setup(async () => new Scripted(), { isTranscribing: (id) => id === "ses_1" });
     expect(await service.handle(start)).toMatchObject({ ok: false, code: "TRANSCRIPTION_BUSY" });

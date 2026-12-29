@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chaptersOf, chapterTalkers, sessionSteps, talkers, type StepsInput } from "../src/renderer/session-view.js";
+import { chaptersOf, chapterTalkers, sessionSteps, talkers, wordsChanged, type StepsInput } from "../src/renderer/session-view.js";
 
 const line = (seq: number, seconds: number) => ({ seq, startMs: seq * 10_000, endMs: seq * 10_000 + seconds * 1000 });
 // Six lines: Ана 30 s, speaker 2 15 s, speaker 3 1 s, one line without a speaker.
@@ -76,5 +76,14 @@ describe("sessionSteps", () => {
 
   it("says where a stopped step is", () => {
     expect(sessionSteps({ ...nothing, transcription: { state: "partial", progress: 0.5 } })[0]).toMatchObject({ state: "todo", note: "Stopped at 50%" });
+  });
+});
+
+describe("wordsChanged", () => {
+  it("tells other words from punctuation and capital letters", () => {
+    expect(wordsChanged("бараф во академска", "Барав во Академска.")).toBe(true);
+    expect(wordsChanged("барав во академска да", "Барав во Академска, да...")).toBe(false);
+    expect(wordsChanged("хуман биинг anymore", "human being anymore")).toBe(true);
+    expect(wordsChanged("лајтновелзот", "light novels-от")).toBe(true);
   });
 });

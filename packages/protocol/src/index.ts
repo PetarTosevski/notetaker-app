@@ -217,6 +217,19 @@ export const SessionSpeakers = z.object({
 });
 export type SessionSpeakers = z.infer<typeof SessionSpeakers>;
 
+/** A corrected reading of a transcript: mis-heard words put right from the
+ *  context. A derived view (rule 8): the transcript's lines stay as they
+ *  were heard, and this can be made again or left out. */
+export const TranscriptRepair = z.object({
+  sessionId: Id,
+  /** Only the lines that read differently, by the line's id. */
+  lines: z.array(z.object({ id: Id, text: z.string().min(1) })),
+  /** The model that wrote it. */
+  model: z.string().min(1).max(80),
+  createdAt: EpochMs,
+});
+export type TranscriptRepair = z.infer<typeof TranscriptRepair>;
+
 /** Everything kept about one session: what a stored session file holds
  *  and what a past-session view shows. The stored files carry
  *  schemaVersion (rule D2); this is their current, validated shape. */
@@ -230,6 +243,7 @@ export const SessionRecord = z.object({
   notes: NotesUpdate.optional(),
   summary: Summary.optional(),
   speakers: SessionSpeakers.optional(),
+  repair: TranscriptRepair.optional(),
 });
 export type SessionRecord = z.infer<typeof SessionRecord>;
 
@@ -564,6 +578,22 @@ export const SummaryLogStep = z.discriminatedUnion("step", [
 ]);
 export type SummaryLogStep = z.infer<typeof SummaryLogStep>;
 
+/** repair.jsonl in a session's folder: the stretches of the transcript that
+ *  were read so far, so a stopped repair goes on without paying for them
+ *  again (rule D2). */
+export const RepairLogHeader = z.object({
+  schemaVersion: z.literal(1),
+  model: z.string().min(1).max(80),
+  /** Fingerprint of the transcript, the names and the way it is cut up. */
+  input: z.string().min(1).max(128),
+});
+export const RepairLogStep = z.object({
+  /** Which stretch, counted from 0. */
+  index: z.number().int().nonnegative(),
+  lines: TranscriptRepair.shape.lines,
+});
+export type RepairLogStep = z.infer<typeof RepairLogStep>;
+
 /** A person whose voice the user asked to remember. The embedding identifies
  *  them: it stays on this laptop, and is deleted when they are forgotten. */
 export const KnownPerson = z.object({
@@ -602,6 +632,25 @@ export const SummaryCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("summary.stop"), sessionId: Id }),
 ]);
 export type SummaryCommand = z.infer<typeof SummaryCommand>;
+
+export const RepairStatus = z.object({
+  sessionId: Id,
+  /** none: no transcript; ready: can start; partial: can continue. */
+  state: z.enum(["none", "ready", "partial", "running", "done"]),
+  progress: z.number().min(0).max(1).default(0),
+  /** How many lines read differently, once it is done. */
+  changed: z.number().int().nonnegative().optional(),
+  lastError: z.string().optional(),
+});
+export type RepairStatus = z.infer<typeof RepairStatus>;
+
+export const RepairCommand = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("repair.status"), sessionId: Id }),
+  /** Start or continue; on a repaired session, make it again. */
+  z.object({ type: z.literal("repair.start"), sessionId: Id }),
+  z.object({ type: z.literal("repair.stop"), sessionId: Id }),
+]);
+export type RepairCommand = z.infer<typeof RepairCommand>;
 
 /** Transcribing a stored recording, as the desktop UI shows it. */
 export const TranscriptionStatus = z.object({
