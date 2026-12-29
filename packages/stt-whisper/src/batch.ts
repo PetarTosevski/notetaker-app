@@ -9,6 +9,19 @@ import { encodeWav } from "./wav.js";
 const MAX_LINE_MS = 8_000;
 const SENTENCE_END = /[.!?…]["'”“»)]*$/;
 
+/** A clip this long with this little text, while people are audibly
+ *  talking, lost its speech: in a real 4-hour game such clips came back as
+ *  "..." or one short line, and each half heard alone gave the text
+ *  (2026-12-29, mnt-2b1.19). */
+const THIN_FROM_MS = 15_000;
+const THIN_CHARS_PER_SECOND = 4;
+/** Share of 20 ms frames that are louder than a quiet room. The clips that
+ *  were only quiet had 0.11 to 0.13; the ones with lost speech 0.5 and up. */
+const TALKING_SHARE = 0.3;
+const LOUD_RMS = 300;
+/** The halves replace the whole only when they say clearly more. */
+const WORTH_CHARS = 20;
+
 /** Transcribes finished recordings over whisper.cpp. */
 export class WhisperBatchTranscriber implements BatchTranscriber {
   readonly id = "whisper-local";
@@ -18,6 +31,21 @@ export class WhisperBatchTranscriber implements BatchTranscriber {
   ) {}
 
   async transcribe(clip: BatchClip): Promise<ClipLine[]> {
+    const whole = await this.hear(clip);
+    const durationMs = (clip.samples.length / BATCH_SAMPLE_RATE) * 1000;
+    const thin = durationMs >= THIN_FROM_MS && chars(whole) < (THIN_CHARS_PER_SECOND * durationMs) / 1000;
+    if (!thin || talkingShare(clip.samples) < TALKING_SHARE) return whole;
+    // Whisper can lose a whole window over how it starts; each half starts
+    // somewhere else. Cut at a pause, so no word is split.
+    const at = splitAt(clip.samples);
+    const atMs = Math.round((at / BATCH_SAMPLE_RATE) * 1000);
+    const first = await this.hear({ ...clip, samples: clip.samples.subarray(0, at) });
+    const second = await this.hear({ ...clip, samples: clip.samples.subarray(at) });
+    const halves = [...first, ...second.map((l) => ({ ...l, startMs: l.startMs + atMs, endMs: l.endMs + atMs }))];
+    return chars(halves) >= chars(whole) + WORTH_CHARS ? halves : whole;
+  }
+
+  private async hear(clip: BatchClip): Promise<ClipLine[]> {
     const durationMs = Math.floor((clip.samples.length / BATCH_SAMPLE_RATE) * 1000);
     // Only names go in as a prompt, never the text before the clip: with it,
     // and with a shortened window, one clip in seven of a real 4-hour game
@@ -35,6 +63,33 @@ export class WhisperBatchTranscriber implements BatchTranscriber {
     }
     return toLines(pieces, findPauses(clip.samples), durationMs).map((l) => ({ ...l, ...language }));
   }
+}
+
+const chars = (lines: readonly ClipLine[]) => lines.reduce((n, l) => n + l.text.replace(/[\s.…]/g, "").length, 0);
+
+/** How much of the clip somebody is audibly talking, 0..1. */
+function talkingShare(samples: Int16Array): number {
+  const size = BATCH_SAMPLE_RATE / 50;
+  let loud = 0;
+  let frames = 0;
+  for (let i = 0; i + size <= samples.length; i += size) {
+    let sum = 0;
+    for (let j = i; j < i + size; j++) sum += samples[j]! * samples[j]!;
+    frames += 1;
+    if (Math.sqrt(sum / size) > LOUD_RMS) loud += 1;
+  }
+  return frames === 0 ? 0 : loud / frames;
+}
+
+/** The sample to cut a clip in two at: the pause closest to the middle
+ *  within its middle third, else the middle itself. */
+function splitAt(samples: Int16Array): number {
+  const durationMs = (samples.length / BATCH_SAMPLE_RATE) * 1000;
+  const middles = findPauses(samples)
+    .map((p) => (p.startMs + p.endMs) / 2)
+    .filter((ms) => ms >= durationMs / 3 && ms <= (2 * durationMs) / 3)
+    .sort((a, b) => Math.abs(a - durationMs / 2) - Math.abs(b - durationMs / 2));
+  return Math.round(((middles[0] ?? durationMs / 2) * BATCH_SAMPLE_RATE) / 1000);
 }
 
 export interface Pause {

@@ -62,4 +62,43 @@ describe("WhisperBatchTranscriber", () => {
   it("returns nothing when nothing was said", async () => {
     expect(await new WhisperBatchTranscriber(new FakeTranscriber([{ text: "" }])).transcribe({ samples: tone(1_000), languages: [] })).toEqual([]);
   });
+
+  describe("a long clip with talking in it that came back nearly empty", () => {
+    // 9 s of talk, a pause of 1 s, 10 s of talk.
+    const talk = Int16Array.from([...tone(9_000), ...quiet(1_000), ...tone(10_000)]);
+    const hear = (replies: ConstructorParameters<typeof FakeTranscriber>[0]) => {
+      const fake = new FakeTranscriber(replies);
+      return { fake, lines: new WhisperBatchTranscriber(fake).transcribe({ samples: talk, languages: ["mk"], glossary: ["Ана"] }) };
+    };
+
+    it("is heard again as two halves cut at the pause, each at its own time", async () => {
+      const { fake, lines } = hear([{ text: "..." }, { text: "првата половина од она што се рече" }, { text: "и втората половина по паузата" }]);
+      expect(await lines).toEqual([
+        { text: "првата половина од она што се рече", startMs: 0, endMs: 9_495, language: "mk" },
+        { text: "и втората половина по паузата", startMs: 9_495, endMs: 20_000, language: "mk" },
+      ]);
+      expect(fake.requests.map((r) => r.durationMs)).toEqual([20_000, 9_495, 10_505]);
+      expect(fake.requests.every((r) => r.prompt === "Ана." && r.language === "mk")).toBe(true);
+    });
+
+    it("keeps the first result when the halves say no more", async () => {
+      const { lines } = hear([{ text: "само малку" }, { text: "..." }, { text: "малку" }]);
+      expect((await lines).map((l) => l.text)).toEqual(["само малку"]);
+    });
+
+    it("is heard once when it has enough text, is short, or is a quiet room", async () => {
+      const enough = hear([{ text: "а".repeat(80) }]);
+      await enough.lines;
+      expect(enough.fake.requests).toHaveLength(1);
+
+      const short = new FakeTranscriber([{ text: "..." }]);
+      await new WhisperBatchTranscriber(short).transcribe({ samples: tone(14_000), languages: ["mk"] });
+      expect(short.requests).toHaveLength(1);
+
+      // Somebody coughs for a second in 20 quiet ones.
+      const room = new FakeTranscriber([{ text: "..." }]);
+      await new WhisperBatchTranscriber(room).transcribe({ samples: Int16Array.from([...tone(19_000, 0.002), ...tone(1_000)]), languages: ["mk"] });
+      expect(room.requests).toHaveLength(1);
+    });
+  });
 });

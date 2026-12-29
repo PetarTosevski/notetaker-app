@@ -125,6 +125,12 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   Arc 140T: 3 h 26 min, 0.84x real time. Against the transcript from before
   the lost-speech fix (mnt-2b1.17): clips under 4 characters per second 86
   -> 8 of 613, empty clips 26 -> 0, 21% more text.
+  Of those 8, the 6 with people audibly talking had lost their speech too
+  (a start 2 s earlier or a cut in two gave normal text). Since 2026-12-29
+  (mnt-2b1.19) `WhisperBatchTranscriber` hears such a clip again as two
+  halves cut at a pause and keeps them when they say more: 5 of the 6 came
+  back with 123 to 254 characters, one stayed "...". Two clips where a word
+  loops in the middle are as they were.
   Built for speakers (2026-12-24, mnt-2b1.4): `analyzeVoices` (core) finds
   the voices in 10-minute blocks through a `VoiceAnalyzer`, and `linkVoices`
   matches them across blocks to the number of people the user gives. Only
