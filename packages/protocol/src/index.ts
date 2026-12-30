@@ -807,8 +807,10 @@ export type ApiClientView = z.infer<typeof ApiClientView>;
 /** A Claude API key as typed by the user (never sent back out). */
 export const ClaudeApiKey = z.string().trim().regex(/^sk-ant-[A-Za-z0-9_-]{20,200}$/, "Claude API key");
 
-/** A Soniox API key as typed by the user (never sent back out). */
-export const SonioxApiKey = z.string().trim().regex(/^[A-Za-z0-9_-]{16,200}$/, "Soniox API key");
+/** A Soniox API key as typed by the user (never sent back out). Soniox
+ *  doesn't document its shape, so this only asks for what an HTTP header
+ *  can carry: visible ASCII, no spaces. Soniox itself says if it is right. */
+export const SonioxApiKey = z.string().trim().regex(/^[\x21-\x7E]{16,400}$/, "Soniox API key");
 
 /** Settings requests from the desktop UI to its main process (IPC). */
 export const SettingsCommand = z.discriminatedUnion("type", [

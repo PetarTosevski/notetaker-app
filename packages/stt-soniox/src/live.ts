@@ -20,7 +20,7 @@ export interface LiveSocketEvents {
   /** Closed, by either side or by a failure. Called once. */
   close(): void;
 }
-export type LiveConnect = (url: string, protocols: string[], events: LiveSocketEvents) => LiveSocket;
+export type LiveConnect = (url: string, protocols: string[], events: LiveSocketEvents, headers?: Record<string, string>) => LiveSocket;
 
 export interface SonioxLiveOptions {
   apiKey: string;
@@ -195,7 +195,9 @@ class LiveStream implements SttStream {
     this.connections.add(c);
     const connect = this.o.connect ?? webSocket;
     // The key goes with the connection, not in a message (required from 2027-01-15).
-    c.socket = connect(this.o.url ?? SONIOX_LIVE_URL, ["soniox-api-key", this.o.apiKey], {
+    // A subprotocol can't carry every character; such a key goes in a header.
+    const plain = /^[A-Za-z0-9_-]+$/.test(this.o.apiKey);
+    c.socket = connect(this.o.url ?? SONIOX_LIVE_URL, plain ? ["soniox-api-key", this.o.apiKey] : [], {
       open: () => {
         if (c.state !== "connecting") return;
         c.state = "open";
@@ -216,7 +218,7 @@ class LiveStream implements SttStream {
       },
       message: (text) => this.heard(c, text),
       close: () => this.gone(c),
-    });
+    }, plain ? undefined : { Authorization: `Bearer ${this.o.apiKey}` });
     return c;
   }
 
@@ -373,8 +375,9 @@ class LiveStream implements SttStream {
 }
 
 /** The platform's WebSocket (Node 22+, Electron's main process). */
-const webSocket: LiveConnect = (url, protocols, events) => {
-  const socket = new WebSocket(url, protocols);
+const webSocket: LiveConnect = (url, protocols, events, headers) => {
+  // Node's WebSocket takes headers in an options object; the type doesn't say so.
+  const socket = headers ? new WebSocket(url, { headers } as unknown as string[]) : new WebSocket(url, protocols);
   socket.binaryType = "arraybuffer";
   let over = false;
   const close = () => {

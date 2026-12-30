@@ -89,6 +89,8 @@ describe("SettingsService", () => {
     expect(JSON.stringify(saved)).not.toContain("0123456789abcdef");
     expect(await secrets.sonioxKey()).toBe("0123456789abcdefABCDEF_-xyz");
     expect(await service.handle({ type: "settings.setSonioxKey", key: "too short" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    // Its shape isn't documented: anything a header can carry is taken.
+    expect(await service.handle({ type: "settings.setSonioxKey", key: "abc.DEF/ghi+jkl=mno:pqr" })).toMatchObject({ ok: true });
     expect(await service.handle({ type: "settings.clearSonioxKey" })).toMatchObject({ ok: true, settings: { sonioxKeySet: false } });
     expect(await secrets.sonioxKey()).toBeUndefined();
     const { service: bare } = setup(false);

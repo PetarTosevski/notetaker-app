@@ -10,6 +10,7 @@ const tok = (text: string, start_ms: number, end_ms: number, is_final = true, la
 interface Fake {
   url: string;
   protocols: string[];
+  headers: Record<string, string> | undefined;
   events: LiveSocketEvents;
   /** Text messages it got, parsed; "" is the end of the stream. */
   texts: unknown[];
@@ -21,7 +22,7 @@ interface Fake {
 
 /** A stand-in for Soniox's live service. `answer` is called for every text
  *  message a connection gets. */
-function service(o: { answer?: (c: Fake, message: unknown) => void; refuse?: number; neverOpens?: boolean } = {}) {
+function service(o: { answer?: (c: Fake, message: unknown) => void; refuse?: number; neverOpens?: boolean; apiKey?: string } = {}) {
   const connections: Fake[] = [];
   const idle: (() => void)[] = [];
   const timers: (() => void)[] = [];
@@ -33,12 +34,13 @@ function service(o: { answer?: (c: Fake, message: unknown) => void; refuse?: num
       else if ((message as { type?: string }).type === "finalize") c.say({ tokens: [tok("Добар", 200, 500), tok(" ден", 500, 900), tok(".", 900, 910), tok("<fin>", 0, 0)] });
     });
   const engine = new SonioxLiveEngine({
-    apiKey: "key-1",
+    apiKey: o.apiKey ?? "key-1",
     glossary: ["Никта"],
-    connect: (url, protocols, events) => {
+    connect: (url, protocols, events, headers) => {
       const c: Fake = {
         url,
         protocols,
+        headers,
         events,
         texts: [],
         audioBytes: 0,
@@ -100,6 +102,16 @@ describe("SonioxLiveEngine", () => {
     expect(c!.texts[0]).toEqual({ model: "stt-rt-v6", audio_format: "pcm_s16le", sample_rate: 16_000, num_channels: 1, language_hints: ["mk", "en"], enable_language_identification: true, enable_endpoint_detection: true, context: { terms: ["Никта"] } });
     expect(JSON.stringify(c!.texts)).not.toContain("key-1");
     expect(c!.audioBytes).toBe(3 * 1_600 * 2);
+    await stream.close();
+  });
+
+  it("sends a key that a subprotocol can't carry in a header instead", async () => {
+    const s = service({ apiKey: "key/with+odd=chars" });
+    const stream = await s.open();
+    stream.push(frame(100));
+    await tick();
+    expect(s.connections[0]).toMatchObject({ protocols: [], headers: { Authorization: "Bearer key/with+odd=chars" } });
+    expect(JSON.stringify(s.connections[0]!.texts)).not.toContain("odd");
     await stream.close();
   });
 
