@@ -57,6 +57,12 @@ const CONNECT_COPY: Partial<Record<NotetakerErrorCode, string>> = {
   SECRETS_UNAVAILABLE: "This computer can't store secrets securely, so the connection wasn't saved.",
 };
 
+/** A key that was typed in Settings and refused, by where it was typed. */
+export function keyErrorCopy(code: string): string {
+  if (code === "STT_KEY_INVALID") return "Soniox doesn't know this key, so it wasn't saved. Copy it again from console.soniox.com, all of it.";
+  return errorCopy(code);
+}
+
 export function connectErrorCopy(code: string): string {
   return CONNECT_COPY[code as NotetakerErrorCode] ?? errorCopy(code);
 }

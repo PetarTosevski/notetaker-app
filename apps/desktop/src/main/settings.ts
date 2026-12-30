@@ -1,5 +1,5 @@
 import { SettingsCommand, type ApiClientView, type DeliveryView, type SettingsView } from "@notetaker/protocol";
-import { NotetakerError, type ProfileRegistry } from "@notetaker/core";
+import { errorCode, NotetakerError, type ProfileRegistry } from "@notetaker/core";
 import type { SettingsResult } from "../shared/bridge.js";
 import type { PushConnections } from "./push-connections.js";
 import type { SecretStore } from "./secrets.js";
@@ -16,6 +16,9 @@ export interface LocalApiControl {
 type Theme = SettingsView["theme"];
 
 export interface SettingsOptions {
+  /** Asks Soniox about a key before it is saved: rejects with
+   *  STT_KEY_INVALID when Soniox doesn't know it. */
+  checkSonioxKey?: (key: string) => Promise<void>;
   capture?: { systemAudio: boolean; micProcessing: boolean };
   /** Installed integrations, for the share choice. */
   integrations?: () => { id: string; title: string }[];
@@ -57,6 +60,13 @@ export class SettingsService {
         await this.secrets.clearClaudeKey();
         break;
       case "settings.setSonioxKey":
+        // A badly copied key is caught here, not in the middle of a recording.
+        // When Soniox can't be asked (offline), the key is saved unchecked.
+        try {
+          await this.options.checkSonioxKey?.(cmd.key);
+        } catch (e) {
+          if (errorCode(e) === "STT_KEY_INVALID") return failure(new NotetakerError("STT_KEY_INVALID"));
+        }
         if (!(await this.secrets.setSonioxKey(cmd.key))) return failure(new NotetakerError("SECRETS_UNAVAILABLE"));
         break;
       case "settings.clearSonioxKey":

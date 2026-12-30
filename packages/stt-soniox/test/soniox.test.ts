@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { errorCode } from "@notetaker/core";
 import { describeBatchTranscriberContract, describeJobTranscriberContract } from "@notetaker/core/testing";
-import { SonioxBatchTranscriber, SonioxJobTranscriber, toLines, toSpeakerLines, wav } from "../src/index.js";
+import { checkSonioxKey, SonioxBatchTranscriber, SonioxJobTranscriber, toLines, toSpeakerLines, wav } from "../src/index.js";
 
 const speech = Int16Array.from({ length: 16_000 * 5 }, (_, i) => Math.round(Math.sin(i / 10) * 8_000));
 const t = (text: string, start_ms: number, end_ms: number, speaker = "1", language = "mk") => ({ text, start_ms, end_ms, speaker, language });
@@ -44,6 +44,30 @@ describeBatchTranscriberContract("soniox", {
   make: () => service().make(),
   makeFailing: () => service({ fail: { "POST /v1/files": { status: 500 } } }).make(),
   speech,
+});
+
+describe("checkSonioxKey", () => {
+  const answering = (status: number) => {
+    const seen: { url: string; method: string | undefined; auth: string | null; body: unknown }[] = [];
+    const fake = (async (url: string | URL | Request, init?: RequestInit) => {
+      seen.push({ url: typeof url === "string" ? url : url instanceof URL ? url.href : url.url, method: init?.method, auth: new Headers(init?.headers).get("authorization"), body: init?.body });
+      return new Response(status === 200 ? JSON.stringify({ files: [] }) : JSON.stringify({ error_type: "x" }), { status });
+    }) as typeof fetch;
+    return { fake, seen };
+  };
+
+  it("asks with the key and nothing else, and tells an unknown key from other trouble", async () => {
+    const ok = answering(200);
+    await checkSonioxKey({ apiKey: "key-1", fetch: ok.fake });
+    expect(ok.seen).toEqual([{ url: "https://api.soniox.com/v1/files", method: "GET", auth: "Bearer key-1", body: undefined }]);
+    await expect(checkSonioxKey({ apiKey: "key-1", fetch: answering(401).fake })).rejects.toMatchObject({ code: "STT_KEY_INVALID" });
+    // No credit, busy or broken: not the key's fault, and not waited for.
+    for (const status of [402, 429, 500, 503]) {
+      const error: unknown = await checkSonioxKey({ apiKey: "key-1", fetch: answering(status).fake }).catch((e: unknown) => e);
+      expect(errorCode(error)).not.toBe("STT_KEY_INVALID");
+      expect(error).toBeInstanceOf(Error);
+    }
+  });
 });
 
 describe("SonioxBatchTranscriber", () => {

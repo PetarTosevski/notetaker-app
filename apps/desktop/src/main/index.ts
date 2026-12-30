@@ -39,7 +39,7 @@ import { SpeakerService } from "./speaker-service.js";
 import { provisionSpeakerModels } from "./speaker-models.js";
 import { openOpenVinoWorker } from "./openvino-worker-process.js";
 import { openVoiceWorker } from "./voice-worker-process.js";
-import { SonioxBatchTranscriber, SonioxJobTranscriber, SonioxLiveEngine, SONIOX_MODEL } from "@notetaker/stt-soniox";
+import { checkSonioxKey, SonioxBatchTranscriber, SonioxJobTranscriber, SonioxLiveEngine, SONIOX_MODEL } from "@notetaker/stt-soniox";
 import { TranscriptionService, type TranscriptionEngine } from "./transcription-service.js";
 import { SessionExporter } from "./session-export.js";
 import { SettingsService } from "./settings.js";
@@ -217,6 +217,7 @@ const settings = {
       revoke: (id) => clients().revoke(id),
     }, {
       capture: { systemAudio: SYSTEM_AUDIO, micProcessing: MIC_PROCESSING },
+      checkSonioxKey: (apiKey) => checkSonioxKey({ apiKey }),
       integrations: () => integrations.list(),
       connections: pushConnections(),
       voices: voiceBook(),

@@ -1,6 +1,6 @@
 import type { DeliveryView, SettingsView, WhisperStatus } from "@notetaker/protocol";
 import { useEffect, useState } from "react";
-import { connectErrorCopy, errorCopy } from "./errors.js";
+import { connectErrorCopy, keyErrorCopy } from "./errors.js";
 import { SHORTCUTS } from "../shared/shortcuts.js";
 import { WhisperPanel } from "./WhisperPanel.js";
 
@@ -35,7 +35,7 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
     setMessage(undefined);
     try {
       const result = await window.notetaker.settings(command);
-      if (!result.ok) return setMessage({ section, text: section === "send" ? connectErrorCopy(result.code) : errorCopy(result.code) });
+      if (!result.ok) return setMessage({ section, text: section === "send" ? connectErrorCopy(result.code) : keyErrorCopy(result.code) });
       onChange(result.settings);
       setKey("");
       setSonioxKey("");

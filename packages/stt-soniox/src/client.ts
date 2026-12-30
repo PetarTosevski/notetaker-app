@@ -21,6 +21,13 @@ const Failure = z.object({ error_type: z.string().optional() });
 const BUSY_WAITS_MS = [2_000, 5_000, 15_000];
 export const NO_CREDIT = /balance_exhausted|budget_exhausted/;
 
+/** Asks Soniox whether it knows the key, with a request that sends nothing
+ *  else and costs nothing. Rejects with STT_KEY_INVALID when it doesn't; any
+ *  other failure (no network, Soniox down) says nothing about the key. */
+export async function checkSonioxKey(o: Pick<SonioxClientOptions, "apiKey" | "baseUrl" | "fetch">): Promise<void> {
+  await new SonioxClient({ ...o, delay: () => Promise.reject(new Error("soniox: busy")) }).call("GET", "/v1/files", undefined, AbortSignal.timeout(10_000));
+}
+
 /** Requests to api.soniox.com with the key, and what they have in common. */
 export class SonioxClient {
   private readonly stop = new AbortController();

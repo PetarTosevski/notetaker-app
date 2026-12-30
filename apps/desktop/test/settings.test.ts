@@ -82,6 +82,30 @@ describe("SettingsService", () => {
     expect(await service.handle({ type: "settings.clearClaudeKey" })).toMatchObject({ ok: true, settings: { claudeKeySet: false } });
   });
 
+  it("asks Soniox about a key before saving it: an unknown one isn't saved, an unreachable Soniox doesn't block", async () => {
+    let answer: "known" | "unknown" | "offline" = "unknown";
+    const asked: string[] = [];
+    const { service, secrets } = setup(true, {
+      checkSonioxKey: async (key) => {
+        asked.push(key);
+        if (answer === "unknown") throw new NotetakerError("STT_KEY_INVALID");
+        if (answer === "offline") throw new Error("fetch failed");
+      },
+    });
+    const key = "0123456789abcdefABCDEF";
+    expect(await service.handle({ type: "settings.setSonioxKey", key: `${key}  ` })).toMatchObject({ ok: false, code: "STT_KEY_INVALID" });
+    expect(await secrets.sonioxKey()).toBeUndefined();
+    answer = "offline";
+    expect(await service.handle({ type: "settings.setSonioxKey", key })).toMatchObject({ ok: true, settings: { sonioxKeySet: true } });
+    await service.handle({ type: "settings.clearSonioxKey" });
+    answer = "known";
+    expect(await service.handle({ type: "settings.setSonioxKey", key })).toMatchObject({ ok: true });
+    expect(asked).toEqual([key, key, key]);
+    // Something that can't be a key is refused without asking anyone.
+    expect(await service.handle({ type: "settings.setSonioxKey", key: "two words in it 1234567" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    expect(asked).toHaveLength(3);
+  });
+
   it("saves and removes a Soniox key, and only says whether one is set", async () => {
     const { service, secrets } = setup();
     const saved = await service.handle({ type: "settings.setSonioxKey", key: " 0123456789abcdefABCDEF_-xyz " });
