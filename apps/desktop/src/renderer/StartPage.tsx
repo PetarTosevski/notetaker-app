@@ -8,8 +8,10 @@ export interface StartForm {
   title: string;
   profile: string;
   callAudio: boolean;
-  /** Transcribe while recording (the older path, English-leaning). */
+  /** Transcribe while recording. */
   liveTranscript: boolean;
+  /** With what, when it does: "local" or "soniox". */
+  liveEngine: string;
   languages: string;
   /** Integration ids; empty = private. */
   shareWith: string[];
@@ -32,9 +34,29 @@ const PROFILE_HINTS: Record<string, string> = {
   "ttrpg-session": "Scenes, NPCs, loot, combat, plot threads, quotes.",
 };
 
+/** What can happen to the speech while it is recorded. */
+const WAYS = [
+  { id: "none", title: "Record only", hint: "Transcribe afterwards, on this laptop or with Soniox.", missing: "" },
+  {
+    id: "local",
+    title: "Live transcript on this laptop",
+    hint: "Weak for Macedonian, and heavy on the battery.",
+    missing: "Needs a speech model: download one in Settings.",
+  },
+  {
+    id: "soniox",
+    title: "Live transcript with Soniox",
+    hint: "Sends the audio to Soniox as you speak; about $0.12 per hour. If the connection drops, the recording goes on.",
+    missing: "Add a Soniox API key in Settings to use it.",
+  },
+];
+
 /** The new-session form, with where the data goes beside it. */
 export function StartPage({ form, onChange, onStart, busy, settings, whisperReady, onOpenSession, onShowHistory }: Props) {
   const [recent, setRecent] = useState<Session[]>();
+  const sonioxReady = settings?.sonioxKeySet ?? false;
+  const chosen = !form.liveTranscript ? "none" : form.liveEngine === "soniox" ? "soniox" : "local";
+  const toSoniox = chosen === "soniox";
   useEffect(() => {
     void listSessions(3).then((r) => setRecent("sessions" in r ? r.sessions : []));
   }, []);
@@ -98,27 +120,20 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
             </div>
           )}
 
-          <div className="switch-row">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={form.liveTranscript}
-              aria-labelledby="live-label"
-              className="switch"
-              disabled={!whisperReady && !form.liveTranscript}
-              onClick={() => set({ liveTranscript: !form.liveTranscript })}
-            >
-              <span />
-            </button>
-            <span>
-              <strong id="live-label">Live transcript</strong>
-              <span className="muted">
-                {whisperReady
-                  ? "Also turn speech into text while recording. Weak for Macedonian, and heavy on the battery."
-                  : "Needs a speech model: download one in Settings. Recording works without it."}
-              </span>
-            </span>
-          </div>
+          <fieldset className="engines live">
+            <legend>While recording</legend>
+            {WAYS.map((way) => {
+              const off = way.id === "local" ? !whisperReady : way.id === "soniox" ? !sonioxReady : false;
+              return (
+                <label key={way.id} className={off ? "off" : undefined}>
+                  <input type="radio" name="live" value={way.id} checked={chosen === way.id} disabled={off} onChange={() => set(way.id === "none" ? { liveTranscript: false } : { liveTranscript: true, liveEngine: way.id })} />
+                  <span>
+                    <strong>{way.title}</strong> <span className="muted">{off ? way.missing : way.hint}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
 
           <div className="field">
             <label htmlFor="langs">Language</label>
@@ -165,11 +180,17 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
 
         <aside className="side">
           <section className="panel">
-            <h2>Private by default</h2>
+            <h2>{toSoniox ? "Where it goes" : "Private by default"}</h2>
             <ul className="facts">
-              <li>
-                <strong>Audio stays on this laptop.</strong> The recording is saved in Notetaker's data folder.
-              </li>
+              {toSoniox ? (
+                <li className="send">
+                  <strong>The audio goes to Soniox as you speak,</strong> to be turned into text. The recording itself is saved on this laptop, in Notetaker's data folder.
+                </li>
+              ) : (
+                <li>
+                  <strong>Audio stays on this laptop.</strong> The recording is saved in Notetaker's data folder.
+                </li>
+              )}
               <li>{!form.liveTranscript
                   ? "Only the audio is saved for now; transcripts and summaries of recordings come later."
                   : settings?.claudeKeySet

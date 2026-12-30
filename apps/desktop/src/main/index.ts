@@ -10,7 +10,7 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, Notification, powerSaveBlocker, protocol, safeStorage, shell, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
-import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type BatchTranscriber, type Integration, type JobTranscriber } from "@notetaker/core";
+import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type BatchTranscriber, type Integration, type JobTranscriber, type SttEngine } from "@notetaker/core";
 import { FallbackTranscriber, patientFetch, type OpenTranscriber, WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
 import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, ShareCommand, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
@@ -39,7 +39,7 @@ import { SpeakerService } from "./speaker-service.js";
 import { provisionSpeakerModels } from "./speaker-models.js";
 import { openOpenVinoWorker } from "./openvino-worker-process.js";
 import { openVoiceWorker } from "./voice-worker-process.js";
-import { SonioxBatchTranscriber, SonioxJobTranscriber, SONIOX_MODEL } from "@notetaker/stt-soniox";
+import { SonioxBatchTranscriber, SonioxJobTranscriber, SonioxLiveEngine, SONIOX_MODEL } from "@notetaker/stt-soniox";
 import { TranscriptionService, type TranscriptionEngine } from "./transcription-service.js";
 import { SessionExporter } from "./session-export.js";
 import { SettingsService } from "./settings.js";
@@ -306,7 +306,10 @@ const controller = new DesktopController({
   clock: systemClock,
   ids: randomIds,
   emit: broadcast,
-  makeEngine: async () => {
+  makeEngine: async (engine = "local") => {
+    const other = liveEngines.get(engine);
+    if (other) return other();
+    if (engine !== "local") throw new NotetakerError("INPUT_INVALID");
     const install = await whisper().locate();
     if (!install.found) {
       console.warn(`whisper: missing ${install.missing.join(" and ")} in ${install.dir}`);
@@ -338,6 +341,20 @@ const imports = () => (importService ??= new ImportService({ recordings: recordi
 
 /** One clip may take minutes on a slow or throttled laptop. */
 const BATCH_CLIP_TIMEOUT_MS = 20 * 60_000;
+/** Ways to transcribe while recording, besides Whisper on this computer.
+ *  A new one is one more entry (rule 3). */
+const liveEngines = new Map<string, () => Promise<SttEngine>>([
+  [
+    "soniox",
+    async () => {
+      // Read here and kept in this process only (rule 9).
+      const apiKey = await secrets().sonioxKey();
+      if (apiKey === undefined) throw new NotetakerError("STT_KEY_MISSING");
+      return new SonioxLiveEngine({ apiKey, glossary: (await preferences().load())?.glossary ?? [] });
+    },
+  ],
+]);
+
 /** A way to transcribe a recording that can be chosen in the Transcribe form.
  *  A new one is one more entry in `transcribers` (rule 3). */
 interface Transcriber extends TranscriptionEngine {

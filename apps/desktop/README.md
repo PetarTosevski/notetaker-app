@@ -220,6 +220,24 @@ What to know:
 - Not yet run against the real service (2026-12-29): tested with a stand-in
   built from Soniox's documentation.
 
+### Live transcript with Soniox
+
+The Record screen asks what happens while recording: **Record only** (the
+default), **Live transcript on this laptop**, or **Live transcript with
+Soniox**. With Soniox the audio is sent to Soniox as it is recorded and the
+text appears as people speak.
+
+- The recording is saved on this laptop as always. If the network, the key
+  or the account fails in the middle, the live text stops (and comes back
+  when it can) and **the recording goes on**; a banner says what happened.
+- It costs about $0.12 per hour (Soniox's price, 2026-12), per channel:
+  recording call audio as well doubles it.
+- After a pause in the audio the connection is ended, so silence isn't
+  billed; it opens again with the next sound.
+- Speakers are not told apart live. Afterwards, **Transcribe again… →
+  Soniox** makes a better transcript of the whole recording, with speakers.
+- Not yet run against the real service (2026-12-30).
+
 ## Telling speakers apart
 
 On a transcribed recording, enter how many people talked under **Speakers**

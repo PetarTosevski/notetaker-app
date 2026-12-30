@@ -4,6 +4,7 @@ import {
   canContinue,
   CONTINUE_WITHIN_MS,
   errorCode,
+  NotetakerError,
   FakeSttEngine,
   ManualClock,
   RecordingSession,
@@ -141,6 +142,16 @@ describe("RecordingSession", () => {
     cb.onError(new Error("gone"), true);
     expect(session.currentStatus).toBe("failed");
     expect(events.filter((e) => e.type === "error").map((e) => e.type === "error" && e.fatal)).toEqual([false, true]);
+  });
+
+  it("names a non-fatal engine error by the engine's own code, and goes on recording", async () => {
+    let cb!: Parameters<SttEngine["open"]>[1];
+    const engine: SttEngine = { id: "cloud", open: async (_o, callbacks) => ((cb = callbacks), { push() {}, flush: async () => {}, close: async () => {} }) };
+    const { session, events } = setup(engine);
+    await session.start();
+    cb.onError(new NotetakerError("STT_NO_CREDIT"), false);
+    expect(session.currentStatus).toBe("recording");
+    expect(events.filter((e) => e.type === "error")).toMatchObject([{ code: "STT_NO_CREDIT", fatal: false }]);
   });
 
   it("stamps events with the injected clock and snapshot times", async () => {

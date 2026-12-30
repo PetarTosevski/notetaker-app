@@ -754,6 +754,9 @@ export const NotetakerCommand = z.discriminatedUnion("type", [
     /** Transcribe while recording (the 2026-11 live path). false = only
      *  record; the session's sttEngine is then "none". */
     liveTranscript: z.boolean().default(true),
+    /** What transcribes while recording, when something does; without it
+     *  the one on this computer. */
+    liveEngine: TranscriberId.optional(),
     /** Installed integrations that receive this session; [] = private. */
     shareWith: z.array(IntegrationId).max(16).default([]),
   }),

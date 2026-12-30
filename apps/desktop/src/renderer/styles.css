@@ -422,3 +422,5 @@ button.chip:hover { border-color: var(--line-strong); }
 .engines legend { padding: 0; margin-bottom: 4px; }
 .engines label { display: flex; gap: 8px; align-items: baseline; cursor: pointer; }
 .engines label.off { opacity: 0.6; cursor: default; }
+.engines.live { margin: 0 0 16px; gap: 8px; }
+.engines.live legend { font-weight: 600; margin-bottom: 6px; }

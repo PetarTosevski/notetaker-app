@@ -20,7 +20,7 @@ type LocalError = { code: NotetakerErrorCode; fatal: boolean } | undefined;
 
 export function App() {
   const [state, dispatch] = useReducer(reduceTranscript, initialTranscript);
-  const [form, setForm] = useState<StartForm>({ title: "", profile: "meeting", callAudio: false, liveTranscript: false, languages: "", shareWith: [] });
+  const [form, setForm] = useState<StartForm>({ title: "", profile: "meeting", callAudio: false, liveTranscript: false, liveEngine: "local", languages: "", shareWith: [] });
   /** The start form, or the open session (live, or opened from history). */
   const [page, setPage] = useState<"start" | "session" | "history" | "settings">("start");
   const [settings, setSettings] = useState<SettingsView>();
@@ -238,6 +238,7 @@ export function App() {
         profile: form.profile,
         languages: parseLanguages(form.languages),
         liveTranscript: form.liveTranscript,
+        ...(form.liveTranscript && { liveEngine: form.liveEngine }),
         shareWith: form.shareWith,
       });
       // The mic starts when the session does (below), however it was started.

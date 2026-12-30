@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@notetaker/core": "workspace:*",
+    "@notetaker/protocol": "workspace:*",
     "zod": "4.6.7"
   }
 }

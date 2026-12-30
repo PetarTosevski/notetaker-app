@@ -34,8 +34,9 @@ const LAST_AUDIO_MS = 3_000;
 
 export interface ControllerDeps {
   recordings: RecordingSink;
-  /** Builds the speech engine, starting whatever it needs (whisper-server). */
-  makeEngine(): Promise<SttEngine>;
+  /** Builds the speech engine, starting whatever it needs (whisper-server).
+   *  `engine` names one of several; without it, the one on this computer. */
+  makeEngine(engine?: string): Promise<SttEngine>;
   clock: Clock;
   ids: IdGenerator;
   emit(event: NotetakerEvent): void;
@@ -223,7 +224,7 @@ export class DesktopController {
     this.starting = true;
     try {
       const engine = cmd.liveTranscript
-        ? await this.deps.makeEngine().catch((cause: unknown) => {
+        ? await this.deps.makeEngine(cmd.liveEngine).catch((cause: unknown) => {
             if (cause instanceof NotetakerError) throw cause;
             throw new NotetakerError("STT_OPEN_FAILED", undefined, { cause });
           })

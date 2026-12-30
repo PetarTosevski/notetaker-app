@@ -4,7 +4,7 @@ import type {
   Session,
   SessionStatus,
 } from "@notetaker/protocol";
-import { NotetakerError } from "./errors.js";
+import { NotetakerError, errorCode } from "./errors.js";
 import type { Clock, IdGenerator } from "./ports.js";
 import type { AudioFrame, SttEngine, SttResult, SttStream } from "./stt.js";
 import { TranscriptStore } from "./transcript-store.js";
@@ -221,7 +221,8 @@ export class RecordingSession {
       this.stream = undefined;
       this.fail("STT_STREAM_FAILED", error);
     } else {
-      this.emit({ type: "error", code: "STT_STREAM_FAILED", message: error.message, fatal: false });
+      // An engine's own code says what happened (a refused key, no credit).
+      this.emit({ type: "error", code: errorCode(error) ?? "STT_STREAM_FAILED", message: error.message, fatal: false });
     }
   }
 

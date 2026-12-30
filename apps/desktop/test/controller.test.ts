@@ -18,7 +18,7 @@ import { FakeIntegration } from "@notetaker/core/testing";
 import type { AudioTap } from "../src/main/audio-tap.js";
 import { DesktopController, type RecordingSink } from "../src/main/controller.js";
 
-function setup(makeEngine?: () => Promise<SttEngine>, summarizer?: Summarizer, audioTap?: AudioTap) {
+function setup(makeEngine?: (engine?: string) => Promise<SttEngine>, summarizer?: Summarizer, audioTap?: AudioTap) {
   const events: NotetakerEvent[] = [];
   const clock = new ManualClock(1_000);
   const store = new InMemorySessionStore();
@@ -134,6 +134,27 @@ describe("DesktopController", () => {
       "session.finalizing",
       "session.ended",
     ]);
+  });
+
+  it("builds the live engine that was asked for, and none when only recording", async () => {
+    const asked: (string | undefined)[] = [];
+    const make = async (engine?: string) => {
+      asked.push(engine);
+      if (engine === "nowhere") throw new NotetakerError("INPUT_INVALID");
+      return new FakeSttEngine([]);
+    };
+    const { controller } = setup(make);
+    const run = async (command: object) => {
+      const result = await controller.command({ type: "session.start", ...command });
+      if (result.ok) await controller.command({ type: "session.stop", sessionId: result.session.id });
+      return result;
+    };
+    expect(await run({ liveEngine: "soniox" })).toMatchObject({ ok: true, session: { sttEngine: "fake" } });
+    expect(await run({})).toMatchObject({ ok: true });
+    expect(await run({ liveTranscript: false, liveEngine: "soniox" })).toMatchObject({ ok: true, session: { sttEngine: "none" } });
+    expect(asked).toEqual(["soniox", undefined]);
+    expect(await run({ liveEngine: "nowhere" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    expect(await run({ liveEngine: "Not An Id" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
   });
 
   it("pauses and resumes; paused audio is accepted but not transcribed", async () => {

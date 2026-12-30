@@ -159,6 +159,14 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   `STT_JOB_FAILED` makes `TranscriptionService` go on in pieces. The
   service's turns are stored as `SessionSpeakers`. The log of such a run
   has no trim: another stretch is cut from the same result.
+  Live (mnt-u2c.12, 2026-12-30): `SonioxLiveEngine` is a second `SttEngine`
+  (WebSocket, one connection per channel, the key in the subprotocol).
+  `session.start` names the live engine (`liveEngine`); the composition root
+  has a map of them. A fatal engine error ends the session and with it the
+  recording, so this engine reports nothing as fatal: a refused key or an
+  empty account is one non-fatal error with its own code, a dropped
+  connection is made again after a few seconds of audio. An idle
+  connection is ended and a later one placed by the audio pushed so far.
   Not yet run against the real service.
   Built for repair (2026-12-29, mnt-2b1.21, after the user judged the local
   text of a real game far too poor): `repairTranscript` (core) sends the
