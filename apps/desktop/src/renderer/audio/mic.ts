@@ -7,14 +7,40 @@ export interface PcmCapture {
   stop(): Promise<void>;
 }
 
+export interface Microphone {
+  deviceId: string;
+  label: string;
+}
+
+/** The microphones that are connected now. Chromium also lists "default"
+ *  and "communications", which stand for one of the others. */
+export async function listMicrophones(): Promise<Microphone[]> {
+  // Absent where there is no audio at all (and in component tests).
+  const media = navigator.mediaDevices as MediaDevices | undefined;
+  if (!media) return [];
+  const all = await media.enumerateDevices();
+  return all
+    .filter((d) => d.kind === "audioinput" && d.deviceId !== "" && d.deviceId !== "default" && d.deviceId !== "communications")
+    .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Microphone ${i + 1}` }));
+}
+
+/** Calls back when a microphone is plugged in or taken out; returns the unsubscribe function. */
+export function onMicrophonesChanged(listener: () => void): () => void {
+  const media = navigator.mediaDevices as MediaDevices | undefined;
+  if (!media) return () => undefined;
+  media.addEventListener("devicechange", listener);
+  return () => media.removeEventListener("devicechange", listener);
+}
+
 /**
- * Opens the default microphone. A recording keeps the room as it sounds:
+ * Opens a microphone: the one with this id, or the computer's default
+ * without one. A recording keeps the room as it sounds:
  * noise suppression is made for one person close to the mic and removes
  * people further away, and echo cancellation is only needed when a call
  * plays through the speakers. Auto gain stays on for quiet voices.
  */
-export function openMic(processing: { echoCancellation: boolean; noiseSuppression: boolean; autoGainControl: boolean }): Promise<MediaStream> {
-  return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, ...processing }, video: false });
+export function openMic(processing: { echoCancellation: boolean; noiseSuppression: boolean; autoGainControl: boolean }, deviceId?: string): Promise<MediaStream> {
+  return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, ...processing, ...(deviceId !== undefined && { deviceId: { exact: deviceId } }) }, video: false });
 }
 
 /**

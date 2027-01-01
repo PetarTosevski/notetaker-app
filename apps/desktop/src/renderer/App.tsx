@@ -11,12 +11,16 @@ import { SettingsPage } from "./SettingsPage.js";
 import { useWhisperStatus } from "./WhisperPanel.js";
 import { errorCopy, micErrorCode } from "./errors.js";
 import { startCapture, type Capture } from "./audio/capture.js";
-import { CAPTURE_RATE, openMic, openSystemAudio } from "./audio/mic.js";
+import { CAPTURE_RATE, listMicrophones, openMic, openSystemAudio } from "./audio/mic.js";
+import { openChosenMicrophone } from "./microphones.js";
 import { NEW_METER, RecordingPanel, type ChannelMeter } from "./RecordingPanel.js";
 import { channelLabel, elapsedMs, levelPercent, FOLLOWING, isAtEnd, newLinesSince, onScrolled, SILENCE_PEAK, SILENCE_WARN_MS, type Follow } from "./live-view.js";
 import { formatOffset, initialTranscript, parseLanguages, reduceTranscript } from "./transcript-state.js";
 
 type LocalError = { code: NotetakerErrorCode; fatal: boolean } | undefined;
+
+/** Problems the operating system's sound settings can help with. */
+const MIC_ERRORS: ReadonlySet<string> = new Set<NotetakerErrorCode>(["MIC_NOT_FOUND", "MIC_FAILED", "CAPTURE_LOST"]);
 
 export function App() {
   const [state, dispatch] = useReducer(reduceTranscript, initialTranscript);
@@ -27,6 +31,11 @@ export function App() {
   const [whisper, setWhisper] = useWhisperStatus();
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<LocalError>();
+  /** The chosen microphone wasn't connected, so the default one records: its name. */
+  const [micMissing, setMicMissing] = useState<string>();
+  // The capture outlives a render: it opens the microphone chosen by then.
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   /** Open captures: the mic, plus call audio when the session records it. */
   const mic = useRef<Capture | undefined>(undefined);
   const [meters, setMeters] = useState<Partial<Record<Channel, ChannelMeter>>>({});
@@ -162,6 +171,7 @@ export function App() {
     };
     setMeters({});
     setForgotten(undefined);
+    setMicMissing(undefined);
     watch.current = new ForgottenWatch(systemClock.now());
     let callPeak = 0;
     let micCapture: Capture;
@@ -171,7 +181,15 @@ export function App() {
       const processing = liveTranscript
         ? { echoCancellation: all, noiseSuppression: all, autoGainControl: all }
         : { echoCancellation: all && wantsSystem, noiseSuppression: false, autoGainControl: all };
-      micCapture = await startCapture({ ...options("mic"), open: () => openMic(processing) });
+      micCapture = await startCapture({
+        ...options("mic"),
+        // Also when the microphone is opened again after it was lost.
+        open: async () => {
+          const { stream, missing } = await openChosenMicrophone({ list: listMicrophones, open: (deviceId) => openMic(processing, deviceId) }, settingsRef.current?.microphone);
+          setMicMissing(missing ? missing.label || "The chosen microphone" : undefined);
+          return stream;
+        },
+      });
     } catch (e) {
       console.warn("microphone failed to start", e);
       setLocalError({ code: micErrorCode(e), fatal: true });
@@ -469,9 +487,25 @@ export function App() {
         </div>
       )}
 
+      {micMissing !== undefined && live && (
+        <div className="banner" role="status">
+          <span className="grow">
+            <strong>{micMissing}</strong> isn't connected, so this session is recorded with the computer's default microphone.
+          </span>
+          <button className="link" onClick={() => setMicMissing(undefined)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {error && (
         <div className="banner err" role="alert">
           <span className="grow">{errorCopy(error.code, error.fatal)}</span>
+          {settings?.soundSettings && MIC_ERRORS.has(error.code) && (
+            <button className="link" onClick={() => void window.notetaker.settings({ type: "settings.openSoundSettings" })}>
+              Open sound settings
+            </button>
+          )}
           <button className="link" onClick={() => setLocalError(undefined)}>
             Dismiss
           </button>
@@ -502,6 +536,7 @@ export function App() {
           onOpenSession={(id) => void openStored(id)}
           onShowHistory={() => setPage("history")}
           onOpenSettings={() => setPage("settings")}
+          onSettings={setSettings}
         />
       ) : ended ? (
         <SummaryPage state={state} settings={settings} canRetry={canRetry} onRetrySummary={() => void retrySummary()} onTranscribed={() => session && void openStored(session.id)} />

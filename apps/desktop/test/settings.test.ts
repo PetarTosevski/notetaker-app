@@ -62,6 +62,8 @@ describe("SettingsService", () => {
         secretsAvailable: true,
         systemAudio: false,
         micProcessing: true,
+        microphone: null,
+        soundSettings: false,
         profiles: [
           { id: "meeting", title: "Meeting" },
           { id: "ttrpg-session", title: "TTRPG session" },
@@ -80,6 +82,24 @@ describe("SettingsService", () => {
     expect(await secrets.claudeKey()).toBe(KEY);
 
     expect(await service.handle({ type: "settings.clearClaudeKey" })).toMatchObject({ ok: true, settings: { claudeKeySet: false } });
+  });
+
+  it("remembers which microphone records, and opens the sound settings where there are some", async () => {
+    let microphone: { deviceId: string; label: string } | null = null;
+    let opened = 0;
+    const { service } = setup(true, { microphone: { get: async () => microphone, set: async (m) => void (microphone = m) }, openSoundSettings: async () => void opened++ });
+    expect(await service.handle({ type: "settings.get" })).toMatchObject({ settings: { microphone: null, soundSettings: true } });
+    const headset = { deviceId: "mic-head", label: "Headset" };
+    expect(await service.handle({ type: "settings.setMicrophone", microphone: headset })).toMatchObject({ ok: true, settings: { microphone: headset } });
+    expect(await service.handle({ type: "settings.setMicrophone", microphone: { deviceId: "", label: "Headset" } })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    expect(microphone).toEqual(headset);
+    expect(await service.handle({ type: "settings.setMicrophone", microphone: null })).toMatchObject({ ok: true, settings: { microphone: null } });
+    expect(await service.handle({ type: "settings.openSoundSettings" })).toMatchObject({ ok: true });
+    expect(opened).toBe(1);
+    // Without either (a system with no sound settings page): nothing to open, the default records.
+    const bare = setup().service;
+    expect(await bare.handle({ type: "settings.setMicrophone", microphone: headset })).toMatchObject({ ok: true, settings: { microphone: null, soundSettings: false } });
+    expect(await bare.handle({ type: "settings.openSoundSettings" })).toMatchObject({ ok: true });
   });
 
   it("asks Soniox about a key before saving it: an unknown one isn't saved, an unreachable Soniox doesn't block", async () => {

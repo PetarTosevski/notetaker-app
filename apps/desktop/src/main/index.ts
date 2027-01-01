@@ -229,6 +229,12 @@ const settings = {
           applyBackgroundShortcuts(enabled);
         },
       },
+      microphone: {
+        get: async () => (await preferences().load())?.microphone ?? null,
+        set: async (microphone) => void (await preferences().update({ microphone: microphone ?? undefined })),
+      },
+      // Windows has a settings page for sound; elsewhere there is nothing to open.
+      ...(process.platform === "win32" && { openSoundSettings: () => shell.openExternal("ms-settings:sound") }),
       theme: {
         get: async () => (await preferences().load())?.theme ?? "system",
         set: async (theme) => {

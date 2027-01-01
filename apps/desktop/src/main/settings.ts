@@ -1,4 +1,4 @@
-import { SettingsCommand, type ApiClientView, type DeliveryView, type SettingsView } from "@notetaker/protocol";
+import { SettingsCommand, type ApiClientView, type DeliveryView, type MicrophoneChoice, type SettingsView } from "@notetaker/protocol";
 import { errorCode, NotetakerError, type ProfileRegistry } from "@notetaker/core";
 import type { SettingsResult } from "../shared/bridge.js";
 import type { PushConnections } from "./push-connections.js";
@@ -32,6 +32,10 @@ export interface SettingsOptions {
   theme?: { get(): Promise<Theme>; set(theme: Theme): Promise<void> };
   /** Background shortcuts; set() also registers or releases them. */
   backgroundShortcuts?: { get(): Promise<SettingsView["backgroundShortcuts"]>; set(enabled: boolean): Promise<void> };
+  /** The microphone recordings use; null = the computer's default. */
+  microphone?: { get(): Promise<MicrophoneChoice | null>; set(microphone: MicrophoneChoice | null): Promise<void> };
+  /** Shows the operating system's sound settings, where it has a page for them. */
+  openSoundSettings?: () => Promise<void>;
 }
 
 /** Handles validated settings requests from the renderer (rule 6). Keys go
@@ -96,6 +100,12 @@ export class SettingsService {
       case "settings.setBackgroundShortcuts":
         await this.options.backgroundShortcuts?.set(cmd.enabled);
         break;
+      case "settings.setMicrophone":
+        await this.options.microphone?.set(cmd.microphone);
+        break;
+      case "settings.openSoundSettings":
+        await this.options.openSoundSettings?.();
+        break;
       case "settings.connectIntegration":
       case "settings.disconnectIntegration": {
         const connections = this.options.connections;
@@ -120,6 +130,8 @@ export class SettingsService {
       secretsAvailable: await this.secrets.available(),
       systemAudio: this.options.capture?.systemAudio ?? false,
       micProcessing: this.options.capture?.micProcessing ?? true,
+      microphone: (await this.options.microphone?.get()) ?? null,
+      soundSettings: this.options.openSoundSettings !== undefined,
       profiles: this.profiles.ids().map((id) => ({ id, title: this.profiles.get(id).title })),
       integrations: (this.options.integrations?.() ?? []).map((i) => ({
         ...i,

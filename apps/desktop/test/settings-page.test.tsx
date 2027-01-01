@@ -13,6 +13,8 @@ afterEach(cleanup);
 
 const view = (over: Partial<SettingsView> = {}): SettingsView => ({
   claudeKeySet: true,
+  microphone: null,
+  soundSettings: false,
   sonioxKeySet: false,
   secretsAvailable: true,
   systemAudio: false,

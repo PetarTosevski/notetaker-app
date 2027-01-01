@@ -53,6 +53,10 @@ apps/
   AudioWorklet at 16 kHz, batched into 100 ms Int16 frames, sent over IPC
   (`AudioChunk`, validated in main). Moves to a hidden capture window if
   recording must survive the main window closing.
+  The microphone is the one chosen on the New session page
+  (`preferences.json` `microphone`: device id and name; absent = the
+  computer's default). When the chosen one isn't connected, at the start or
+  when the device is opened again, the default records and the session says so.
 - **Local Whisper:** main runs whisper.cpp's `whisper-server` on a free
   `127.0.0.1` port and talks to it over HTTP (`packages/stt-whisper`); an
   energy segmenter cuts audio into utterances at pauses, and a long one in

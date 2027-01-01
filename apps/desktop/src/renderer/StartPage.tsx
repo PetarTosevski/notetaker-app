@@ -1,6 +1,8 @@
 import type { Session, SettingsView } from "@notetaker/protocol";
 import { useEffect, useState } from "react";
+import { listMicrophones, onMicrophonesChanged, type Microphone } from "./audio/mic.js";
 import { ImportPanel } from "./ImportPanel.js";
+import { findMicrophone } from "./microphones.js";
 import { Skeleton } from "./icons.js";
 import { keysFor } from "../shared/shortcuts.js";
 import { durationMs, formatDuration, listSessions } from "./sessions.js";
@@ -29,6 +31,8 @@ interface Props {
   onOpenSession: (id: string) => void;
   onShowHistory: () => void;
   onOpenSettings: () => void;
+  /** Settings changed here (the microphone). */
+  onSettings: (settings: SettingsView) => void;
 }
 
 const PROFILE_HINTS: Record<string, string> = {
@@ -56,8 +60,31 @@ const WAYS = [
 ];
 
 /** The new-session form, with where the data goes beside it. */
-export function StartPage({ form, onChange, onStart, busy, settings, whisperReady, onOpenSession, onShowHistory, onOpenSettings }: Props) {
+export function StartPage({ form, onChange, onStart, busy, settings, whisperReady, onOpenSession, onShowHistory, onOpenSettings, onSettings }: Props) {
   const [recent, setRecent] = useState<Session[]>();
+  /** Connected microphones, read again when one is plugged in or taken out. */
+  const [mics, setMics] = useState<Microphone[]>([]);
+  useEffect(() => {
+    let shown = true;
+    const read = () =>
+      void listMicrophones().then(
+        (list) => shown && setMics(list),
+        () => shown && setMics([]),
+      );
+    read();
+    const off = onMicrophonesChanged(read);
+    return () => {
+      shown = false;
+      off();
+    };
+  }, []);
+  const chosenMic = settings?.microphone ?? null;
+  const connectedMic = chosenMic ? findMicrophone(mics, chosenMic) : undefined;
+  async function chooseMic(deviceId: string) {
+    const microphone = mics.find((m) => m.deviceId === deviceId) ?? null;
+    const r = await window.notetaker.settings({ type: "settings.setMicrophone", microphone });
+    if (r.ok) onSettings(r.settings);
+  }
   const sonioxReady = settings?.sonioxKeySet ?? false;
   const chosen = !form.liveTranscript ? "none" : form.liveEngine === "soniox" ? "soniox" : "local";
   const toSoniox = chosen === "soniox";
@@ -140,6 +167,28 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
               })}
             </div>
           </fieldset>
+
+          <div className="field">
+            <label htmlFor="mic">Microphone</label>
+            <select id="mic" value={connectedMic?.deviceId ?? chosenMic?.deviceId ?? ""} disabled={settings === undefined} aria-describedby="mic-hint" onChange={(e) => void chooseMic(e.target.value)}>
+              <option value="">The computer's default</option>
+              {mics.map((m) => (
+                <option key={m.deviceId} value={m.deviceId}>
+                  {m.label}
+                </option>
+              ))}
+              {chosenMic && !connectedMic && <option value={chosenMic.deviceId}>{chosenMic.label || "Chosen microphone"} (not connected)</option>}
+            </select>
+            {chosenMic && !connectedMic ? (
+              <span id="mic-hint" className="warn small">
+                {chosenMic.label || "This microphone"} isn't connected. If it still isn't when you start, the computer's default microphone records.
+              </span>
+            ) : (
+              <span id="mic-hint" className="muted small">
+                Used for every recording until you choose another.
+              </span>
+            )}
+          </div>
 
           {settings?.systemAudio && (
             <div className="switch-row">

@@ -394,6 +394,12 @@ export const Glossary = z
 /** Names a way to transcribe a recording: "local", "soniox". */
 export const TranscriberId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 
+/** The microphone a recording uses, as the capture window names it
+ *  (MediaDeviceInfo). The label is kept to say which one is missing, and to
+ *  find the device again when its id changed. */
+export const MicrophoneChoice = z.object({ deviceId: z.string().min(1).max(512), label: z.string().max(200) });
+export type MicrophoneChoice = z.infer<typeof MicrophoneChoice>;
+
 /** preferences.json in the app's data folder: choices the user made in
  *  Settings (rule D2: readers dispatch on schemaVersion). */
 export const PreferencesFile = z.discriminatedUnion("schemaVersion", [
@@ -403,6 +409,8 @@ export const PreferencesFile = z.discriminatedUnion("schemaVersion", [
     glossary: Glossary.optional(),
     /** What transcribes recordings unless another is chosen (2026-12-29). */
     transcriber: TranscriberId.optional(),
+    /** Absent = the computer's default microphone (2027-01-01). */
+    microphone: MicrophoneChoice.optional(),
   }),
 ]);
 export type PreferencesFile = z.infer<typeof PreferencesFile>;
@@ -829,6 +837,10 @@ export const SettingsCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("settings.setTheme"), theme: z.enum(["system", "light", "dark"]) }),
   /** Shortcuts that work while the app is in the background. */
   z.object({ type: z.literal("settings.setBackgroundShortcuts"), enabled: z.boolean() }),
+  /** Which microphone records; null = the computer's default. */
+  z.object({ type: z.literal("settings.setMicrophone"), microphone: MicrophoneChoice.nullable() }),
+  /** Show the operating system's sound settings (Windows). */
+  z.object({ type: z.literal("settings.openSoundSettings") }),
   /** Connect an integration with the code the other app shows (e.g. dualityheart's `dh1.…`). */
   z.object({ type: z.literal("settings.connectIntegration"), integrationId: IntegrationId, code: z.string().trim().min(1).max(4000) }),
   z.object({ type: z.literal("settings.disconnectIntegration"), integrationId: IntegrationId }),
@@ -865,6 +877,10 @@ export const SettingsView = z.object({
   /** Use the browser's echo cancellation, noise suppression and auto gain
    *  on the mic (development switch NOTETAKER_MIC_PROCESSING=0 turns it off). */
   micProcessing: z.boolean(),
+  /** The chosen microphone; null = the computer's default. */
+  microphone: MicrophoneChoice.nullable().default(null),
+  /** The operating system's sound settings can be opened from here (Windows). */
+  soundSettings: z.boolean().default(false),
   profiles: z.array(z.object({ id: z.string().min(1).max(64), title: z.string() })),
   /** Installed integrations a session can be shared with. */
   integrations: z.array(
