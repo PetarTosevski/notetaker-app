@@ -75,7 +75,8 @@ talk, and the summary appears when you stop. Click a note to jump to the
 transcript line it came from.
 
 Other apps (dualityheart in the browser, scripts) control the app through
-the local API on `127.0.0.1:47913`: **Settings → Pair an app** shows a
+the local API on `127.0.0.1:47913` (or the next free port of a short fixed
+list when another program holds it; the sdk's `discover()` finds it): **Settings → Pair an app** shows a
 one-time code to enter in that app; **Disconnect** revokes it. See
 `packages/sdk` for the client.
 

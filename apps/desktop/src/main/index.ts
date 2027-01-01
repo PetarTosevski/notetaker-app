@@ -13,7 +13,7 @@ import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, M
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type BatchTranscriber, type Integration, type JobTranscriber, type SttEngine } from "@notetaker/core";
 import { FallbackTranscriber, patientFetch, type OpenTranscriber, WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
-import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, ShareCommand, TranscriptionSpeedFile, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
+import { LOCAL_API_PORTS, PreferencesFile, RecordingCommand, ShareCommand, TranscriptionSpeedFile, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeRecordingSummarizer, createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { DUALITYHEART_ID, DualityheartIntegration, HttpPushClient, parseConnectionCode } from "@notetaker/integration-dualityheart";
 import { IPC, RECORDING_SCHEME, type PartsResult, type RecordingResult, type ShareResult, type TrimResult } from "../shared/bridge.js";
@@ -231,11 +231,14 @@ function whisper(): WhisperSetup {
 
 let apiServer: LocalApiServer | undefined;
 let apiPort: number | null = null;
+/** Why the local API isn't running, when that is known. */
+let apiProblem: "API_PORTS_TAKEN" | undefined;
 
 const settings = {
   handle: (raw: unknown) =>
     new SettingsService(secrets(), profiles, {
       port: () => apiPort,
+      problem: () => apiProblem,
       createPairingCode: () => clients().createPairingCode(),
       list: () => clients().list(),
       revoke: (id) => clients().revoke(id),
@@ -826,13 +829,14 @@ async function startLocalApi(): Promise<void> {
       },
     },
     clients: clients(),
-    port: LOCAL_API_PORT,
+    port: LOCAL_API_PORTS,
     log: (m) => console.warn(m),
   });
   try {
     apiPort = await server.listen();
     apiServer = server;
   } catch (e) {
+    if (e instanceof NotetakerError && e.code === "API_PORTS_TAKEN") apiProblem = "API_PORTS_TAKEN";
     console.warn(`local-api: not started (${e instanceof Error ? e.message : String(e)})`);
   }
 }

@@ -193,7 +193,10 @@ describe("the Settings page", () => {
     expect(apps.getByRole("button", { name: "New code" })).toBeTruthy();
     cleanup();
     open(view({ localApi: { port: null, clients: [] } }));
-    expect(section("Apps on this computer").getByText(/local API isn't running/)).toBeTruthy();
+    expect(section("Apps on this computer").getByRole("alert").textContent).toBe("Other apps can't reach Notetaker: its local API did not start.");
+    cleanup();
+    open(view({ localApi: { port: null, problem: "API_PORTS_TAKEN", clients: [] } }));
+    expect(section("Apps on this computer").getByRole("alert").textContent).toMatch(/other programs are using every port it can listen on/);
     expect(screen.queryByRole("button", { name: "Pair an app" })).toBeNull();
   });
 

@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { PairRequest, PROTOCOL_VERSION, type NotetakerEvent } from "@notetaker/protocol";
-import { errorCode, errorMessages, type NotetakerErrorCode } from "@notetaker/core";
+import { PairRequest, PROTOCOL_VERSION, type HelloResponse, type NotetakerEvent } from "@notetaker/protocol";
+import { errorCode, errorMessages, NotetakerError, type NotetakerErrorCode } from "@notetaker/core";
 import type { ApiClientRegistry } from "./clients.js";
 
 /** A result from the app: what the desktop controller returns. */
@@ -19,8 +19,9 @@ export interface NotetakerHost {
 export interface LocalApiOptions {
   host: NotetakerHost;
   clients: ApiClientRegistry;
-  /** 0 picks a free port (tests). */
-  port: number;
+  /** The port, or the ports to try in order: the first that is free is
+   *  used. 0 picks any free port (tests). */
+  port: number | readonly number[];
   /** SSE keep-alive comment interval. */
   heartbeatMs?: number;
   log?: (message: string) => void;
@@ -54,6 +55,7 @@ class HttpError extends Error {
  * from an Origin a client paired from; every endpoint but pairing needs a
  * bearer token. Bodies are validated by the host with the protocol schemas.
  *
+ *   GET  /v1/hello             -> { app: "notetaker", protocolVersion } (no token)
  *   POST /v1/pair              { code, name } -> { clientId, token }
  *   GET  /v1/status            -> { protocolVersion, clientId }
  *   GET  /v1/sessions?limit=N  -> { sessions }
@@ -68,7 +70,24 @@ export class LocalApiServer {
 
   constructor(private readonly opts: LocalApiOptions) {}
 
+  /** Listens on the first of its ports that is free. Rejects with
+   *  API_PORTS_TAKEN when other programs hold them all. */
   async listen(): Promise<number> {
+    const ports = typeof this.opts.port === "number" ? [this.opts.port] : this.opts.port;
+    for (const port of ports) {
+      try {
+        return await this.listenOn(port);
+      } catch (e) {
+        // Taken, or kept back by the system (Windows answers EACCES for a reserved range).
+        const code = e instanceof Error && "code" in e ? e.code : undefined;
+        if (code !== "EADDRINUSE" && code !== "EACCES") throw e;
+        this.opts.log?.(`local-api: port ${port} is not free`);
+      }
+    }
+    throw new NotetakerError("API_PORTS_TAKEN");
+  }
+
+  private async listenOn(port: number): Promise<number> {
     const server = createServer((req, res) => {
       void this.route(req, res).catch((e: unknown) => {
         this.opts.log?.(`local-api: ${e instanceof Error ? e.message : String(e)}`);
@@ -79,7 +98,7 @@ export class LocalApiServer {
     });
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      server.listen(this.opts.port, "127.0.0.1", () => resolve());
+      server.listen(port, "127.0.0.1", () => resolve());
     });
     this.server = server;
     this.port = (server.address() as AddressInfo).port;
@@ -105,10 +124,13 @@ export class LocalApiServer {
     const url = new URL(req.url ?? "/", `http://127.0.0.1:${this.port}`);
     const origin = req.headers.origin ?? null;
     const isPair = url.pathname === "/v1/pair";
+    const isHello = url.pathname === "/v1/hello";
 
     // CORS: pairing is open to any web origin (it needs the code from the
-    // desktop app); everything else only to origins a client paired from.
-    const corsOk = origin === null || isPair || (await this.opts.clients.allowedOrigins()).has(origin);
+    // desktop app), and so is asking who is there, which says no more than
+    // an answer to a wrong pairing code does and costs no attempt;
+    // everything else only to origins a client paired from.
+    const corsOk = origin === null || isPair || isHello || (await this.opts.clients.allowedOrigins()).has(origin);
     if (origin && corsOk) this.cors(req, res, origin);
     if (req.method === "OPTIONS") {
       res.writeHead(corsOk ? 204 : 403).end();
@@ -117,6 +139,7 @@ export class LocalApiServer {
     if (!corsOk) return this.fail(res, "API_FORBIDDEN_ORIGIN");
 
     if (isPair && req.method === "POST") return this.pair(req, res, origin);
+    if (isHello && req.method === "GET") return this.json(res, 200, { app: "notetaker", protocolVersion: PROTOCOL_VERSION } satisfies HelloResponse);
 
     const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? "")?.[1];
     if (!token) return this.fail(res, "API_UNAUTHORIZED");

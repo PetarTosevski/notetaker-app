@@ -1,3 +1,5 @@
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NotetakerCommand, NotetakerQuery, type NotetakerEvent, type Session } from "@notetaker/protocol";
 import { ManualClock, NotetakerError, SequentialIds } from "@notetaker/core";
@@ -224,3 +226,112 @@ async function rawRequest(port: number, method: string, path: string, headers: R
     req.end();
   });
 }
+
+describe("local API on fallback ports", () => {
+  let others: Server[] = [];
+  afterEach(async () => {
+    await Promise.all(others.map((s) => new Promise((r) => s.close(r))));
+    others = [];
+  });
+  /** Another program on 127.0.0.1, answering every request the same way. */
+  async function foreign(status: number, body: string): Promise<number> {
+    const server = createServer((_, res) => res.writeHead(status, { "content-type": "application/json" }).end(body));
+    others.push(server);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    return (server.address() as AddressInfo).port;
+  }
+  /** A port nothing listens on: taken for a moment, then let go. */
+  async function free(): Promise<number> {
+    const server = createServer();
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const { port } = server.address() as AddressInfo;
+    await new Promise((r) => server.close(r));
+    return port;
+  }
+  function api(port: number | readonly number[], log: string[] = []) {
+    const clients = new ApiClientRegistry({ load: async () => undefined, save: async () => undefined }, new ManualClock(1_000), new SequentialIds());
+    const server = new LocalApiServer({ host: fakeHost().host, clients, port, log: (m) => log.push(m) });
+    servers.push(server);
+    return { server, clients };
+  }
+
+  it("says who it is without a token, also to a website that has not paired", async () => {
+    const { baseUrl } = await setup();
+    const res = await fetch(`${baseUrl}/v1/hello`, { headers: { origin: "https://dualityheart.com" } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("access-control-allow-origin")).toBe("https://dualityheart.com");
+    expect(await res.json()).toEqual({ app: "notetaker", protocolVersion: 1 });
+    // Only asking: nothing else opens up, and no pairing attempt is used.
+    expect((await fetch(`${baseUrl}/v1/hello`, { method: "POST" })).status).toBe(401);
+    expect((await fetch(`${baseUrl}/v1/sessions`, { headers: { origin: "https://dualityheart.com" } })).status).toBe(403);
+  });
+
+  it("starts on the next port when another program holds the first, and a paired client finds it", async () => {
+    const taken = await foreign(200, JSON.stringify({ hello: "I am something else" }));
+    const next = await free();
+    const log: string[] = [];
+    const { server, clients } = api([taken, next], log);
+    expect(await server.listen()).toBe(next);
+    expect(log).toEqual([`local-api: port ${taken} is not free`]);
+
+    // The client goes by the same list: the foreign program's open port is not taken for the notetaker.
+    const baseUrl = await NotetakerClient.discover({ ports: [taken, next] });
+    expect(baseUrl).toBe(`http://127.0.0.1:${next}`);
+    const { token } = await NotetakerClient.pair({ code: clients.createPairingCode().code, name: "test", baseUrl });
+    expect((await new NotetakerClient({ token, baseUrl }).status()).compatible).toBe(true);
+
+    // The app comes back on another port: the same token works where it is found again.
+    await server.close();
+    const moved = await free();
+    const again = new LocalApiServer({ host: fakeHost().host, clients, port: [taken, moved] });
+    servers.push(again);
+    expect(await again.listen()).toBe(moved);
+    expect(await codeOf(new NotetakerClient({ token, baseUrl }).status())).toBe("NOT_RUNNING");
+    const found = await NotetakerClient.discover({ ports: [taken, next, moved] });
+    expect(found).toBe(`http://127.0.0.1:${moved}`);
+    expect((await new NotetakerClient({ token, baseUrl: found }).status()).clientId).toBeTruthy();
+  });
+
+  it("says by code that every port is taken", async () => {
+    const a = await foreign(200, "{}");
+    const b = await foreign(200, "{}");
+    await expect(api([a, b]).server.listen()).rejects.toMatchObject({ code: "API_PORTS_TAKEN" });
+    await expect(api([]).server.listen()).rejects.toMatchObject({ code: "API_PORTS_TAKEN" });
+  });
+
+  it("does not take a foreign program for the notetaker, whatever it answers", async () => {
+    const ports = [
+      await foreign(200, JSON.stringify({ app: "something-else", protocolVersion: 1 })),
+      await foreign(200, "<html>hello</html>"),
+      await foreign(404, JSON.stringify({ app: "notetaker", protocolVersion: 1 })),
+      await foreign(200, JSON.stringify({ app: "notetaker" })),
+      await free(),
+    ];
+    expect(await codeOf(NotetakerClient.discover({ ports }))).toBe("NOT_RUNNING");
+    expect(await codeOf(NotetakerClient.discover({ ports: [] }))).toBe("NOT_RUNNING");
+  });
+
+  it("prefers the earlier port when two answer, and gives up on one that never answers", async () => {
+    const first = api(0);
+    const second = api(0);
+    const one = await first.server.listen();
+    const two = await second.server.listen();
+    expect(await NotetakerClient.discover({ ports: [two, one] })).toBe(`http://127.0.0.1:${two}`);
+    // A program that accepts the connection and says nothing.
+    const silent = createServer(() => undefined);
+    others.push(silent);
+    await new Promise<void>((r) => silent.listen(0, "127.0.0.1", () => r()));
+    const started = Date.now();
+    expect(await NotetakerClient.discover({ ports: [(silent.address() as AddressInfo).port, one], timeoutMs: 200 })).toBe(`http://127.0.0.1:${one}`);
+    expect(Date.now() - started).toBeLessThan(1_500);
+    silent.closeAllConnections();
+  });
+
+  it("goes by one shared list, the usual port first", async () => {
+    const { LOCAL_API_PORT, LOCAL_API_PORTS } = await import("@notetaker/protocol");
+    expect(LOCAL_API_PORTS[0]).toBe(LOCAL_API_PORT);
+    expect(LOCAL_API_PORT).toBe(47913);
+    expect(new Set(LOCAL_API_PORTS).size).toBe(LOCAL_API_PORTS.length);
+    expect(LOCAL_API_PORTS.every((p) => Number.isInteger(p) && p > 1024 && p < 65536)).toBe(true);
+  });
+});

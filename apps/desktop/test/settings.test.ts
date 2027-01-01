@@ -212,3 +212,13 @@ describe("SettingsService, the Soniox price", () => {
     expect(r.ok && "sonioxPrice" in r.settings).toBe(false);
   });
 });
+
+describe("SettingsService, a local API that could not start", () => {
+  it("says by code that every port was taken", async () => {
+    const secrets = new SecretStore({ isAsyncEncryptionAvailable: async () => false, encryptStringAsync: async (s) => Buffer.from(s), decryptStringAsync: async (b) => ({ result: b.toString(), shouldReEncrypt: false }) }, { read: async () => undefined, write: async () => undefined });
+    const api = { port: () => null, problem: () => "API_PORTS_TAKEN" as const, createPairingCode: () => ({ code: "123456", expiresAt: 99 }), list: async () => [], revoke: async () => undefined };
+    const service = new SettingsService(secrets, new ProfileRegistry(builtInProfiles), api);
+    expect(await service.handle({ type: "settings.get" })).toMatchObject({ ok: true, settings: { localApi: { port: null, problem: "API_PORTS_TAKEN", clients: [] } } });
+    expect(await service.handle({ type: "settings.createPairingCode" })).toMatchObject({ ok: false, code: "API_NOT_FOUND" });
+  });
+});

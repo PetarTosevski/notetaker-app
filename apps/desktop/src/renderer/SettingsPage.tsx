@@ -319,7 +319,11 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
             <div className="panel-intro">
               <h2 id="h-apps">Apps on this computer</h2>
               {api?.port == null ? (
-                <p className="muted">The local API isn't running (another program may be using its port).</p>
+                <p role="alert" className="notice err">
+                  {api?.problem === "API_PORTS_TAKEN"
+                    ? "Other apps can't reach Notetaker: other programs are using every port it can listen on. Close the program that holds them and start Notetaker again."
+                    : "Other apps can't reach Notetaker: its local API did not start."}
+                </p>
               ) : (
                 <p className="muted">
                   Apps on this computer, like dualityheart in your browser, can start and stop recording and read sessions after you pair them. They only receive the sessions you share with them.

@@ -5,8 +5,9 @@
  * can trust what it gets.
  *
  * ```ts
- * const { token } = await NotetakerClient.pair({ code: "123456", name: "dualityheart" });
- * const client = new NotetakerClient({ token });
+ * const baseUrl = await NotetakerClient.discover();
+ * const { token } = await NotetakerClient.pair({ code: "123456", name: "dualityheart", baseUrl });
+ * const client = new NotetakerClient({ token, baseUrl });
  * const session = await client.start({ title: "Session 12", profile: "ttrpg-session" });
  * const stop = client.subscribe((event) => render(event));
  * ```
@@ -14,7 +15,9 @@
 import { z } from "zod";
 import {
   ApiError,
+  HelloResponse,
   LOCAL_API_PORT,
+  LOCAL_API_PORTS,
   NotetakerEvent,
   PairResponse,
   PROTOCOL_VERSION,
@@ -48,6 +51,8 @@ export class NotetakerApiError extends Error {
 }
 
 export const DEFAULT_BASE_URL = `http://127.0.0.1:${LOCAL_API_PORT}`;
+/** How long a port gets to answer before it counts as not the notetaker. */
+const HELLO_TIMEOUT_MS = 1_500;
 
 
 export class NotetakerClient {
@@ -57,6 +62,26 @@ export class NotetakerClient {
   constructor(private readonly opts: ClientOptions) {
     this.baseUrl = opts.baseUrl ?? DEFAULT_BASE_URL;
     this.fetch = opts.fetch ?? globalThis.fetch.bind(globalThis);
+  }
+
+  /**
+   * Finds the notetaker: it listens on the first free port of a fixed list
+   * (`LOCAL_API_PORTS`), so another program may hold the usual one. Every
+   * port is asked who is there, and only an answer that says "notetaker"
+   * counts: an open port of another program does not. Resolves to the base
+   * URL of the first such port in the list's order; rejects with
+   * NOT_RUNNING when none answers. Ask again after NOT_RUNNING on a call:
+   * the app may have come back on another port. A token is good on any of
+   * them.
+   */
+  static async discover(input: { fetch?: typeof fetch; ports?: readonly number[]; timeoutMs?: number } = {}): Promise<string> {
+    const f = input.fetch ?? globalThis.fetch.bind(globalThis);
+    const urls = (input.ports ?? LOCAL_API_PORTS).map((port) => `http://127.0.0.1:${port}`);
+    // Asked together, so a silent port costs one wait, not one each.
+    const found = await Promise.all(urls.map((url) => isNotetaker(f, url, input.timeoutMs ?? HELLO_TIMEOUT_MS)));
+    const baseUrl = urls[found.indexOf(true)];
+    if (baseUrl === undefined) throw new NotetakerApiError("NOT_RUNNING", "The notetaker app isn't running (or isn't reachable on this computer).");
+    return baseUrl;
   }
 
   /** Exchanges the 6-digit code shown in the notetaker for a token. Keep the
@@ -155,6 +180,16 @@ export class NotetakerClient {
       await new Promise((r) => setTimeout(r, delay));
       delay = Math.min(delay * 2, 15_000);
     }
+  }
+}
+
+/** Whether the program at this address says it is the notetaker. */
+async function isNotetaker(f: typeof fetch, baseUrl: string, timeoutMs: number): Promise<boolean> {
+  try {
+    const res = await f(`${baseUrl}/v1/hello`, { signal: AbortSignal.timeout(timeoutMs) });
+    return res.ok && HelloResponse.safeParse(safeJson(await res.text())).success;
+  } catch {
+    return false;
   }
 }
 

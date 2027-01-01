@@ -920,8 +920,17 @@ export type NotetakerCommand = z.infer<typeof NotetakerCommand>;
 
 // ----------------------------------------------------------------- local API
 
-/** Default port of the local API on 127.0.0.1. */
-export const LOCAL_API_PORT = 47913;
+/** The ports the local API may listen on, on 127.0.0.1: the app takes the
+ *  first that is free, and a client asks each in turn who is there
+ *  (`GET /v1/hello`). The one list both sides go by (2027-01-02). */
+export const LOCAL_API_PORTS = [47913, 47914, 47915, 38913, 28913] as const;
+/** The first choice. */
+export const LOCAL_API_PORT = LOCAL_API_PORTS[0];
+
+/** GET /v1/hello, without a token: says that this is the notetaker, so a
+ *  client looking for its port does not take another program for it. */
+export const HelloResponse = z.object({ app: z.literal("notetaker"), protocolVersion: z.number().int().positive() });
+export type HelloResponse = z.infer<typeof HelloResponse>;
 
 /** POST /v1/pair: the code shown in the desktop app, and a name for the
  *  client ("dualityheart", "my script"). */
@@ -1057,6 +1066,8 @@ export const SettingsView = z.object({
   localApi: z.object({
     /** null when the API couldn't start (e.g. the port is taken). */
     port: z.number().int().nullable(),
+    /** Why it isn't running, when that is known. */
+    problem: z.literal("API_PORTS_TAKEN").optional(),
     clients: z.array(ApiClientView),
     /** Only in the reply to settings.createPairingCode. */
     pairing: z.object({ code: z.string(), expiresAt: EpochMs }).optional(),

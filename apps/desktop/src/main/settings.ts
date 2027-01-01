@@ -8,6 +8,8 @@ import type { SecretStore } from "./secrets.js";
  *  port it listens on). */
 export interface LocalApiControl {
   port(): number | null;
+  /** Why it isn't running, when that is known. */
+  problem?(): "API_PORTS_TAKEN" | undefined;
   createPairingCode(): { code: string; expiresAt: number };
   list(): Promise<ApiClientView[]>;
   revoke(clientId: string): Promise<void>;
@@ -167,7 +169,7 @@ export class SettingsService {
       voices: ((await this.options.voices?.people()) ?? []).map((p) => ({ id: p.id, name: p.name, sessions: p.sessionIds.length })),
       theme: (await this.options.theme?.get()) ?? "system",
       backgroundShortcuts: (await this.options.backgroundShortcuts?.get()) ?? { enabled: false, unavailable: [] },
-      localApi: { port: this.api.port(), clients: await this.api.list(), ...(pairing && { pairing }) },
+      localApi: { port: this.api.port(), ...(this.api.problem?.() && { problem: this.api.problem() }), clients: await this.api.list(), ...(pairing && { pairing }) },
     };
   }
 }

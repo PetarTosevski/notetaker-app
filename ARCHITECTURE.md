@@ -343,7 +343,16 @@ Two complementary surfaces, both defined in `packages/protocol`:
    any website open in the browser could switch the mic on.
 
    Built (2026-11-13, `packages/local-api` + `packages/sdk`): HTTP on
-   `127.0.0.1:47913`. The desktop user presses *Pair an app* and reads a
+   `127.0.0.1:47913`, or, when another program holds that port, the next
+   free one of `LOCAL_API_PORTS` (one list in `packages/protocol`; user
+   decision 2027-01-02, mnt-u2c.14). A client finds it with
+   `NotetakerClient.discover()`: every port of the list is asked
+   `GET /v1/hello` (no token, open to any origin like pairing, and it uses
+   up no pairing attempt), and only an answer `{ app: "notetaker" }` counts,
+   so another program's open port is not taken for the notetaker. A token is
+   bound to its Origin, not to a port, so it works wherever the app is
+   found. When every port is taken, `listen()` rejects with
+   `API_PORTS_TAKEN` and Settings says so. The desktop user presses *Pair an app* and reads a
    6-digit code (valid 2 min, one use; 5 wrong codes lock pairing for a
    minute) to the other app, which POSTs it to `/v1/pair` and gets a token.
    Only the token's SHA-256 is stored (`api-clients.json`), bound to the

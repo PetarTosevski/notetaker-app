@@ -84,6 +84,7 @@ export const apiMessages = {
   API_UNAUTHORIZED: "Missing or unknown token. Pair this app with the notetaker first.",
   API_FORBIDDEN_ORIGIN: "This token can't be used from this website.",
   API_NOT_FOUND: "No such endpoint.",
+  API_PORTS_TAKEN: "Other programs are using every port the notetaker can listen on, so other apps can't reach it.",
   PAIRING_FAILED: "That pairing code is wrong or has expired.",
   PAIRING_LOCKED: "Too many wrong pairing codes. Wait a minute and try again.",
 } as const satisfies Record<string, string>;
