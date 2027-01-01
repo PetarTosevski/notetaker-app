@@ -186,4 +186,115 @@ describe("the Settings page", () => {
     fireEvent.click(keys);
     expect(sent.at(-1)).toEqual({ type: "settings.setBackgroundShortcuts", enabled: true });
   });
+
+  it("saves, replaces and removes the Claude key, and says what happened", async () => {
+    const sent = open(view({ claudeKeySet: false }));
+    const keys = section("Keys");
+    const save = keys.getAllByRole<HTMLButtonElement>("button", { name: "Save key" })[0]!;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(keys.getByLabelText("Claude API key"), { target: { value: "sk-ant-1" } });
+    fireEvent.click(save);
+    expect(sent.at(-1)).toEqual({ type: "settings.setClaudeKey", key: "sk-ant-1" });
+    expect((await keys.findByRole("status")).textContent).toBe("Saved. Notes start with the next session.");
+    cleanup();
+
+    const again = open(view({ sonioxKeySet: true }));
+    const saved = section("Keys");
+    fireEvent.click(saved.getAllByRole("button", { name: "Replace" })[1]!);
+    fireEvent.click(saved.getByRole("button", { name: "Cancel" }));
+    expect(saved.queryByLabelText("Soniox API key")).toBeNull();
+    fireEvent.click(saved.getAllByRole("button", { name: "Replace" })[0]!);
+    fireEvent.click(saved.getByRole("button", { name: "Cancel" }));
+    expect(saved.queryByLabelText("Claude API key")).toBeNull();
+    fireEvent.click(saved.getAllByRole("button", { name: "Remove" })[0]!);
+    expect(again.at(-1)).toEqual({ type: "settings.clearClaudeKey" });
+    await saved.findByText("Key removed. Notes are off.");
+    fireEvent.click(saved.getAllByRole("button", { name: "Remove" })[1]!);
+    expect(again.at(-1)).toEqual({ type: "settings.clearSonioxKey" });
+  });
+
+  it("disconnects an app on the internet and one on this computer", async () => {
+    const sent = open(view());
+    fireEvent.click(section("Send sessions to").getByRole("button", { name: "Disconnect" }));
+    expect(sent.at(-1)).toEqual({ type: "settings.disconnectIntegration", integrationId: "dualityheart" });
+    await section("Send sessions to").findByText("dualityheart disconnected. New sessions stay private.");
+    fireEvent.click(section("Apps on this computer").getByRole("button", { name: "Disconnect" }));
+    expect(sent.at(-1)).toEqual({ type: "settings.revokeApiClient", clientId: "cli_1" });
+  });
+
+  it("says a refused connection code in the section it belongs to", async () => {
+    window.notetaker = stubBridge({ settings: async () => ({ ok: false, code: "INPUT_INVALID", message: "" }) });
+    render(<SettingsPage settings={view({ integrations: [{ id: "dualityheart", title: "dualityheart", connectable: true, connectedTo: null }] })} onChange={() => undefined} whisper={whisper} onWhisper={() => undefined} />);
+    const send = section("Send sessions to");
+    fireEvent.change(send.getByLabelText("dualityheart connection code"), { target: { value: "wrong" } });
+    fireEvent.click(send.getByRole("button", { name: "Connect" }));
+    expect((await send.findByRole("alert")).textContent).not.toBe("");
+    expect(send.getByLabelText("dualityheart connection code").getAttribute("aria-invalid")).toBe("true");
+    expect(section("Keys").queryByRole("alert")).toBeNull();
+  });
+
+  it("tells a delivery that is tried again from one that waits, and a program without a web origin", () => {
+    const base = view();
+    open(view({
+      deliveries: [
+        { ...base.deliveries[0]!, id: 8, status: "retrying", attempts: 3, sessionTitle: "" },
+        { ...base.deliveries[0]!, id: 9, status: "waiting", attempts: 0, kind: "notes" },
+        { ...base.deliveries[0]!, id: 10, status: "failed", attempts: 1 },
+      ],
+      localApi: { port: 47913, clients: [{ id: "cli_2", name: "A script", origin: null, createdAt: 0 }] },
+      backgroundShortcuts: { enabled: true, unavailable: ["Ctrl+Shift+S"] },
+    }));
+    const send = section("Send sessions to");
+    expect(send.getByText("Untitled session, summary")).toBeTruthy();
+    expect(send.getByText("Retrying")).toBeTruthy();
+    expect(send.getByText(/attempt 3, next at/)).toBeTruthy();
+    expect(send.getByText("Waiting")).toBeTruthy();
+    expect(send.getByText(/could not be reached, 1 time\./)).toBeTruthy();
+    expect(section("Apps on this computer").getByText(/^Local program, paired on/)).toBeTruthy();
+    const look = section("Look and shortcuts");
+    expect(look.getByText(/Another program already uses Ctrl\+Shift\+S/)).toBeTruthy();
+    expect(look.getByRole("switch", { name: "Shortcuts in the background" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("says when the pairing code ran out", () => {
+    const settings = view();
+    open({ ...settings, localApi: { ...settings.localApi, pairing: { code: "482913", expiresAt: 0 } } });
+    expect(section("Apps on this computer").getByText(/The pairing code expired before it was used/)).toBeTruthy();
+  });
+
+  it("switches to a downloaded speech model, and says what stands in the way", async () => {
+    const both: WhisperStatus = { ...whisper, options: whisper.options.map((o) => ({ ...o, installed: true })) };
+    const sent: unknown[] = [];
+    const show = (status: WhisperStatus, answer: object = { ok: true, status }) => {
+      cleanup();
+      window.notetaker = stubBridge({ whisper: async (c) => (sent.push(c), answer as never) });
+      render(<SettingsPage settings={view()} onChange={() => undefined} whisper={status} onWhisper={() => undefined} />);
+      return section("Speech on this laptop");
+    };
+    let speech = show(both);
+    expect(speech.getByRole<HTMLButtonElement>("button", { name: "In use" }).disabled).toBe(true);
+    expect(speech.getByText("Downloaded")).toBeTruthy();
+    fireEvent.click(speech.getByRole("radio", { name: /Large turbo/ }));
+    fireEvent.click(speech.getByRole("button", { name: "Use this model" }));
+    expect(sent.at(-1)).toEqual({ type: "whisper.select", model: "large-v3-turbo-q5_0" });
+
+    // A model file set from outside wins over the choice.
+    speech = show({ ...both, overridden: true });
+    expect(speech.getByText(/NOTETAKER_WHISPER_MODEL is set/)).toBeTruthy();
+
+    speech = show({ ...whisper, lastError: "WHISPER_DOWNLOAD_FAILED" }, { ok: false, code: "WHISPER_DOWNLOAD_FAILED", message: "" });
+    expect(speech.getAllByRole("alert")).toHaveLength(1);
+    fireEvent.click(speech.getByRole("radio", { name: /Large turbo/ }));
+    fireEvent.click(speech.getByRole("button", { name: /Download and use/ }));
+    await waitFor(() => expect(speech.getAllByRole("alert")).toHaveLength(2));
+
+    speech = show({ ...whisper, ready: false, serverInstalled: false, installing: { phase: "binary", receivedBytes: 0, totalBytes: 0 } });
+    expect(speech.getByText("Whisper program")).toBeTruthy();
+    speech = show({ ...whisper, ready: false, serverInstalled: false });
+    fireEvent.click(speech.getByRole("radio", { name: /Large turbo/ }));
+    expect(speech.getByRole("button", { name: "Download Whisper (583 MB)" })).toBeTruthy();
+    speech = show({ ...whisper, ready: false, serverInstalled: false, canDownloadServer: false });
+    expect(speech.queryByRole("radio")).toBeNull();
+    expect(speech.getByText(/README/)).toBeTruthy();
+  });
 });
