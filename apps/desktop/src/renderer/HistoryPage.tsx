@@ -1,7 +1,10 @@
-import type { Session, SettingsView } from "@notetaker/protocol";
-import { useEffect, useState } from "react";
+import type { Session, SessionProgress, SettingsView } from "@notetaker/protocol";
+import { useEffect, useMemo, useState } from "react";
 import { Skeleton } from "./icons.js";
-import { countByProfile, durationMs, filterSessions, formatDuration, listSessions, statusLabel } from "./sessions.js";
+import { countByProfile, durationMs, filterSessions, formatDuration, listSessions, sessionState } from "./sessions.js";
+
+/** The filter that is no profile: sessions with something left to do. */
+const UNFINISHED = "unfinished";
 
 interface Props {
   settings: SettingsView | undefined;
@@ -13,17 +16,24 @@ interface Props {
 /** Stored sessions, newest first, filterable by profile and title. */
 export function HistoryPage({ settings, onOpen, onNew }: Props) {
   const [sessions, setSessions] = useState<Session[]>();
+  const [progress, setProgress] = useState<ReadonlyMap<string, SessionProgress>>(new Map());
   const [message, setMessage] = useState<string>();
   const [query, setQuery] = useState("");
   const [profile, setProfile] = useState("all");
 
   useEffect(() => {
-    void listSessions(500).then((r) => ("message" in r ? setMessage(r.message) : setSessions(r.sessions)));
+    void listSessions(500).then((r) => {
+      if ("message" in r) return setMessage(r.message);
+      setProgress(r.progress);
+      setSessions(r.sessions);
+    });
   }, []);
 
-  const all = sessions ?? [];
+  const all = useMemo(() => sessions ?? [], [sessions]);
   const counts = countByProfile(all);
-  const shown = filterSessions(all, { query, profile });
+  const states = useMemo(() => new Map(all.map((s) => [s.id, sessionState(s, progress.get(s.id))])), [all, progress]);
+  const unfinished = all.filter((s) => states.get(s.id)?.unfinished).length;
+  const shown = profile === UNFINISHED ? filterSessions(all, { query, profile: "all", only: (s) => states.get(s.id)?.unfinished ?? false }) : filterSessions(all, { query, profile });
   const profiles = settings?.profiles ?? [];
   const titleOf = (id: string) => profiles.find((p) => p.id === id)?.title ?? id;
 
@@ -43,6 +53,9 @@ export function HistoryPage({ settings, onOpen, onNew }: Props) {
               {p.title} <span className="count">{counts.get(p.id) ?? 0}</span>
             </button>
           ))}
+          <button aria-pressed={profile === UNFINISHED} onClick={() => setProfile(UNFINISHED)}>
+            Not finished <span className="count">{unfinished}</span>
+          </button>
         </div>
         {message && (
           <div role="alert" className="notice err">
@@ -70,7 +83,7 @@ export function HistoryPage({ settings, onOpen, onNew }: Props) {
         )}
         {all.length > 0 && shown.length === 0 && (
           <section className="state" aria-label="Nothing matches">
-            <p>{query.trim() ? `No title has “${query.trim()}” in it.` : "No sessions with this profile."}</p>
+            <p>{query.trim() ? `No title has “${query.trim()}” in it.` : profile === UNFINISHED ? "Every session is finished: transcribed, named and summarized." : "No sessions with this profile."}</p>
             <button
               onClick={() => {
                 setQuery("");
@@ -95,7 +108,7 @@ export function HistoryPage({ settings, onOpen, onNew }: Props) {
               </thead>
               <tbody>
                 {shown.map((s) => {
-                  const status = statusLabel(s);
+                  const status = states.get(s.id)!;
                   const ms = durationMs(s);
                   const story = s.profile === "ttrpg-session";
                   return (
@@ -104,7 +117,7 @@ export function HistoryPage({ settings, onOpen, onNew }: Props) {
                         <button className={`title-link ${story ? "story" : ""}`} onClick={() => onOpen(s.id)}>
                           {s.title || "Untitled session"}
                         </button>
-                        {status.tone === "warn" && <div className="muted small">The app closed mid-session. The transcript is saved up to that point.</div>}
+                        {status.line !== undefined && <div className="muted small under-title">{status.line}</div>}
                       </th>
                       <td>
                         <span className={`badge ${story ? "gold" : ""}`}>{titleOf(s.profile)}</span>

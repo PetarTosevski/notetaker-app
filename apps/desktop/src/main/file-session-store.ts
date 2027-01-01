@@ -1,8 +1,8 @@
-import { appendFile, mkdir, open, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { NotesUpdate, Session, SessionSpeakers, Summary, TranscriptGap, TranscriptRepair, TranscriptSegment, type SessionRecord } from "@notetaker/protocol";
-import type { SessionStore } from "@notetaker/core";
+import { sessionProgress, type SessionOverview, type SessionStore } from "@notetaker/core";
 
 /** session.json (rule D2: schemaVersion, readers dispatch on it). */
 const SessionFileV1 = z.object({
@@ -100,18 +100,17 @@ export class FileSessionStore implements SessionStore {
   }
 
   async list(limit: number): Promise<Session[]> {
-    let ids: string[];
-    try {
-      ids = (await readdir(this.root, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
-    } catch (e) {
-      if (isNotFound(e)) return [];
-      throw e;
-    }
-    const files = await Promise.all(ids.map((id) => this.readSessionFile(id)));
-    return files
-      .flatMap((f) => (f ? [f.session] : []))
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, limit);
+    return (await this.newest(limit)).map((f) => f.session);
+  }
+
+  async overview(limit: number): Promise<SessionOverview[]> {
+    return Promise.all(
+      (await this.newest(limit)).map(async (f) => ({
+        session: f.session,
+        // The transcript's size says whether there is one, without reading it.
+        progress: sessionProgress(f.session.id, { transcribed: await this.hasSegments(f.session.id, f.revision), speakers: f.speakers, summary: f.summary }),
+      })),
+    );
   }
 
   async get(sessionId: string): Promise<SessionRecord | undefined> {
@@ -130,6 +129,31 @@ export class FileSessionStore implements SessionStore {
   }
 
   // ------------------------------------------------------------- internals
+
+  /** The newest session files, newest first. */
+  private async newest(limit: number): Promise<SessionFile[]> {
+    let ids: string[];
+    try {
+      ids = (await readdir(this.root, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
+    } catch (e) {
+      if (isNotFound(e)) return [];
+      throw e;
+    }
+    const files = await Promise.all(ids.map((id) => this.readSessionFile(id)));
+    return files
+      .flatMap((f) => (f ? [f] : []))
+      .sort((a, b) => b.session.createdAt - a.session.createdAt)
+      .slice(0, limit);
+  }
+
+  private async hasSegments(sessionId: string, revision: number | undefined): Promise<boolean> {
+    try {
+      return (await stat(join(this.dir(sessionId), segmentsFile(revision)))).size > 0;
+    } catch (e) {
+      if (isNotFound(e)) return false;
+      throw e;
+    }
+  }
 
   private change(sessionId: string, patch: Partial<Pick<SessionFile, "notes" | "summary" | "speakers" | "repair">>): Promise<void> {
     return this.serial(async () => this.writeSessionFile({ ...(await this.requireSessionFile(sessionId)), ...patch }));

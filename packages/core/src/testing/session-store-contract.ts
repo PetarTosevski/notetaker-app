@@ -3,7 +3,7 @@
  * file store and the in-memory store both run it.
  */
 import { describe, expect, it } from "vitest";
-import { SessionRecord, type Session, type TranscriptSegment } from "@notetaker/protocol";
+import { SessionProgress, SessionRecord, type Session, type TranscriptSegment } from "@notetaker/protocol";
 import type { SessionStore } from "../session-store.js";
 
 export interface SessionStoreContractFixture {
@@ -117,6 +117,35 @@ export function describeSessionStoreContract(name: string, fixture: SessionStore
       await store.putSession(contractSession("ses_mid", 200));
       expect((await store.list(10)).map((s) => s.id)).toEqual(["ses_new", "ses_mid", "ses_old"]);
       expect((await store.list(1)).map((s) => s.id)).toEqual(["ses_new"]);
+    });
+
+    it("says how far each session has come, in the order of the list", async () => {
+      const store = await fixture.makeStore();
+      await store.putSession(contractSession("ses_new", 300));
+      await store.putSession(contractSession("ses_mid", 200));
+      await store.appendSegment(seg("ses_mid", 0));
+      await store.putSpeakers({
+        sessionId: "ses_mid",
+        turns: [{ channel: "mic", startMs: 0, endMs: 900, speaker: 1 }, { channel: "mic", startMs: 900, endMs: 1800, speaker: 2 }, { channel: "mic", startMs: 1800, endMs: 2700, speaker: 1 }],
+        // Speaker 2 got a name and lost it again; speaker 7 is nobody's.
+        renames: [{ speaker: 1, name: "Ana", at: 1 }, { speaker: 2, name: "Boro", at: 2 }, { speaker: 2, name: "", at: 3 }, { speaker: 7, name: "Ghost", at: 4 }],
+        createdAt: 450,
+      });
+      await store.putSession(contractSession("ses_old", 100));
+      await store.appendSegment(seg("ses_old", 0));
+      await store.putSummary({ sessionId: "ses_old", keynote: "They shipped.", overview: "Done.", sections: [], createdAt: 400 });
+
+      const overview = await store.overview(10);
+      expect(overview.map((o) => o.session.id)).toEqual((await store.list(10)).map((s) => s.id));
+      expect(overview.map((o) => SessionProgress.parse(o.progress))).toEqual([
+        { sessionId: "ses_new", transcribed: false, summarized: false },
+        { sessionId: "ses_mid", transcribed: true, people: 2, named: 1, summarized: false },
+        { sessionId: "ses_old", transcribed: true, summarized: true, keynote: "They shipped." },
+      ]);
+      expect((await store.overview(1)).map((o) => o.session.id)).toEqual(["ses_new"]);
+      // A new transcript has no summary yet, and an empty one is no transcript.
+      await store.replaceTranscript(contractSession("ses_old", 100), []);
+      expect((await store.overview(10))[2]?.progress).toEqual({ sessionId: "ses_old", transcribed: false, summarized: false });
     });
 
     it("returns undefined for an unknown session", async () => {

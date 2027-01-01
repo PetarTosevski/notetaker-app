@@ -1,4 +1,4 @@
-import type { AudioChunk, NameSuggestion, NotetakerEvent, RecordingChunk, RecordingPart, RepairStatus, Session, SessionRecord, SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus, Trim, TrimOption, VoiceMatch, WhisperStatus } from "@notetaker/protocol";
+import type { AudioChunk, NameSuggestion, NotetakerEvent, RecordingChunk, RecordingPart, RepairStatus, Session, SessionProgress, SessionRecord, SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus, Trim, TrimOption, VoiceMatch, WhisperStatus } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
 import type { ShortcutAction } from "./shortcuts.js";
 
@@ -34,7 +34,7 @@ export type CommandResult =
   | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type QueryResult =
-  | { ok: true; sessions: Session[] }
+  | { ok: true; sessions: Session[]; /** How far each has come; absent from hosts that don't say. */ progress?: SessionProgress[] }
   | { ok: true; record: SessionRecord }
   | { ok: false; code: NotetakerErrorCode; message: string };
 

@@ -66,6 +66,7 @@ describe("SessionRecorder", () => {
       putSpeakers: (s) => inner.putSpeakers(s),
       putRepair: (r) => inner.putRepair(r),
       list: (n) => inner.list(n),
+      overview: (n) => inner.overview(n),
       get: (id) => inner.get(id),
     };
     const errors: NotetakerEvent[] = [];

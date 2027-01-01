@@ -1,4 +1,5 @@
-import type { NotesUpdate, NotetakerEvent, Session, SessionRecord, SessionSpeakers, Summary, TranscriptGap, TranscriptRepair, TranscriptSegment } from "@notetaker/protocol";
+import type { NotesUpdate, NotetakerEvent, Session, SessionProgress, SessionRecord, SessionSpeakers, Summary, TranscriptGap, TranscriptRepair, TranscriptSegment } from "@notetaker/protocol";
+import { speakerNames } from "./speakers.js";
 import type { Clock } from "./ports.js";
 
 /**
@@ -26,7 +27,28 @@ export interface SessionStore {
   putRepair(repair: TranscriptRepair): Promise<void>;
   /** Newest first (by createdAt). */
   list(limit: number): Promise<Session[]>;
+  /** The same sessions in the same order, each with how far it has come. */
+  overview(limit: number): Promise<SessionOverview[]>;
   get(sessionId: string): Promise<SessionRecord | undefined>;
+}
+
+export interface SessionOverview {
+  session: Session;
+  progress: SessionProgress;
+}
+
+/** How far a session has come, from what is stored of it. */
+export function sessionProgress(sessionId: string, stored: { transcribed: boolean; speakers?: Pick<SessionSpeakers, "turns" | "renames"> | undefined; summary?: Pick<Summary, "keynote"> | undefined }): SessionProgress {
+  const people = stored.speakers && new Set(stored.speakers.turns.map((t) => t.speaker));
+  // A name given to a speaker that was merged away since doesn't count.
+  const named = people && [...speakerNames(stored.speakers!).keys()].filter((speaker) => people.has(speaker)).length;
+  return {
+    sessionId,
+    transcribed: stored.transcribed,
+    ...(people && { people: people.size, named }),
+    summarized: stored.summary !== undefined,
+    ...(stored.summary?.keynote !== undefined && { keynote: stored.summary.keynote }),
+  };
 }
 
 /** A store in memory, for tests and hosts without a disk. */
@@ -76,6 +98,13 @@ export class InMemorySessionStore implements SessionStore {
       .map((r) => structuredClone(r.session))
       .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, limit);
+  }
+
+  async overview(limit: number): Promise<SessionOverview[]> {
+    return (await this.list(limit)).map((session) => {
+      const record = this.require(session.id);
+      return { session, progress: sessionProgress(session.id, { transcribed: record.segments.length > 0, speakers: record.speakers, summary: record.summary }) };
+    });
   }
 
   async get(sessionId: string): Promise<SessionRecord | undefined> {

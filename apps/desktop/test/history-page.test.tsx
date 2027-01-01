@@ -45,6 +45,7 @@ describe("the History page", () => {
       ["All 3", "true"],
       ["Meeting 2", "false"],
       ["RPG session 1", "false"],
+      ["Not finished 1", "false"],
     ]);
     fireEvent.click(filters.getByRole("button", { name: /RPG session/ }));
     expect(rows()).toHaveLength(1);
@@ -57,6 +58,54 @@ describe("the History page", () => {
     expect(screen.queryByRole("table")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Clear the search" }));
     expect(rows()).toHaveLength(3);
+  });
+
+  it("says what is left of each session, and lists the unfinished ones alone", async () => {
+    const list = [
+      session({ id: "a", title: "Summarized" }),
+      session({ id: "b", title: "Only recorded", sttEngine: "none" }),
+      session({ id: "c", title: "No speakers yet" }),
+      session({ id: "d", title: "Two unnamed" }),
+      session({ id: "e", title: "Named" }),
+      session({ id: "f", title: "In the works", sttEngine: "none" }),
+      session({ id: "g", title: "Broke", status: "failed" }),
+    ];
+    const progress = [
+      { sessionId: "a", transcribed: true, people: 3, named: 3, summarized: true, keynote: "The release moves to March." },
+      { sessionId: "b", transcribed: false, summarized: false },
+      { sessionId: "c", transcribed: true, summarized: false },
+      { sessionId: "d", transcribed: true, people: 5, named: 3, summarized: false },
+      { sessionId: "e", transcribed: true, people: 2, named: 2, summarized: false },
+      { sessionId: "f", transcribed: false, summarized: false, running: { step: "transcript" as const, progress: 0.627 } },
+      { sessionId: "g", transcribed: true, summarized: false },
+    ];
+    open(async () => ({ ok: true, sessions: list, progress }));
+    await screen.findByRole("table");
+    const said = () => rows().map((r) => [within(r).getByRole("rowheader").querySelector(".under-title")?.textContent, within(r).getAllByRole("cell").at(-1)!.textContent]);
+    expect(said()).toEqual([
+      ["The release moves to March.", "Summary ready"],
+      ["Recorded. Not transcribed yet.", "Recorded"],
+      ["Transcribed. The speakers aren't told apart yet.", "Find the speakers"],
+      ["Transcribed. 2 voices have no name yet.", "Name the speakers"],
+      ["Transcribed and named. No summary yet.", "Write the summary"],
+      ["Being worked on now. You can go on using the app.", "Transcribing, 62%"],
+      [undefined, "Failed"],
+    ]);
+
+    const filters = within(screen.getByRole("group", { name: "Filter sessions" }));
+    fireEvent.click(filters.getByRole("button", { name: "Not finished 5" }));
+    expect(screen.getAllByRole("rowheader").map((r) => r.querySelector("button")!.textContent)).toEqual(["Only recorded", "No speakers yet", "Two unnamed", "Named", "In the works"]);
+    // The title search works inside it.
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search sessions" }), { target: { value: "named" } });
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("says that nothing is left when every session is finished", async () => {
+    open(async () => ({ ok: true, sessions: [session({})], progress: [{ sessionId: "ses_1", transcribed: true, summarized: true }] }));
+    fireEvent.click(within(await screen.findByRole("group", { name: "Filter sessions" })).getByRole("button", { name: "Not finished 0" }));
+    expect(screen.getByText("Every session is finished: transcribed, named and summarized.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show all sessions" }));
+    expect(rows()).toHaveLength(1);
   });
 
   it("shows that it is reading, then invites a first session when there are none", async () => {

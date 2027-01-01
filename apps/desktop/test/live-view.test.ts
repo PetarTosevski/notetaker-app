@@ -49,7 +49,7 @@ describe("transcript labels", () => {
 });
 
 describe("history filters", async () => {
-  const { countByProfile, filterSessions, statusLabel } = await import("../src/renderer/sessions.js");
+  const { countByProfile, filterSessions, sessionState, statusLabel } = await import("../src/renderer/sessions.js");
   const list = [
     { title: "The Hollow Lantern, session 7", profile: "ttrpg-session" },
     { title: "Weekly product sync", profile: "meeting" },
@@ -67,6 +67,21 @@ describe("history filters", async () => {
     expect(statusLabel({ status: "done", sttEngine: "whisper-local" }).label).toBe("Done");
     expect(statusLabel({ status: "done", sttEngine: "none" }).label).toBe("Recorded");
     expect(statusLabel({ status: "recording", sttEngine: "none" })).toEqual({ label: "Interrupted", tone: "warn" });
+    expect(filterSessions(list, { query: "", profile: "all", only: (s) => s.title.startsWith("V") }).map((s) => s.title)).toEqual(["Vendor call"]);
+
+    // What a session's row says: what runs now, else the next thing to do.
+    const done = { status: "done" as const, sttEngine: "whisper-local" };
+    const at = { sessionId: "s", transcribed: true, summarized: false };
+    expect(sessionState(done, undefined)).toEqual({ label: "Done", tone: "ok", unfinished: false });
+    expect(sessionState({ status: "recording", sttEngine: "none" }, at)).toMatchObject({ label: "Interrupted", unfinished: true });
+    expect(sessionState({ status: "failed", sttEngine: "none" }, at)).toEqual({ label: "Failed", tone: "err", unfinished: false });
+    expect(sessionState(done, { ...at, summarized: true })).toEqual({ label: "Summary ready", tone: "ok", unfinished: false });
+    expect(sessionState(done, { ...at, people: 4, named: 3 }).line).toBe("Transcribed. 1 voice has no name yet.");
+    expect(sessionState(done, { ...at, people: 4 }).label).toBe("Name the speakers");
+    expect(sessionState(done, { ...at, running: { step: "speakers", progress: 0.4 } }).label).toBe("Finding the speakers, 40%");
+    expect(sessionState(done, { ...at, running: { step: "transcript", progress: 0 } }).label).toBe("Transcribing");
+    expect(sessionState(done, { ...at, running: { step: "summary", progress: 0.5 } })).toMatchObject({ label: "Writing the summary", unfinished: true });
+    expect(sessionState(done, { ...at, running: { step: "repair", progress: 0.5 } }).label).toBe("Repairing words");
   });
 });
 

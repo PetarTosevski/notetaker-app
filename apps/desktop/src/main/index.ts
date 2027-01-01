@@ -280,6 +280,14 @@ const integrations = new IntegrationHost({
   },
 });
 
+/** The step each session is being worked on right now, from what the
+ *  services publish, for the History list. */
+const runningSteps = new Map<string, { step: "transcript" | "speakers" | "summary" | "repair"; progress: number }>();
+function noteStep(step: "transcript" | "speakers" | "summary" | "repair", status: { sessionId: string; state: string; progress: number }): void {
+  if (status.state === "running") runningSteps.set(status.sessionId, { step, progress: Math.min(1, Math.max(0, status.progress)) });
+  else if (runningSteps.get(status.sessionId)?.step === step) runningSteps.delete(status.sessionId);
+}
+
 const controller = new DesktopController({
   ...(SAVE_AUDIO && { audioTap: new WavFileTap(() => join(app.getPath("userData"), "sessions"), (m) => console.warn(m)) }),
   recordings: {
@@ -290,6 +298,7 @@ const controller = new DesktopController({
     get: (id) => recordings().get(id),
     clearTrim: (id) => recordings().clearTrim(id),
   },
+  running: (id) => runningSteps.get(id),
   isProcessing: (id) =>
     (importService?.isImporting(id) ?? false) || (transcriptionService?.isRunningFor(id) ?? false) || (speakerService?.isRunning ?? false) || (summaryService?.isRunningFor(id) ?? false),
   profiles,
@@ -305,6 +314,7 @@ const controller = new DesktopController({
     putRepair: (r) => sessionStore().putRepair(r),
     putSpeakers: (s) => sessionStore().putSpeakers(s),
     list: (n) => sessionStore().list(n),
+    overview: (n) => sessionStore().overview(n),
     get: (id) => sessionStore().get(id),
   },
   makeSummarizer: async () => {
@@ -462,6 +472,7 @@ const transcription = () =>
     publish: (status) => {
       keepAwake("transcription", status.state === "running");
       tellWhenOver("transcription", status, "The transcript is ready", "The transcription stopped");
+      noteStep("transcript", status);
       if (win && !win.isDestroyed()) win.webContents.send(IPC.transcriptionStatus, status);
     },
     warn: (m) => console.warn(m),
@@ -489,6 +500,7 @@ const speakers = () =>
     publish: (status) => {
       keepAwake("speakers", status.state === "running");
       tellWhenOver("speakers", status, "The speakers are found", "Finding the speakers stopped");
+      noteStep("speakers", status);
       if (win && !win.isDestroyed()) win.webContents.send(IPC.speakersStatus, status);
     },
     warn: (m) => console.warn(m),
@@ -509,6 +521,7 @@ const summaries = () =>
       return key === undefined ? undefined : createClaudeRecordingSummarizer(key, quality, signal);
     },
     publish: (status) => {
+      noteStep("summary", status);
       if (win && !win.isDestroyed()) win.webContents.send(IPC.summaryStatus, status);
     },
     warn: (m) => console.warn(m),
@@ -528,6 +541,7 @@ const repairs = () =>
       return key === undefined ? undefined : createClaudeRecordingSummarizer(key, "standard", signal);
     },
     publish: (status) => {
+      noteStep("repair", status);
       if (win && !win.isDestroyed()) win.webContents.send(IPC.repairStatus, status);
     },
     warn: (m) => console.warn(m),

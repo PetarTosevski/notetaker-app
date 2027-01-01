@@ -270,6 +270,24 @@ export const SessionExportFile = z.discriminatedUnion("schemaVersion", [
 ]);
 export type SessionExportFile = z.infer<typeof SessionExportFile>;
 
+/** How far a stored session has come, for lists: what was done to it and
+ *  what runs on it now. Worked out from the stored session, never stored. */
+export const SessionProgress = z.object({
+  sessionId: Id,
+  /** It has a transcript. */
+  transcribed: z.boolean(),
+  /** People told apart, and how many of them have a name; absent until
+   *  the speakers were found. */
+  people: z.number().int().nonnegative().optional(),
+  named: z.number().int().nonnegative().optional(),
+  summarized: z.boolean(),
+  /** The summary's one sentence, when it has one. */
+  keynote: z.string().optional(),
+  /** The step being worked on right now, 0..1 done. */
+  running: z.object({ step: z.enum(["transcript", "speakers", "summary", "repair"]), progress: z.number().min(0).max(1) }).optional(),
+});
+export type SessionProgress = z.infer<typeof SessionProgress>;
+
 /** Read-only questions a UI or integration can ask (local API, IPC). */
 export const NotetakerQuery = z.discriminatedUnion("type", [
   /** Newest first. */

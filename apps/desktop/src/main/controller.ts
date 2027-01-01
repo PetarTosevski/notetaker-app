@@ -1,4 +1,4 @@
-import { AudioChunk, NotetakerCommand, NotetakerQuery, RecordingChunk, type NotetakerEvent, type RecordingPart, type Session, type SessionRecord } from "@notetaker/protocol";
+import { AudioChunk, NotetakerCommand, NotetakerQuery, RecordingChunk, type NotetakerEvent, type RecordingPart, type Session, type SessionProgress, type SessionRecord } from "@notetaker/protocol";
 import {
   canContinue,
   DEFAULT_SAMPLE_RATE,
@@ -50,6 +50,8 @@ export interface ControllerDeps {
   integrations?: IntegrationHost;
   /** The session is being imported, transcribed or otherwise worked on. */
   isProcessing?(sessionId: string): boolean;
+  /** The step being worked on for a stored session right now, if any. */
+  running?(sessionId: string): SessionProgress["running"];
   /** Gets a copy of the transcribed audio (development: NOTETAKER_SAVE_AUDIO). */
   audioTap?: AudioTap;
 }
@@ -75,8 +77,17 @@ export class DesktopController {
     if (!parsed.success) return failure(new NotetakerError("INPUT_INVALID"));
     const q = parsed.data;
     switch (q.type) {
-      case "sessions.list":
-        return { ok: true, sessions: await this.deps.store.list(q.limit) };
+      case "sessions.list": {
+        const overview = await this.deps.store.overview(q.limit);
+        return {
+          ok: true,
+          sessions: overview.map((o) => o.session),
+          progress: overview.map(({ session, progress }) => {
+            const running = this.deps.running?.(session.id);
+            return running ? { ...progress, running } : progress;
+          }),
+        };
+      }
       case "sessions.get": {
         // Let the session's queued writes land first, so the record is current.
         await this.recorder.flushed();

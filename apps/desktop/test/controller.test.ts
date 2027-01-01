@@ -334,6 +334,40 @@ describe("DesktopController", () => {
     expect(events.some((e) => e.type === "error")).toBe(false);
   });
 
+  it("lists sessions with how far each has come, and what runs on one now", async () => {
+    const { controller, store } = setup();
+    const session = await started(controller);
+    for (let i = 0; i < 10; i++) controller.audio(chunk());
+    await controller.command({ type: "session.stop", sessionId: session.id });
+    await controller.settled();
+    await store.putSession({ ...session, id: "ses_bare", createdAt: 1 });
+    expect(await controller.query({ type: "sessions.list" })).toMatchObject({
+      ok: true,
+      sessions: [{ id: session.id }, { id: "ses_bare" }],
+      progress: [
+        { sessionId: session.id, transcribed: true, summarized: false },
+        { sessionId: "ses_bare", transcribed: false, summarized: false },
+      ],
+    });
+
+    const busy = new DesktopController({
+      recordings: { isOpen: () => false, write: async () => undefined, whenDrained: async () => undefined, close: async () => undefined, get: async () => undefined, clearTrim: async () => undefined },
+      makeEngine: async () => new FakeSttEngine([]),
+      makeSummarizer: async () => undefined,
+      profiles: new ProfileRegistry(builtInProfiles),
+      clock: new ManualClock(1),
+      ids: new SequentialIds(),
+      emit: () => undefined,
+      store,
+      running: (id) => (id === "ses_bare" ? { step: "transcript", progress: 0.25 } : undefined),
+    });
+    const listed = await busy.query({ type: "sessions.list" });
+    expect(listed.ok && "progress" in listed && listed.progress).toEqual([
+      { sessionId: session.id, transcribed: true, summarized: false },
+      { sessionId: "ses_bare", transcribed: false, summarized: false, running: { step: "transcript", progress: 0.25 } },
+    ]);
+  });
+
   it("stores a failed session's final status", async () => {
     let cb!: Parameters<SttEngine["open"]>[1];
     const engine: SttEngine = {
