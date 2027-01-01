@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { besideSummary, chaptersOf, chapterTalkers, currentStep, sessionSteps, talkers, voiceTalk, wordsChanged, type StepsInput } from "../src/renderer/session-view.js";
+import { besideSummary, chaptersOf, chapterTalkers, currentStep, sessionSteps, talkers, voiceTalk, wordsChanged, type StepsInput, transcribedBy } from "../src/renderer/session-view.js";
 
 const line = (seq: number, seconds: number) => ({ seq, startMs: seq * 10_000, endMs: seq * 10_000 + seconds * 1000 });
 // Six lines: Ана 30 s, speaker 2 15 s, speaker 3 1 s, one line without a speaker.
@@ -120,5 +120,13 @@ describe("wordsChanged", () => {
     expect(wordsChanged("барав во академска да", "Барав во Академска, да...")).toBe(false);
     expect(wordsChanged("хуман биинг anymore", "human being anymore")).toBe(true);
     expect(wordsChanged("лајтновелзот", "light novels-от")).toBe(true);
+  });
+});
+
+describe("who made the transcript", () => {
+  it("is said in words, with the model when it is known", () => {
+    expect(transcribedBy("none", undefined)).toBe("Not transcribed");
+    expect(transcribedBy("soniox-async", "stt-async-v4")).toBe("Soniox (stt-async-v4)");
+    expect(transcribedBy("whisper-local", undefined)).toBe("This laptop");
   });
 });

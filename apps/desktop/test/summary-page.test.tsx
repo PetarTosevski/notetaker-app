@@ -261,7 +261,15 @@ describe("a session's page", () => {
     fireEvent.click(share.getByRole("button", { name: /Send to dualityheart/ }));
     expect(await share.findByText(/On its way to dualityheart/)).toBeTruthy();
     expect(asked.at(-1)).toEqual({ type: "share.send", sessionId: "ses_1", integrationId: "dualityheart" });
-    expect(share.getByRole("heading", { name: "About this session" })).toBeTruthy();
+    const about = share.getByRole("heading", { name: "About this session" }).parentElement!;
+    expect([...about.querySelectorAll("dt")].map((dt) => `${dt.textContent}: ${dt.nextElementSibling?.textContent}`).slice(2)).toEqual([
+      "Audio: Room",
+      "Length: 2 min",
+      "Transcribed by: This laptop",
+      "Language: mk",
+      "Speakers: 2, 1 named",
+      "Summary by: Claude",
+    ]);
   });
 
   it("shows the repaired text, marks lines with other words, and the text as heard on request", () => {

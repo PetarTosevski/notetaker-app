@@ -12,7 +12,7 @@ import { Chapters } from "./Chapters.js";
 import { SharePanel } from "./SharePanel.js";
 import { SummaryPanel } from "./SummaryPanel.js";
 import { RepairPanel } from "./RepairPanel.js";
-import { besideSummary, chaptersOf, chapterTalkers, currentStep, sessionSteps, speakerLabel, talkers, voiceClass, wordsChanged, type StepKey } from "./session-view.js";
+import { besideSummary, chaptersOf, chapterTalkers, currentStep, sessionSteps, speakerLabel, talkers, transcribedBy, voiceClass, wordsChanged, type StepKey } from "./session-view.js";
 import { TranscriptionPanel } from "./TranscriptionPanel.js";
 import { errorCopy } from "./errors.js";
 import { durationMs, formatDuration, statusLabel } from "./sessions.js";
@@ -470,12 +470,30 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
                 <dd>{time(session.endedAt)}</dd>
                 <dt>Audio</dt>
                 <dd>{session.channels.map((c) => channelLabel(c).label).join(" and ")}</dd>
-                <dt>Notes updates</dt>
-                <dd>{notes?.version ?? 0}</dd>
-                <dt>Speech engine</dt>
-                <dd>{session.sttEngine}</dd>
-                <dt>Speech model</dt>
-                <dd>{session.sttModel ?? "not recorded"}</dd>
+                {ms !== undefined && (
+                  <>
+                    <dt>Length</dt>
+                    <dd>{formatDuration(ms)}</dd>
+                  </>
+                )}
+                {player.files > 0 && (
+                  <>
+                    <dt>Recording</dt>
+                    <dd>{player.files === 1 ? "1 file" : `${player.files} files`}, on this laptop</dd>
+                  </>
+                )}
+                <dt>Transcribed by</dt>
+                <dd>{transcribedBy(session.sttEngine, session.sttModel)}</dd>
+                {session.languages.length > 0 && (
+                  <>
+                    <dt>{session.languages.length === 1 ? "Language" : "Languages"}</dt>
+                    <dd>{session.languages.join(", ")}</dd>
+                  </>
+                )}
+                <dt>Speakers</dt>
+                <dd>{found === undefined ? "Not found yet" : `${found}, ${names.size} named`}</dd>
+                <dt>Summary by</dt>
+                <dd>{summary ? (summary.model ?? "Claude") : "Not written"}</dd>
               </dl>
             </section>
           </aside>

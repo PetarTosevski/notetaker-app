@@ -1,3 +1,4 @@
+import { NO_STT_ENGINE } from "@notetaker/core";
 import type { Chapter, SpeakersStatus, SummaryStatus, TranscriptionStatus, TranscriptSegment } from "@notetaker/protocol";
 
 type Line = Pick<TranscriptSegment, "seq" | "startMs" | "endMs">;
@@ -83,6 +84,13 @@ export function voiceTalk<T extends { speaker: number; startMs: number; endMs: n
     found.set(turn.speaker, { ms: (t?.ms ?? 0) + ms, longest: t && t.longest.endMs - t.longest.startMs >= ms ? t.longest : turn });
   }
   return found;
+}
+
+/** Who made the transcript, in words, from the engine a session names. */
+export function transcribedBy(engine: string, model: string | undefined): string {
+  if (engine === NO_STT_ENGINE) return "Not transcribed";
+  const who = engine.startsWith("soniox") ? "Soniox" : "This laptop";
+  return model === undefined ? who : `${who} (${model})`;
 }
 
 // ------------------------------------------------------------------- steps

@@ -10,6 +10,8 @@ import { formatOffset } from "./transcript-state.js";
 export interface Player {
   /** The session has audio to play. */
   available: boolean;
+  /** How many audio files the recording is made of. */
+  files: number;
   /** Plays from a moment of the session. */
   playFrom: (channel: Channel, ms: number) => void;
   /** What is heard now, on the session's timeline. */
@@ -87,6 +89,7 @@ export function usePlayer(session: Session | undefined, track: PlayerTrack = NO_
 
   return {
     available,
+    files: parts.length,
     playFrom,
     now,
     bar: session && available && (
