@@ -23,33 +23,42 @@ function open(o: { whisperReady?: boolean; sonioxKeySet?: boolean } = {}) {
 }
 const radio = (name: RegExp) => screen.getByRole<HTMLInputElement>("radio", { name });
 
+/** The "Where this session goes" table, as rows of text. */
+const where = () => [...document.querySelectorAll(".where dt")].map((dt) => `${dt.textContent}: ${dt.nextElementSibling?.querySelector("strong")?.textContent}`);
+
 describe("StartPage: what happens while recording", () => {
   it("records only by default, and offers a live transcript on this laptop or with Soniox", () => {
     const form = open({ whisperReady: true, sonioxKeySet: true });
-    expect(radio(/Record only/).checked).toBe(true);
-    expect(screen.getByText(/Audio stays on this laptop/)).toBeTruthy();
+    expect(radio(/Only record/).checked).toBe(true);
+    expect(where()).toEqual(["Audio: This laptop", "Transcript: Later", "Notes: Later", "Other apps: None"]);
 
     fireEvent.click(radio(/Live transcript with Soniox/));
     expect(form()).toMatchObject({ liveTranscript: true, liveEngine: "soniox" });
     // Said before recording starts: this choice sends audio away.
-    expect(screen.getByText(/The audio goes to Soniox as you speak/)).toBeTruthy();
-    expect(screen.queryByText(/Audio stays on this laptop/)).toBeNull();
-    expect(screen.queryByText("Private by default")).toBeNull();
+    expect(where()).toEqual(["Audio: This laptop", "Live words: Soniox", "Notes: Off", "Other apps: None"]);
+    expect(screen.getByText("Gets the audio as you speak.")).toBeTruthy();
+    expect(document.querySelector(".where strong.send")?.textContent).toBe("Soniox");
 
     fireEvent.click(radio(/Live transcript on this laptop/));
     expect(form()).toMatchObject({ liveTranscript: true, liveEngine: "local" });
-    expect(screen.getByText(/Audio stays on this laptop/)).toBeTruthy();
+    expect(where()[1]).toBe("Live words: This laptop");
+    expect(document.querySelector(".where strong.send")).toBeNull();
 
-    fireEvent.click(radio(/Record only/));
+    fireEvent.click(radio(/Only record/));
     expect(form().liveTranscript).toBe(false);
+  });
+
+  it("says what each way costs", () => {
+    open({ whisperReady: true, sonioxKeySet: true });
+    expect([...document.querySelectorAll(".card .price")].map((e) => e.textContent)).toEqual(["Free", "Free", "About $0.12 per hour"]);
   });
 
   it("can't choose a way that isn't set up, and says what it needs", () => {
     open();
     expect(radio(/Live transcript with Soniox/).disabled).toBe(true);
     expect(radio(/Live transcript on this laptop/).disabled).toBe(true);
-    expect(screen.getByText("Add a Soniox API key in Settings to use it.")).toBeTruthy();
-    expect(screen.getByText("Needs a speech model: download one in Settings.")).toBeTruthy();
-    expect(radio(/Record only/).disabled).toBe(false);
+    expect(screen.getByText("Needs a Soniox key. Add it in Settings.")).toBeTruthy();
+    expect(screen.getByText("Needs a speech model. Download one in Settings.")).toBeTruthy();
+    expect(radio(/Only record/).disabled).toBe(false);
   });
 });

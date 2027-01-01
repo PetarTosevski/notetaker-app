@@ -13,7 +13,7 @@ import { errorCopy, micErrorCode } from "./errors.js";
 import { startCapture, type Capture } from "./audio/capture.js";
 import { CAPTURE_RATE, openMic, openSystemAudio } from "./audio/mic.js";
 import { NEW_METER, RecordingPanel, type ChannelMeter } from "./RecordingPanel.js";
-import { channelLabel, elapsedMs, FOLLOWING, isAtEnd, newLinesSince, onScrolled, SILENCE_PEAK, SILENCE_WARN_MS, type Follow } from "./live-view.js";
+import { channelLabel, elapsedMs, levelPercent, FOLLOWING, isAtEnd, newLinesSince, onScrolled, SILENCE_PEAK, SILENCE_WARN_MS, type Follow } from "./live-view.js";
 import { formatOffset, initialTranscript, parseLanguages, reduceTranscript } from "./transcript-state.js";
 
 type LocalError = { code: NotetakerErrorCode; fatal: boolean } | undefined;
@@ -396,8 +396,8 @@ export function App() {
         )}
       </header>
 
-      {onSessionPage && !ended && (
-        <div className="statusbar">
+      {open && !ended && (onSessionPage || live) && (
+        <div className={`statusbar ${pill.className}`}>
           <span className={`rec-pill ${pill.className}`} role="status">
             <span className="dot" aria-hidden />
             {pill.label}
@@ -407,11 +407,19 @@ export function App() {
               {formatOffset(elapsed)}
             </span>
           )}
-          <span className="channels">
-            <span className="channel room">Room</span>
-            {session.channels.includes("system") &&
-              (callLost ? <span className="channel off">Call audio unavailable</span> : <span className="channel call">Call</span>)}
-          </span>
+          {session.channels.map((channel) => {
+            const { label } = channelLabel(channel);
+            if (channel === "system" && callLost) return <span key={channel} className="bar-level off">Call audio unavailable</span>;
+            const percent = state.status === "recording" ? levelPercent(meters[channel]?.peak ?? 0) : 0;
+            return (
+              <span key={channel} className="bar-level">
+                {label}
+                <span role="meter" aria-label={`${label} level`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+                  <span style={{ width: `${percent}%` }} />
+                </span>
+              </span>
+            );
+          })}
           {live && (
             <span className="actions">
               {state.status === "recording" ? (
@@ -423,7 +431,7 @@ export function App() {
                   Resume <kbd>{keysFor("pause-resume")}</kbd>
                 </button>
               )}
-              <button className="danger" disabled={busy} onClick={() => void send("session.stop")} aria-keyshortcuts="Control+Shift+S">
+              <button className="stop" disabled={busy} onClick={() => void send("session.stop")} aria-keyshortcuts="Control+Shift+S">
                 Stop <kbd>{keysFor("stop")}</kbd>
               </button>
             </span>
@@ -558,13 +566,18 @@ export function App() {
         </div>
         </>
       )}
-      <footer className="footer">
-        <span className="local">Audio stays on this laptop.</span>
-        {!(onSessionPage && recordOnly) && (
-          <span>Speech is turned into text locally{settings?.claudeKeySet ? "; transcript text goes to Claude for notes." : "."}</span>
-        )}
-        {onSessionPage && <span className={sharedWith.length > 0 ? "send" : ""}>{sharedWith.length > 0 ? `${recordOnly || ended ? "Shared" : "Sending notes"} ${recordOnly || ended ? "with" : "to"} ${sharedWith.join(", ")}` : "No app receives this session"}</span>}
-      </footer>
+      {onSessionPage && (
+        <footer className="footer">
+          <span className="local">Audio is saved on this laptop.</span>
+          {!ended && !recordOnly && (
+            <>
+              {session.sttEngine.startsWith("soniox") ? <span className="send">Soniox gets the audio as you speak.</span> : <span>Speech is turned into text on this laptop.</span>}
+              {settings?.claudeKeySet && <span className="send">Claude gets the words for the notes.</span>}
+            </>
+          )}
+          <span className={sharedWith.length > 0 ? "send" : ""}>{sharedWith.length > 0 ? `${recordOnly || ended ? "Shared" : "Sending notes"} ${recordOnly || ended ? "with" : "to"} ${sharedWith.join(", ")}` : "No app receives this session"}</span>
+        </footer>
+      )}
     </div>
   );
 }

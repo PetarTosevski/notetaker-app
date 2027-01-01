@@ -36,18 +36,20 @@ const PROFILE_HINTS: Record<string, string> = {
 
 /** What can happen to the speech while it is recorded. */
 const WAYS = [
-  { id: "none", title: "Record only", hint: "Transcribe afterwards, on this laptop or with Soniox.", missing: "" },
+  { id: "none", title: "Only record", hint: "Make the transcript afterwards, on this laptop or with Soniox.", missing: "", price: "Free" },
   {
     id: "local",
     title: "Live transcript on this laptop",
-    hint: "Weak for Macedonian, and heavy on the battery.",
-    missing: "Needs a speech model: download one in Settings.",
+    hint: "Words appear while people talk. Weak for Macedonian, and heavy on the battery.",
+    missing: "Needs a speech model. Download one in Settings.",
+    price: "Free",
   },
   {
     id: "soniox",
     title: "Live transcript with Soniox",
-    hint: "Sends the audio to Soniox as you speak; about $0.12 per hour. If the connection drops, the recording goes on.",
-    missing: "Add a Soniox API key in Settings to use it.",
+    hint: "Sends the audio to Soniox as you speak. If the connection drops, the recording goes on.",
+    missing: "Needs a Soniox key. Add it in Settings.",
+    price: "About $0.12 per hour",
   },
 ];
 
@@ -67,6 +69,24 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
   const apps = (settings?.integrations ?? []).filter((a) => !a.connectable || a.connectedTo !== null);
   const sharedTitles = apps.filter((a) => form.shareWith.includes(a.id)).map((a) => a.title);
 
+  // Where each kind of data goes, said before anything is recorded.
+  const where: { what: string; who: string; away: boolean; note?: string }[] = [
+    { what: "Audio", who: "This laptop", away: false, note: "The recording is saved here." },
+    !form.liveTranscript
+      ? { what: "Transcript", who: "Later", away: false, note: "You choose how after you stop." }
+      : toSoniox
+        ? { what: "Live words", who: "Soniox", away: true, note: "Gets the audio as you speak." }
+        : { what: "Live words", who: "This laptop", away: false, note: "Nothing is uploaded." },
+    !form.liveTranscript
+      ? { what: "Notes", who: "Later", away: false, note: "Written once there is a transcript." }
+      : settings?.claudeKeySet
+        ? { what: "Notes", who: "Claude", away: true, note: "Gets the transcript text, with your API key." }
+        : { what: "Notes", who: "Off", away: false, note: "Add a Claude key in Settings." },
+    sharedTitles.length > 0
+      ? { what: "Other apps", who: sharedTitles.join(", "), away: true, note: "Gets the transcript, notes and summary. Never the audio." }
+      : { what: "Other apps", who: "None", away: false },
+  ];
+
   return (
     <div className="page">
       <div className="page-grid">
@@ -82,21 +102,40 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
 
           <div className="field">
             <label htmlFor="title">Session title</label>
-            <input id="title" value={form.title} placeholder="Untitled session" onChange={(e) => set({ title: e.target.value })} />
+            <input id="title" className="title" value={form.title} placeholder="Untitled session" onChange={(e) => set({ title: e.target.value })} />
           </div>
 
           <fieldset className="field">
-            <legend>Notes profile</legend>
+            <legend>What are you recording?</legend>
             <div className="cards">
               {profiles.map((p) => (
                 <label key={p.id} className={`card ${form.profile === p.id ? "selected" : ""}`}>
                   <input type="radio" name="profile" checked={form.profile === p.id} onChange={() => set({ profile: p.id })} />
                   <span>
-                    <strong>{p.title}</strong>
+                    <strong className={p.id === "ttrpg-session" ? "story" : undefined}>{p.title}</strong>
                     {PROFILE_HINTS[p.id] && <span className="muted small">{PROFILE_HINTS[p.id]}</span>}
                   </span>
                 </label>
               ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="field">
+            <legend>While recording</legend>
+            <div className="cards stack">
+              {WAYS.map((way) => {
+                const off = way.id === "local" ? !whisperReady : way.id === "soniox" ? !sonioxReady : false;
+                return (
+                  <label key={way.id} className={`card ${chosen === way.id ? "selected" : ""} ${off ? "off" : ""}`}>
+                    <input type="radio" name="live" value={way.id} checked={chosen === way.id} disabled={off} onChange={() => set(way.id === "none" ? { liveTranscript: false } : { liveTranscript: true, liveEngine: way.id })} />
+                    <span>
+                      <strong>{way.title}</strong>
+                      <span className="muted small">{off ? way.missing : way.hint}</span>
+                    </span>
+                    <span className="price">{way.price}</span>
+                  </label>
+                );
+              })}
             </div>
           </fieldset>
 
@@ -114,43 +153,27 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
               </button>
               <span>
                 <strong id="call-label">Call audio</strong>
-                <span className="muted">Also capture what this computer plays, so the other side of a video call is recorded.</span>
-                <span className="call-hint">Use headphones, or the mic hears the call twice.</span>
+                <span className="muted small">Also record what this computer plays, for the other side of a video call. Use headphones, or the mic hears the call twice.</span>
               </span>
             </div>
           )}
 
-          <fieldset className="engines live">
-            <legend>While recording</legend>
-            {WAYS.map((way) => {
-              const off = way.id === "local" ? !whisperReady : way.id === "soniox" ? !sonioxReady : false;
-              return (
-                <label key={way.id} className={off ? "off" : undefined}>
-                  <input type="radio" name="live" value={way.id} checked={chosen === way.id} disabled={off} onChange={() => set(way.id === "none" ? { liveTranscript: false } : { liveTranscript: true, liveEngine: way.id })} />
-                  <span>
-                    <strong>{way.title}</strong> <span className="muted">{off ? way.missing : way.hint}</span>
-                  </span>
-                </label>
-              );
-            })}
-          </fieldset>
-
           <div className="field">
-            <label htmlFor="langs">Language</label>
-            <input id="langs" className="mono" value={form.languages} placeholder="auto" aria-describedby="langs-hint" onChange={(e) => set({ languages: e.target.value })} />
+            <label htmlFor="langs">Languages</label>
+            <input id="langs" className="mono short" value={form.languages} placeholder="auto" aria-describedby="langs-hint" onChange={(e) => set({ languages: e.target.value })} />
             <span id="langs-hint" className="muted small">
-              Leave empty to detect it, or list language codes, for example mk, en.
+              Main language first, as codes: for example mk, en. Leave empty to detect it.
             </span>
           </div>
 
           <fieldset className="field">
-            <legend>Share this session</legend>
+            <legend>Who gets this session?</legend>
             <div className="cards">
               <label className={`card ${form.shareWith.length === 0 ? "selected" : ""}`}>
                 <input type="radio" name="share" checked={form.shareWith.length === 0} onChange={() => set({ shareWith: [] })} />
                 <span>
-                  <strong>Keep private</strong>
-                  <span className="muted small">Notes and summary stay in Notetaker.</span>
+                  <strong>Only me</strong>
+                  <span className="muted small">You can still send it later.</span>
                 </span>
               </label>
               {apps.map((a) => (
@@ -159,56 +182,44 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
                   <span>
                     <strong className="send">Send to {a.title}</strong>
                     <span className="muted small">
-                      {a.connectedTo && `${a.connectedTo.name}. `}Transcript, live notes and the summary, never audio.
+                      {a.connectedTo && `${a.connectedTo.name}. `}Transcript, notes and summary. Never the audio.
                     </span>
                   </span>
                 </label>
               ))}
             </div>
-            <span className="muted small">
-              {apps.length === 0 ? "No apps are connected, so this session stays on this laptop." : "Nothing is sent anywhere unless you choose an app here."}
-            </span>
+            {apps.length === 0 && <span className="muted small">No apps are connected. Connect one in Settings to send sessions to it.</span>}
           </fieldset>
 
           <div className="start-row">
             <button type="submit" className="record big" disabled={busy} aria-keyshortcuts="Control+Shift+R">
-              Start recording <kbd>{keysFor("start")}</kbd>
+              <span className="dot" aria-hidden />
+              Start recording
             </button>
-            <span className="muted">The mic turns on when you press Start, and the red bar stays visible while it is on.</span>
+            <span className="muted">
+              The mic turns on when you press this, and a red bar stays visible while it is on. <kbd>{keysFor("start")}</kbd>
+            </span>
           </div>
         </form>
 
-        <aside className="side">
-          <section className="panel">
-            <h2>{toSoniox ? "Where it goes" : "Private by default"}</h2>
-            <ul className="facts">
-              {toSoniox ? (
-                <li className="send">
-                  <strong>The audio goes to Soniox as you speak,</strong> to be turned into text. The recording itself is saved on this laptop, in Notetaker's data folder.
-                </li>
-              ) : (
-                <li>
-                  <strong>Audio stays on this laptop.</strong> The recording is saved in Notetaker's data folder.
-                </li>
-              )}
-              <li>{!form.liveTranscript
-                  ? "Only the audio is saved for now; transcripts and summaries of recordings come later."
-                  : settings?.claudeKeySet
-                    ? "Transcript text goes to Claude to write the notes and the summary."
-                    : "Notes are off until you add a Claude API key in Settings."}</li>
-              <li className={sharedTitles.length > 0 ? "send" : ""}>
-                {sharedTitles.length > 0 ? `${sharedTitles.join(", ")} receives this session's notes and summary.` : "No app receives this session."}
-              </li>
-            </ul>
+        <aside className="side start">
+          <section className="panel where">
+            <h2>Where this session goes</h2>
+            <dl>
+              {where.map((row) => (
+                <div key={row.what} style={{ display: "contents" }}>
+                  <dt>{row.what}</dt>
+                  <dd>
+                    <strong className={row.away ? "send" : undefined}>{row.who}</strong>
+                    {row.note}
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </section>
           <ImportPanel title={form.title} profile={form.profile} languages={form.languages} onImported={onOpenSession} />
           <section className="panel">
-            <div className="panel-head">
-              <h2>Recent sessions</h2>
-              <button type="button" className="link" onClick={onShowHistory}>
-                All history
-              </button>
-            </div>
+            <h2>Recent</h2>
             {recent === undefined ? (
               <p className="muted small">Loading…</p>
             ) : recent.length === 0 ? (
@@ -220,10 +231,10 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
                   return (
                     <li key={s.id}>
                       <button type="button" onClick={() => onOpenSession(s.id)}>
-                        <span>{s.title || "Untitled session"}</span>
+                        <span className={s.profile === "ttrpg-session" ? "story" : undefined}>{s.title || "Untitled session"}</span>
                         <span className="muted small">
                           {new Date(s.startedAt ?? s.createdAt).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}
-                          {ms !== undefined && ` · ${formatDuration(ms)}`}
+                          {ms !== undefined && `, ${formatDuration(ms)}`}
                         </span>
                       </button>
                     </li>
@@ -231,6 +242,9 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
                 })}
               </ul>
             )}
+            <button type="button" className="link" onClick={onShowHistory}>
+              All sessions
+            </button>
           </section>
         </aside>
       </div>

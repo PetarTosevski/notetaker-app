@@ -31,7 +31,7 @@ export function ImportPanel({ title, profile, languages, onImported }: Props) {
 
   return (
     <section className="panel">
-      <h2>Import a recording</h2>
+      <h2>Already have a recording?</h2>
       {progress === undefined ? (
         <>
           <p className="muted small">Use an audio or video file, for example from a phone, with the profile and language chosen here. The file itself isn't changed.</p>
