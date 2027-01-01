@@ -19,7 +19,7 @@ interface OpenFile {
 
 /**
  * Development aid (NOTETAKER_SAVE_AUDIO=1, unpackaged builds only): writes
- * each channel of a session to `<sessionsDir>/<id>/audio-<channel>.wav`,
+ * each channel of a session to `<session folder>/audio-<channel>.wav`,
  * exactly as Whisper received it, so a recording can be replayed against
  * different transcription settings. Off by default: these are recordings
  * of people (privacy rules in docs/best-practices.md). Writes run in order;
@@ -31,8 +31,8 @@ export class WavFileTap implements AudioTap {
   private queue: Promise<void> = Promise.resolve();
 
   constructor(
-    /** Resolved at the first write (the app's data folder is known after ready). */
-    private readonly sessionsDir: () => string,
+    /** The folder of a session, asked at its first write. */
+    private readonly sessionDir: (sessionId: string) => string,
     private readonly warn: (message: string) => void,
   ) {}
 
@@ -71,7 +71,7 @@ export class WavFileTap implements AudioTap {
   private fileFor(sessionId: string, channel: Channel, sampleRate: number): Promise<OpenFile> {
     let file = this.files.get(channel);
     if (!file) {
-      const dir = join(this.sessionsDir(), sessionId);
+      const dir = this.sessionDir(sessionId);
       file = (async () => {
         await mkdir(dir, { recursive: true });
         const handle = await open(join(dir, `audio-${channel}.wav`), "w");

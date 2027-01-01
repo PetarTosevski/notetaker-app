@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { sessionDir, type SessionsRoot } from "./sessions-folder.js";
 import { errorCode, NotetakerError, REPAIR_CHUNK_LINES, REPAIR_CONTEXT_LINES, repairChunks, repairTranscript, speakerLabels, spokenLines, type Clock, type SessionStore, type SpokenLine, type TranscriptRepairer } from "@notetaker/core";
 import { RepairCommand, type RepairStatus, type SessionRecord } from "@notetaker/protocol";
 import type { RepairResult } from "../shared/bridge.js";
@@ -8,7 +9,7 @@ import { repairLog } from "./work-log.js";
 const LOG = "repair.jsonl";
 
 export interface RepairServiceDeps {
-  root: string;
+  root: SessionsRoot;
   store: Pick<SessionStore, "get" | "putRepair">;
   clock: Clock;
   activeSessionId(): string | undefined;
@@ -150,7 +151,7 @@ export class RepairService {
   }
 
   private logPath(sessionId: string): string {
-    return join(this.deps.root, sessionId, LOG);
+    return join(sessionDir(this.deps.root, sessionId), LOG);
   }
 }
 

@@ -28,6 +28,7 @@ import { TrimService } from "./trim-service.js";
 import { ImportService } from "./import-service.js";
 import { serveRecording } from "./recording-protocol.js";
 import { RecordingStore } from "./recording-store.js";
+import { defaultSessionsFolder, SessionsFolder } from "./sessions-folder.js";
 import { Preferences } from "./preferences.js";
 import { PushConnections } from "./push-connections.js";
 import { batchModelName, locateBatchWhisper, modelName } from "./whisper-install.js";
@@ -134,15 +135,37 @@ function secrets(): SecretStore {
   );
   return secretStore;
 }
+/**
+ * Where sessions are kept: the one place that knows (mnt-u2c.13). Only the
+ * sessions live there; secrets, preferences, the outbox, voices and speech
+ * models stay in the app's own folder. Started in whenReady, before
+ * anything reads a session.
+ */
+const sessionsFolder = new SessionsFolder({
+  get fallback() {
+    return join(app.getPath("userData"), "sessions");
+  },
+  defaultFolder: () =>
+    defaultSessionsFolder({
+      platform: process.platform,
+      env: process.env,
+      documents: () => app.getPath("documents"),
+      kernel: () => readFile("/proc/version", "utf8"),
+      run: async (file, args) => (await promisify(execFile)(file, args, { timeout: 5_000, windowsHide: true })).stdout,
+    }),
+  preferences: { load: () => preferences().load(), update: (patch) => preferences().update(patch) },
+  warn: (m) => console.warn(m),
+});
+
 let fileStore: FileSessionStore | undefined;
 function sessionStore(): FileSessionStore {
-  fileStore ??= new FileSessionStore(join(app.getPath("userData"), "sessions"), (m) => console.warn(m));
+  fileStore ??= new FileSessionStore(sessionsFolder, (m) => console.warn(m));
   return fileStore;
 }
 
 let recordingStore: RecordingStore | undefined;
 function recordings(): RecordingStore {
-  recordingStore ??= new RecordingStore(join(app.getPath("userData"), "sessions"), (m) => console.warn(m));
+  recordingStore ??= new RecordingStore(sessionsFolder, (m) => console.warn(m));
   return recordingStore;
 }
 
@@ -235,6 +258,17 @@ const settings = {
       },
       // Windows has a settings page for sound; elsewhere there is nothing to open.
       ...(process.platform === "win32" && { openSoundSettings: () => shell.openExternal("ms-settings:sound") }),
+      sessionsFolder: {
+        view: () => sessionsFolder.view(),
+        choose: async () => {
+          const options = { title: "Keep sessions in", defaultPath: sessionsFolder.view().path, properties: ["openDirectory", "createDirectory"] } satisfies Electron.OpenDialogOptions;
+          const picked = await (win && !win.isDestroyed() ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options));
+          const folder = picked.canceled ? undefined : picked.filePaths[0];
+          if (folder !== undefined) await sessionsFolder.choose(folder);
+        },
+        reset: () => sessionsFolder.reset(),
+        open: async () => void (await shell.openPath(sessionsFolder.view().path)),
+      },
       theme: {
         get: async () => (await preferences().load())?.theme ?? "system",
         set: async (theme) => {
@@ -289,7 +323,7 @@ function noteStep(step: "transcript" | "speakers" | "summary" | "repair", status
 }
 
 const controller = new DesktopController({
-  ...(SAVE_AUDIO && { audioTap: new WavFileTap(() => join(app.getPath("userData"), "sessions"), (m) => console.warn(m)) }),
+  ...(SAVE_AUDIO && { audioTap: new WavFileTap((id) => sessionsFolder.dir(id), (m) => console.warn(m)) }),
   recordings: {
     isOpen: (id) => recordings().isOpen(id),
     write: (chunk) => recordings().write(chunk),
@@ -446,7 +480,7 @@ const decoder = new AudioDecoderWindow();
 let transcriptionService: TranscriptionService | undefined;
 const transcription = () =>
   (transcriptionService ??= new TranscriptionService({
-    root: join(app.getPath("userData"), "sessions"),
+    root: sessionsFolder,
     recordings: recordings(),
     store: sessionStore(),
     activeSessionId: () => controller.activeSessionId,
@@ -482,7 +516,7 @@ let speakerService: SpeakerService | undefined;
 const speakersDir = () => join(app.getPath("userData"), "speakers");
 const speakers = () =>
   (speakerService ??= new SpeakerService({
-    root: join(app.getPath("userData"), "sessions"),
+    root: sessionsFolder,
     recordings: recordings(),
     store: sessionStore(),
     clock: systemClock,
@@ -509,7 +543,7 @@ const speakers = () =>
 let summaryService: SummaryService | undefined;
 const summaries = () =>
   (summaryService ??= new SummaryService({
-    root: join(app.getPath("userData"), "sessions"),
+    root: sessionsFolder,
     store: sessionStore(),
     profiles,
     clock: systemClock,
@@ -530,7 +564,7 @@ const summaries = () =>
 let repairService: RepairService | undefined;
 const repairs = () =>
   (repairService ??= new RepairService({
-    root: join(app.getPath("userData"), "sessions"),
+    root: sessionsFolder,
     store: sessionStore(),
     clock: systemClock,
     activeSessionId: () => controller.activeSessionId,
@@ -753,6 +787,8 @@ void app.whenReady().then(async () => {
   await pushConnections()
     .load()
     .catch(() => console.warn("integrations: stored connections can't be read"));
+  // Where sessions are kept, before anything reads or writes one.
+  await sessionsFolder.start();
   // Complete recordings that a crash cut off, before a new one can start.
   void recordings().recover();
   win = createWindow();

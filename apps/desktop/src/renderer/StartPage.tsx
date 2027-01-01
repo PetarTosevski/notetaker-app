@@ -128,6 +128,14 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
           }}
         >
           <h1 id="start-title">New session</h1>
+          {settings?.sessionsFolder?.problem && (
+            <p role="alert" className="notice warn">
+              Notetaker can't write to your sessions folder, <span className="path">{settings.sessionsFolder.problem.folder}</span>. This session will be kept in the app's own folder instead.{" "}
+              <button type="button" className="link" onClick={onOpenSettings}>
+                Open Settings
+              </button>
+            </p>
+          )}
 
           <div className="field">
             <label htmlFor="title">Session title</label>

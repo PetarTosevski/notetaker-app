@@ -1,4 +1,4 @@
-import { SettingsCommand, type ApiClientView, type DeliveryView, type MicrophoneChoice, type SettingsView } from "@notetaker/protocol";
+import { SettingsCommand, type ApiClientView, type DeliveryView, type MicrophoneChoice, type SessionsFolderView, type SettingsView } from "@notetaker/protocol";
 import { errorCode, NotetakerError, type ProfileRegistry } from "@notetaker/core";
 import type { SettingsResult } from "../shared/bridge.js";
 import type { PushConnections } from "./push-connections.js";
@@ -36,6 +36,9 @@ export interface SettingsOptions {
   microphone?: { get(): Promise<MicrophoneChoice | null>; set(microphone: MicrophoneChoice | null): Promise<void> };
   /** Shows the operating system's sound settings, where it has a page for them. */
   openSoundSettings?: () => Promise<void>;
+  /** Where sessions are kept. choose() asks the user for a folder and
+   *  rejects with SESSIONS_FOLDER_UNUSABLE when it can't be written to. */
+  sessionsFolder?: { view(): SessionsFolderView; choose(): Promise<void>; reset(): Promise<void>; open(): Promise<void> };
 }
 
 /** Handles validated settings requests from the renderer (rule 6). Keys go
@@ -106,6 +109,20 @@ export class SettingsService {
       case "settings.openSoundSettings":
         await this.options.openSoundSettings?.();
         break;
+      case "settings.chooseSessionsFolder":
+        try {
+          await this.options.sessionsFolder?.choose();
+        } catch (e) {
+          if (e instanceof NotetakerError) return failure(e);
+          throw e;
+        }
+        break;
+      case "settings.resetSessionsFolder":
+        await this.options.sessionsFolder?.reset();
+        break;
+      case "settings.openSessionsFolder":
+        await this.options.sessionsFolder?.open();
+        break;
       case "settings.connectIntegration":
       case "settings.disconnectIntegration": {
         const connections = this.options.connections;
@@ -132,6 +149,7 @@ export class SettingsService {
       micProcessing: this.options.capture?.micProcessing ?? true,
       microphone: (await this.options.microphone?.get()) ?? null,
       soundSettings: this.options.openSoundSettings !== undefined,
+      ...(this.options.sessionsFolder && { sessionsFolder: this.options.sessionsFolder.view() }),
       profiles: this.profiles.ids().map((id) => ({ id, title: this.profiles.get(id).title })),
       integrations: (this.options.integrations?.() ?? []).map((i) => ({
         ...i,

@@ -1,5 +1,6 @@
 import { appendFile, mkdir, open, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { sessionDir, sessionRoots, type SessionsRoot } from "./sessions-folder.js";
 import { z } from "zod";
 import { NotesUpdate, Session, SessionSpeakers, Summary, TranscriptGap, TranscriptRepair, TranscriptSegment, type SessionRecord } from "@notetaker/protocol";
 import { sessionProgress, type SessionOverview, type SessionStore } from "@notetaker/core";
@@ -40,7 +41,7 @@ export class FileSessionStore implements SessionStore {
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
-    private readonly root: string,
+    private readonly root: SessionsRoot,
     private readonly warn: (message: string) => void = () => undefined,
   ) {}
 
@@ -132,14 +133,17 @@ export class FileSessionStore implements SessionStore {
 
   /** The newest session files, newest first. */
   private async newest(limit: number): Promise<SessionFile[]> {
-    let ids: string[];
-    try {
-      ids = (await readdir(this.root, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
-    } catch (e) {
-      if (isNotFound(e)) return [];
-      throw e;
+    // A session is in one folder; if an id is in two, the first folder's counts.
+    const ids = new Set<string>();
+    for (const root of sessionRoots(this.root)) {
+      try {
+        for (const d of await readdir(root, { withFileTypes: true })) if (d.isDirectory()) ids.add(d.name);
+      } catch (e) {
+        // A folder that is gone (an unplugged drive) has no sessions to show.
+        if (!isNotFound(e)) this.warn(`sessions folder ${root} can't be read`);
+      }
     }
-    const files = await Promise.all(ids.map((id) => this.readSessionFile(id)));
+    const files = await Promise.all([...ids].map((id) => this.readSessionFile(id)));
     return files
       .flatMap((f) => (f ? [f] : []))
       .sort((a, b) => b.session.createdAt - a.session.createdAt)
@@ -168,7 +172,7 @@ export class FileSessionStore implements SessionStore {
 
   private dir(sessionId: string): string {
     if (!SAFE_ID.test(sessionId)) throw new Error(`unsafe session id: ${JSON.stringify(sessionId)}`);
-    return join(this.root, sessionId);
+    return sessionDir(this.root, sessionId);
   }
 
   private async requireSessionFile(sessionId: string): Promise<SessionFile> {

@@ -59,6 +59,12 @@ const CONNECT_COPY: Partial<Record<NotetakerErrorCode, string>> = {
 };
 
 /** A key that was typed in Settings and refused, by where it was typed. */
+/** What Settings says when the folder for sessions can't be used. */
+export function folderErrorCopy(code: string): string {
+  if (code === "SESSIONS_FOLDER_UNUSABLE") return "Notetaker can't write to that folder, so nothing changed. Choose another one.";
+  return errorCopy(code);
+}
+
 export function keyErrorCopy(code: string): string {
   if (code === "STT_KEY_INVALID") return "Soniox doesn't know this key, so it wasn't saved. Copy it again from console.soniox.com, all of it.";
   return errorCopy(code);

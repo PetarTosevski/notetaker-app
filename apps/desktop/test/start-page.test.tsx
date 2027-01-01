@@ -89,6 +89,17 @@ describe("StartPage: before there is anything to show", () => {
     expect(went).toEqual(["settings"]);
   });
 
+  it("says when the sessions folder can't be used, and leads to Settings", () => {
+    const went = show(settings({ sessionsFolder: { path: "/app/sessions", chosen: true, problem: { code: "SESSIONS_FOLDER_UNUSABLE", folder: "E:\\Notes" } } }), []);
+    const alert = within(screen.getByRole("alert"));
+    expect(screen.getByRole("alert").textContent).toMatch(/^Notetaker can't write to your sessions folder, E:\\Notes\. This session will be kept in the app's own folder instead\./);
+    fireEvent.click(alert.getByRole("button", { name: "Open Settings" }));
+    expect(went).toEqual(["settings"]);
+    cleanup();
+    show(settings({ sessionsFolder: { path: "/docs/Notetaker", chosen: false } }), []);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("lists the last sessions once there are some", async () => {
     const went = show(settings(), [{ id: "ses_1", title: "Weekly sync", profile: "meeting", status: "done", channels: ["mic"], sttEngine: "none", languages: [], createdAt: 1_000 }]);
     fireEvent.click(await screen.findByRole("button", { name: /Weekly sync/ }));

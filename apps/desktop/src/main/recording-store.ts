@@ -1,5 +1,6 @@
 import { mkdir, open, readdir, readFile, rename, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
+import { sessionDir, sessionRoots, type SessionsRoot } from "./sessions-folder.js";
 import { NotetakerError } from "@notetaker/core";
 import { RecordingManifest, type RecordingChunk, type RecordingPart, type Trim, type TrimOption } from "@notetaker/protocol";
 import { jsonFile } from "./json-file.js";
@@ -34,7 +35,7 @@ export class RecordingStore {
   private readonly drained = new Set<() => void>();
 
   constructor(
-    private readonly root: string,
+    private readonly root: SessionsRoot,
     private readonly warn: (message: string) => void = () => undefined,
   ) {}
 
@@ -89,7 +90,7 @@ export class RecordingStore {
   /** Completes the parts a crash left open. Called once, at start. */
   recover(): Promise<void> {
     return this.run(async () => {
-      const dirs = await readdir(this.root, { withFileTypes: true }).catch(() => []);
+      const dirs = (await Promise.all(sessionRoots(this.root).map((root) => readdir(root, { withFileTypes: true }).catch(() => [])))).flat();
       for (const dir of dirs) {
         if (!dir.isDirectory() || !SAFE_ID.test(dir.name)) continue;
         try {
@@ -163,7 +164,7 @@ export class RecordingStore {
 
   private dir(sessionId: string): string {
     if (!SAFE_ID.test(sessionId)) throw new Error("unsafe session id");
-    return join(this.root, sessionId);
+    return sessionDir(this.root, sessionId);
   }
 
   private manifest(sessionId: string) {

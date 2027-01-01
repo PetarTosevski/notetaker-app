@@ -227,7 +227,7 @@ source.
 
 `SessionRecorder` (core) writes a session's events to a `SessionStore` port
 as they happen. The desktop app's `FileSessionStore` keeps one folder per
-session under `<userData>/sessions/<id>/`: `session.json` (snapshot, latest
+session under `<sessions folder>/<id>/`: `session.json` (snapshot, latest
 notes and summary, `schemaVersion`, replaced atomically) and
 `segments.jsonl` (final segments, append-only). Transcribing a recording
 again (2026-12-27, `replaceTranscript`) never edits it: the new transcript is
@@ -246,6 +246,26 @@ paused was interrupted and opens as failed. While it has no transcript and
 its last audio is under 3 hours old (`canContinue`), `session.continue`
 starts a `RecordingSession` with the stored id and start, so new parts land
 on the same timeline; the cut that was chosen for it is forgotten.
+
+**The sessions folder (mnt-u2c.13, user decision 2027-01-01).** `SessionsFolder`
+(`apps/desktop/src/main/sessions-folder.ts`) is the one place that knows
+where sessions are; stores and services ask it for a session's folder
+(`sessionDir`) instead of joining a root. New sessions go to the folder
+chosen in Settings (`preferences.json`: `sessionsFolder`), else to
+`Documents/Notetaker`, else to `<userData>/sessions`. Under WSL the default
+is the Windows Documents folder through the mounted drive (Windows is asked
+where it is), so a recording made there opens on Windows; measured
+2027-01-01, the 5-second fsynced chunk append costs the same there as on
+the Linux disk (median 4 to 6 ms), only completing a part is slower (0.2 to
+0.5 s for 10 minutes, about 3 s for 4 hours). Sessions are never moved: every
+folder ever used is remembered (`sessionsFoldersUsed`) and read, together
+with `<userData>/sessions`, and a session stays in the folder it was made
+in. A chosen folder that is gone or not writable at start is not made
+again (its drive may be unplugged): new sessions go to `<userData>/sessions`
+and the settings view carries `SESSIONS_FOLDER_UNUSABLE` for the screen.
+The folder chooser runs in the main process, so no path comes from the
+window. Only sessions move: secrets, preferences, the outbox, voices and
+speech models stay in `<userData>`.
 
 ## Audio storage (OneDrive)
 

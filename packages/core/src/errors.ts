@@ -68,6 +68,7 @@ export const storeMessages = {
   IMPORT_FAILED: "The file couldn't be read as audio.",
   IMPORT_BUSY: "Another file is being imported.",
   EXPORT_FAILED: "The file couldn't be saved.",
+  SESSIONS_FOLDER_UNUSABLE: "That folder can't be used for sessions.",
 } as const satisfies Record<string, string>;
 
 export const integrationMessages = {

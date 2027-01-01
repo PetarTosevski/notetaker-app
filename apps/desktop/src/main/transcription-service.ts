@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { sessionDir, type SessionsRoot } from "./sessions-folder.js";
 import {
   errorCode,
   NO_STT_ENGINE,
@@ -36,7 +37,7 @@ const SUGGESTED = ["mk"];
 
 export interface TranscriptionServiceDeps {
   /** The sessions folder. */
-  root: string;
+  root: SessionsRoot;
   recordings: Pick<RecordingStore, "get" | "path" | "trim">;
   store: Pick<SessionStore, "get" | "appendSegment" | "putSession" | "replaceTranscript" | "putSpeakers">;
   /** The session being recorded: it can't be transcribed yet, and while
@@ -230,7 +231,7 @@ export class TranscriptionService {
   }
 
   private jobsFile(sessionId: string, revision: number) {
-    return jsonFile(join(this.deps.root, sessionId, jobsName(revision)), TranscriptionJobsFile, (m) => this.deps.warn(m));
+    return jsonFile(join(sessionDir(this.deps.root, sessionId), jobsName(revision)), TranscriptionJobsFile, (m) => this.deps.warn(m));
   }
 
   /** The jobs of one service for one transcript, kept on disk. */
@@ -460,7 +461,7 @@ export class TranscriptionService {
   }
 
   private logPath(sessionId: string, revision: number): string {
-    return join(this.deps.root, sessionId, logName(revision));
+    return join(sessionDir(this.deps.root, sessionId), logName(revision));
   }
 }
 

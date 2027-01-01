@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { sessionDir, type SessionsRoot } from "./sessions-folder.js";
 import { analyzeVoices, carryNames, errorCode, linkSpeakers, linkVoices, matchVoices, NotetakerError, speakerLabels, speakerNames, type BlockVoice, spokenLines, usableSuggestions, type SpeakerNamer, type Clock, type DoneBlock, type RecordedPart, type RecordingSource, type SessionStore, type VoiceAnalyzer } from "@notetaker/core";
 import { SpeakersCommand, type RecordingPart, type NameSuggestion, type SessionRecord, type SpeakersStatus, type Trim, type VoiceMatch } from "@notetaker/protocol";
 import type { SpeakersResult } from "../shared/bridge.js";
@@ -14,7 +15,7 @@ const WAIT_MS = 5_000;
 const END_SLACK_MS = 1_000;
 
 export interface SpeakerServiceDeps {
-  root: string;
+  root: SessionsRoot;
   recordings: Pick<RecordingStore, "get" | "path" | "trim">;
   store: Pick<SessionStore, "get" | "putSpeakers">;
   clock: Clock;
@@ -232,7 +233,7 @@ export class SpeakerService {
   }
 
   private logPath(sessionId: string): string {
-    return join(this.deps.root, sessionId, LOG);
+    return join(sessionDir(this.deps.root, sessionId), LOG);
   }
 }
 

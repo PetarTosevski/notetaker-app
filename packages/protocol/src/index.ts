@@ -430,6 +430,21 @@ export const TranscriberId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 export const MicrophoneChoice = z.object({ deviceId: z.string().min(1).max(512), label: z.string().max(200) });
 export type MicrophoneChoice = z.infer<typeof MicrophoneChoice>;
 
+/** A folder on this computer, as the operating system names it. */
+const FolderPath = z.string().min(1).max(4096);
+
+/** Where sessions are kept, as Settings shows it. */
+export const SessionsFolderView = z.object({
+  /** The folder new sessions go to now. */
+  path: z.string(),
+  /** The user chose a folder; false = the default. */
+  chosen: z.boolean(),
+  /** The chosen folder can't be used (gone, or not writable), so `path` is
+   *  the app's own folder until it is back or another is chosen. */
+  problem: z.object({ code: z.literal("SESSIONS_FOLDER_UNUSABLE"), folder: z.string() }).optional(),
+});
+export type SessionsFolderView = z.infer<typeof SessionsFolderView>;
+
 /** preferences.json in the app's data folder: choices the user made in
  *  Settings (rule D2: readers dispatch on schemaVersion). */
 export const PreferencesFile = z.discriminatedUnion("schemaVersion", [
@@ -441,6 +456,12 @@ export const PreferencesFile = z.discriminatedUnion("schemaVersion", [
     transcriber: TranscriberId.optional(),
     /** Absent = the computer's default microphone (2027-01-01). */
     microphone: MicrophoneChoice.optional(),
+    /** The folder new sessions are kept in; absent = the default,
+     *  Documents/Notetaker (2027-01-01). */
+    sessionsFolder: FolderPath.optional(),
+    /** Every folder sessions were kept in, so History still reads them:
+     *  sessions are never moved. */
+    sessionsFoldersUsed: z.array(FolderPath).max(64).optional(),
   }),
 ]);
 export type PreferencesFile = z.infer<typeof PreferencesFile>;
@@ -874,6 +895,13 @@ export const SettingsCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("settings.setMicrophone"), microphone: MicrophoneChoice.nullable() }),
   /** Show the operating system's sound settings (Windows). */
   z.object({ type: z.literal("settings.openSoundSettings") }),
+  /** Asks the user for the folder new sessions are kept in: the main
+   *  process shows the folder chooser, so no path comes from the window. */
+  z.object({ type: z.literal("settings.chooseSessionsFolder") }),
+  /** Back to the default folder. */
+  z.object({ type: z.literal("settings.resetSessionsFolder") }),
+  /** Shows the sessions folder in the file manager. */
+  z.object({ type: z.literal("settings.openSessionsFolder") }),
   /** Connect an integration with the code the other app shows (e.g. dualityheart's `dh1.…`). */
   z.object({ type: z.literal("settings.connectIntegration"), integrationId: IntegrationId, code: z.string().trim().min(1).max(4000) }),
   z.object({ type: z.literal("settings.disconnectIntegration"), integrationId: IntegrationId }),
@@ -912,6 +940,8 @@ export const SettingsView = z.object({
   micProcessing: z.boolean(),
   /** The chosen microphone; null = the computer's default. */
   microphone: MicrophoneChoice.nullable().default(null),
+  /** Where sessions are kept; absent from hosts that have no choice. */
+  sessionsFolder: SessionsFolderView.optional(),
   /** The operating system's sound settings can be opened from here (Windows). */
   soundSettings: z.boolean().default(false),
   profiles: z.array(z.object({ id: z.string().min(1).max(64), title: z.string() })),

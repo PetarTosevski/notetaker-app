@@ -1,6 +1,6 @@
 import type { DeliveryView, SettingsView, WhisperStatus } from "@notetaker/protocol";
 import { useEffect, useRef, useState } from "react";
-import { connectErrorCopy, keyErrorCopy } from "./errors.js";
+import { connectErrorCopy, folderErrorCopy, keyErrorCopy } from "./errors.js";
 import { SHORTCUTS } from "../shared/shortcuts.js";
 import { Skeleton } from "./icons.js";
 import { WhisperPanel } from "./WhisperPanel.js";
@@ -23,6 +23,7 @@ const KIND: Record<DeliveryView["kind"], string> = {
 const SECTIONS = [
   { id: "keys", title: "Keys" },
   { id: "speech", title: "Speech on this laptop" },
+  { id: "folder", title: "Sessions folder" },
   { id: "send", title: "Send sessions to" },
   { id: "apps", title: "Apps on this computer" },
   { id: "voices", title: "Remembered voices" },
@@ -49,7 +50,7 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
     setMessage(undefined);
     try {
       const result = await window.notetaker.settings(command);
-      if (!result.ok) return setMessage({ section, failed: true, text: section === "send" ? connectErrorCopy(result.code) : keyErrorCopy(result.code) });
+      if (!result.ok) return setMessage({ section, failed: true, text: section === "send" ? connectErrorCopy(result.code) : section === "folder" ? folderErrorCopy(result.code) : keyErrorCopy(result.code) });
       onChange(result.settings);
       setKey("");
       setSonioxKey("");
@@ -82,7 +83,8 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
   const deliveries = settings?.deliveries ?? [];
   const connectable = (settings?.integrations ?? []).filter((a) => a.connectable);
   const voices = settings?.voices ?? [];
-  const sections = SECTIONS.filter((s) => (s.id !== "send" || connectable.length > 0 || deliveries.length > 0) && (s.id !== "voices" || voices.length > 0));
+  const folder = settings?.sessionsFolder;
+  const sections = SECTIONS.filter((s) => (s.id !== "send" || connectable.length > 0 || deliveries.length > 0) && (s.id !== "voices" || voices.length > 0) && (s.id !== "folder" || folder !== undefined));
 
   const page = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState<SectionId>("keys");
@@ -381,6 +383,41 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
                   </li>
                 ))}
               </ul>
+            </section>
+          )}
+
+          {folder && (
+            <section className="panel" id="s-folder" aria-labelledby="h-folder">
+              <div className="panel-intro">
+                <h2 id="h-folder">Sessions folder</h2>
+                <p className="muted">Each session is a folder with its recording, transcript and summary. Keys and settings are not kept here.</p>
+              </div>
+              {folder.problem && (
+                <p role="alert" className="notice warn">
+                  Notetaker can't write to <span className="path">{folder.problem.folder}</span>, so new sessions are kept in the app's own folder for now. Connect that drive and start Notetaker again, or choose another folder.
+                </p>
+              )}
+              <div className="set-row">
+                <div className="grow">
+                  <strong>New sessions go to</strong> {!folder.chosen && <span className="badge">Default</span>}
+                  <p className="path">{folder.path}</p>
+                  <p className="muted small">Sessions you already have stay where they are and still show in History. Nothing is moved or deleted.</p>
+                </div>
+                <div className="buttons">
+                  <button disabled={busy} onClick={() => void run("folder", { type: "settings.openSessionsFolder" })}>
+                    Open
+                  </button>
+                  <button disabled={busy} onClick={() => void run("folder", { type: "settings.chooseSessionsFolder" })}>
+                    Choose a folder
+                  </button>
+                  {folder.chosen && (
+                    <button disabled={busy} onClick={() => void run("folder", { type: "settings.resetSessionsFolder" })}>
+                      Use the default
+                    </button>
+                  )}
+                </div>
+              </div>
+              {note("folder")}
             </section>
           )}
 

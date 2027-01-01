@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { appendFile, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,6 +35,39 @@ describe("FileSessionStore", () => {
 
     const reopened = new FileSessionStore(root);
     expect((await reopened.get("ses_1"))?.segments.map((s) => s.text)).toEqual(["Hi."]);
+  });
+
+  it("reads sessions from every folder, keeps each where it is, and makes new ones in the first", async () => {
+    const [before, chosen] = [await tempRoot(), await tempRoot()];
+    const old = new FileSessionStore(before);
+    await old.putSession(contractSession("ses_old", 10));
+    await old.appendSegment({ id: "seg_1", sessionId: "ses_old", seq: 0, channel: "mic", text: "Before.", startMs: 0, endMs: 500 });
+
+    const warnings: string[] = [];
+    // A third folder is on a drive that isn't connected.
+    const roots = [chosen, join(chosen, "unplugged"), before];
+    const placed = new Map<string, string>();
+    const store = new FileSessionStore(
+      {
+        roots: () => roots,
+        dir: (id) => {
+          const dir = placed.get(id) ?? roots.map((r) => join(r, id)).find((d) => existsSync(d)) ?? join(chosen, id);
+          placed.set(id, dir);
+          return dir;
+        },
+      },
+      (m) => warnings.push(m),
+    );
+    await store.putSession(contractSession("ses_new", 20));
+    expect((await store.list(10)).map((s) => s.id)).toEqual(["ses_new", "ses_old"]);
+    expect((await store.overview(10)).map((o) => o.progress.transcribed)).toEqual([false, true]);
+    expect(warnings).toEqual([]);
+
+    // A change to the old session is written where it is: nothing moves.
+    await store.appendSegment({ id: "seg_2", sessionId: "ses_old", seq: 1, channel: "mic", text: "After.", startMs: 500, endMs: 900 });
+    expect((await old.get("ses_old"))?.segments.map((s) => s.text)).toEqual(["Before.", "After."]);
+    expect(existsSync(join(chosen, "ses_old"))).toBe(false);
+    expect(existsSync(join(chosen, "ses_new", "session.json"))).toBe(true);
   });
 
   it("skips a torn transcript line and corrupt session files, with warnings", async () => {

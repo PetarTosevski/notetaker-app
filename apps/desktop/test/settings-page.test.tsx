@@ -49,6 +49,36 @@ function open(settings: SettingsView) {
 const section = (name: string) => within(screen.getByRole("region", { name }));
 
 describe("the Settings page", () => {
+  it("shows where sessions are kept and lets the folder be changed", async () => {
+    const sent = open(view({ sessionsFolder: { path: "C:\\Users\\Ana\\Documents\\Notetaker", chosen: false } }));
+    const folder = section("Sessions folder");
+    expect(folder.getByText("C:\\Users\\Ana\\Documents\\Notetaker")).toBeTruthy();
+    expect(folder.getByText("Default")).toBeTruthy();
+    expect(folder.queryByRole("button", { name: "Use the default" })).toBeNull();
+    expect(folder.queryByRole("alert")).toBeNull();
+    fireEvent.click(folder.getByRole("button", { name: "Choose a folder" }));
+    fireEvent.click(await folder.findByRole("button", { name: "Open" }));
+    await waitFor(() => expect(sent).toEqual([{ type: "settings.chooseSessionsFolder" }, { type: "settings.openSessionsFolder" }]));
+  });
+
+  it("says when the chosen sessions folder can't be used, and when a folder is refused", async () => {
+    const settings = view({ sessionsFolder: { path: "/app/sessions", chosen: true, problem: { code: "SESSIONS_FOLDER_UNUSABLE", folder: "E:\\Notes" } } });
+    window.notetaker = stubBridge({ settings: async (c) => ((c as { type: string }).type === "settings.chooseSessionsFolder" ? { ok: false, code: "SESSIONS_FOLDER_UNUSABLE", message: "" } : { ok: true, settings }) });
+    render(<SettingsPage settings={settings} onChange={() => undefined} whisper={whisper} onWhisper={() => undefined} />);
+    const folder = section("Sessions folder");
+    expect(folder.getByRole("alert").textContent).toMatch(/^Notetaker can't write to E:\\Notes, so new sessions are kept in the app's own folder for now\./);
+    expect(folder.queryByText("Default")).toBeNull();
+    fireEvent.click(folder.getByRole("button", { name: "Choose a folder" }));
+    await waitFor(() => expect(folder.getAllByRole("alert").at(-1)!.textContent).toBe("Notetaker can't write to that folder, so nothing changed. Choose another one."));
+    fireEvent.click(folder.getByRole("button", { name: "Use the default" }));
+    await waitFor(() => expect(folder.getAllByRole("alert")).toHaveLength(1));
+  });
+
+  it("has no sessions folder section on a host without the choice", () => {
+    open(view());
+    expect(screen.queryByRole("region", { name: "Sessions folder" })).toBeNull();
+  });
+
   it("has a menu of its sections, and marks the one that was chosen", () => {
     open(view());
     const menu = within(screen.getByRole("navigation", { name: "Settings sections" }));

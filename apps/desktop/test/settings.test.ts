@@ -102,6 +102,35 @@ describe("SettingsService", () => {
     expect(await bare.handle({ type: "settings.openSoundSettings" })).toMatchObject({ ok: true });
   });
 
+  it("shows where sessions are kept, and changes the folder through the host's chooser", async () => {
+    let view: { path: string; chosen: boolean } = { path: "/docs/Notetaker", chosen: false };
+    const did: string[] = [];
+    let refuse = false;
+    const { service } = setup(true, {
+      sessionsFolder: {
+        view: () => view,
+        choose: async () => {
+          if (refuse) throw new NotetakerError("SESSIONS_FOLDER_UNUSABLE");
+          view = { path: "/picked", chosen: true };
+        },
+        reset: async () => void (view = { path: "/docs/Notetaker", chosen: false }),
+        open: async () => void did.push("open"),
+      },
+    });
+    expect(await service.handle({ type: "settings.get" })).toMatchObject({ settings: { sessionsFolder: { path: "/docs/Notetaker", chosen: false } } });
+    expect(await service.handle({ type: "settings.chooseSessionsFolder" })).toMatchObject({ ok: true, settings: { sessionsFolder: { path: "/picked", chosen: true } } });
+    expect(await service.handle({ type: "settings.openSessionsFolder" })).toMatchObject({ ok: true });
+    expect(did).toEqual(["open"]);
+    expect(await service.handle({ type: "settings.resetSessionsFolder" })).toMatchObject({ ok: true, settings: { sessionsFolder: { chosen: false } } });
+    refuse = true;
+    expect(await service.handle({ type: "settings.chooseSessionsFolder" })).toMatchObject({ ok: false, code: "SESSIONS_FOLDER_UNUSABLE" });
+    // The window can't name a folder itself: a path in the command is no part of it.
+    expect(await service.handle({ type: "settings.setSessionsFolder", path: "/etc" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    // A host without a choice says nothing about folders.
+    const bare = await setup().service.handle({ type: "settings.chooseSessionsFolder" });
+    expect(bare.ok && bare.settings.sessionsFolder).toBeUndefined();
+  });
+
   it("asks Soniox about a key before saving it: an unknown one isn't saved, an unreachable Soniox doesn't block", async () => {
     let answer: "known" | "unknown" | "offline" = "unknown";
     const asked: string[] = [];

@@ -44,6 +44,21 @@ describe("RecordingStore", () => {
     expect(await readdir(join(root, "ses_1"))).toEqual(["mic-001.webm", "recording.json"]);
   });
 
+  it("completes what a crash left open in every sessions folder", async () => {
+    const other = await mkdtemp(join(tmpdir(), "nt-rec-other-"));
+    try {
+      const crashed = new RecordingStore(other);
+      await crashed.write(chunk(0));
+      const roots = [root, other];
+      const store = new RecordingStore({ roots: () => roots, dir: (id) => join(id === "ses_1" ? other : root, id) });
+      await store.recover();
+      expect((await store.get("ses_1"))?.[0]).toMatchObject({ status: "ready" });
+      await crashed.close();
+    } finally {
+      await rm(other, { recursive: true, force: true });
+    }
+  });
+
   it("has every acknowledged chunk on disk, and completes it after a crash", async () => {
     const crashed = new RecordingStore(root);
     await crashed.write(chunk(0));

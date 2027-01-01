@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { sessionDir, type SessionsRoot } from "./sessions-folder.js";
 import { errorCode, NotetakerError, repairedSegments, speakerLabels, spokenLines, summarizeRecording, type Clock, type ProfileRegistry, type RecordingSummarizer, type SessionStore } from "@notetaker/core";
 import { SummaryCommand, type SessionRecord, type SummaryStatus } from "@notetaker/protocol";
 import type { SummaryResult } from "../shared/bridge.js";
@@ -10,7 +11,7 @@ const LOG = "summary.jsonl";
 export type SummaryQuality = "standard" | "best";
 
 export interface SummaryServiceDeps {
-  root: string;
+  root: SessionsRoot;
   store: Pick<SessionStore, "get" | "putSummary">;
   profiles: ProfileRegistry;
   clock: Clock;
@@ -124,7 +125,7 @@ export class SummaryService {
       profile: this.deps.profiles.get(session.profile),
       summarizer,
       clock: this.deps.clock,
-      log: await summaryLog.open(join(this.deps.root, session.id, LOG), { schemaVersion: 1, model: summarizer.model, profile: session.profile, input }),
+      log: await summaryLog.open(join(sessionDir(this.deps.root, session.id), LOG), { schemaVersion: 1, model: summarizer.model, profile: session.profile, input }),
       beforeStep: async () => job.abort.signal.throwIfAborted(),
       onProgress: show,
     });
