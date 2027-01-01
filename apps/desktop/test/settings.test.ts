@@ -222,3 +222,20 @@ describe("SettingsService, a local API that could not start", () => {
     expect(await service.handle({ type: "settings.createPairingCode" })).toMatchObject({ ok: false, code: "API_NOT_FOUND" });
   });
 });
+
+describe("SettingsService, Markdown copies", () => {
+  it("turns them on with a folder the main process asks for, and off again", async () => {
+    let folder: string | null = null;
+    const { service } = setup(true, { autoExport: { folder: () => folder, choose: async () => void (folder = "/home/ana/Notes"), clear: async () => void (folder = null) } });
+    expect(await service.handle({ type: "settings.get" })).toMatchObject({ settings: { autoExport: { folder: null } } });
+    // The window names no path: whatever it adds is not looked at.
+    expect(await service.handle({ type: "settings.chooseExportFolder", folder: "/etc" })).toMatchObject({ ok: true, settings: { autoExport: { folder: "/home/ana/Notes" } } });
+    expect(await service.handle({ type: "settings.clearExportFolder" })).toMatchObject({ ok: true, settings: { autoExport: { folder: null } } });
+  });
+
+  it("offers nothing where the host has none", async () => {
+    const { service } = setup();
+    const r = await service.handle({ type: "settings.chooseExportFolder" });
+    expect(r.ok && "autoExport" in r.settings).toBe(false);
+  });
+});

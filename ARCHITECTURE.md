@@ -412,6 +412,24 @@ Two complementary surfaces, both defined in `packages/protocol`:
   the app still has the old title or names and offers to send again.
   Renaming never sends by itself: a session leaves the laptop only when
   asked.
+
+**Markdown copies in a folder (mnt-u2c.15, user decision 2027-01-02).** A
+built-in integration, `FolderExportIntegration`
+(`apps/desktop/src/main/folder-export.ts`, id `markdown-folder`), passes the
+Integration contract suite. It is off until a folder is chosen in Settings
+(`preferences.json`: `exportFolder`; the chooser runs in the main process).
+When a summary is finished, and when a speaker is renamed in a session that
+already has a copy, the app queues one `session.end` delivery for it through
+the outbox (`IntegrationHost.send`). The hook writes the stored session's
+Markdown (the same text as "Save .md") as it is at that moment, so a
+repeated delivery writes the same file again. A session has one file:
+`<userData>/folder-export.json` (`FolderExportFile`, `schemaVersion` 1)
+remembers it, a new name replaces the old file in the same folder, two
+sessions with the same title and day get `-2`, `-3`, and a file that is not
+the app's own is never overwritten. A folder that can't be written to is an
+ordinary failure: `INTEGRATION_FAILED`, retried with backoff, listed under
+Delivery status. It is not offered where a session is shared with an app by
+hand (Start page, Share tab).
 - **Control:** a dualityheart UI component uses `sdk` against the local API to
   start and stop recording from the campaign page on the GM's laptop.
 - Changes on the dualityheart side follow that repo's rules (Convex wrappers,

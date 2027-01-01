@@ -24,6 +24,7 @@ const SECTIONS = [
   { id: "keys", title: "Keys" },
   { id: "speech", title: "Speech on this laptop" },
   { id: "folder", title: "Sessions folder" },
+  { id: "copies", title: "Markdown copies" },
   { id: "send", title: "Send sessions to" },
   { id: "apps", title: "Apps on this computer" },
   { id: "voices", title: "Remembered voices" },
@@ -87,7 +88,8 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
   const connectable = (settings?.integrations ?? []).filter((a) => a.connectable);
   const voices = settings?.voices ?? [];
   const folder = settings?.sessionsFolder;
-  const sections = SECTIONS.filter((s) => (s.id !== "send" || connectable.length > 0 || deliveries.length > 0) && (s.id !== "voices" || voices.length > 0) && (s.id !== "folder" || folder !== undefined));
+  const copies = settings?.autoExport;
+  const sections = SECTIONS.filter((s) => (s.id !== "send" || connectable.length > 0 || deliveries.length > 0) && (s.id !== "voices" || voices.length > 0) && (s.id !== "folder" || folder !== undefined) && (s.id !== "copies" || copies !== undefined));
 
   const page = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState<SectionId>("keys");
@@ -427,6 +429,35 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
                 </div>
               </div>
               {note("folder")}
+            </section>
+          )}
+
+          {copies && (
+            <section className="panel" id="s-copies" aria-labelledby="h-copies">
+              <div className="panel-intro">
+                <h2 id="h-copies">Markdown copies</h2>
+                <p className="muted">
+                  Writes each session as a Markdown file into a folder you choose, when its summary is finished, with no click. Summarizing again or renaming speakers rewrites the same file. Never the audio.
+                </p>
+              </div>
+              <div className="set-row">
+                <div className="grow">
+                  <strong>Copies go to</strong> <span className={`badge ${copies.folder === null ? "" : "ok"}`}>{copies.folder === null ? "Off" : "On"}</span>
+                  {copies.folder === null ? <p className="muted small">No folder is chosen, so no copies are written.</p> : <p className="path">{copies.folder}</p>}
+                  {copies.folder !== null && <p className="muted small">If the folder can't be written to, the copy is tried again later; Delivery status shows it meanwhile.</p>}
+                </div>
+                <div className="buttons">
+                  <button disabled={busy} onClick={() => void run("copies", { type: "settings.chooseExportFolder" })}>
+                    {copies.folder === null ? "Choose a folder" : "Change folder"}
+                  </button>
+                  {copies.folder !== null && (
+                    <button disabled={busy} onClick={() => void run("copies", { type: "settings.clearExportFolder" }, "Turned off. The files already written stay.")}>
+                      Turn off
+                    </button>
+                  )}
+                </div>
+              </div>
+              {note("copies")}
             </section>
           )}
 

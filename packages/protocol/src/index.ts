@@ -465,12 +465,23 @@ export const PreferencesFile = z.discriminatedUnion("schemaVersion", [
     /** Every folder sessions were kept in, so History still reads them:
      *  sessions are never moved. */
     sessionsFoldersUsed: z.array(FolderPath).max(64).optional(),
+    /** The folder a Markdown copy of every finished session is written to;
+     *  absent = off (2027-01-02). */
+    exportFolder: FolderPath.optional(),
     /** What the user says Soniox charges for an hour of a recording, in US
      *  dollars; absent = no cost is shown (2027-01-02). */
     sonioxUsdPerHour: UsdPerHour.optional(),
   }),
 ]);
 export type PreferencesFile = z.infer<typeof PreferencesFile>;
+
+/** folder-export.json in the app's data folder: the Markdown file each
+ *  session was written to, so a session keeps one file when its name
+ *  changes (rule D2: readers dispatch on schemaVersion). */
+export const FolderExportFile = z.discriminatedUnion("schemaVersion", [
+  z.object({ schemaVersion: z.literal(1), files: z.record(Id, z.object({ folder: FolderPath, name: z.string().min(1).max(255) })) }),
+]);
+export type FolderExportFile = z.infer<typeof FolderExportFile>;
 
 // --------------------------------------------------------------------- audio
 
@@ -998,6 +1009,10 @@ export const SettingsCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("settings.resetSessionsFolder") }),
   /** Shows the sessions folder in the file manager. */
   z.object({ type: z.literal("settings.openSessionsFolder") }),
+  /** Asks the user for the folder Markdown copies are written to (the main
+   *  process shows the chooser), which turns them on; or turns them off. */
+  z.object({ type: z.literal("settings.chooseExportFolder") }),
+  z.object({ type: z.literal("settings.clearExportFolder") }),
   /** Connect an integration with the code the other app shows (e.g. dualityheart's `dh1.…`). */
   z.object({ type: z.literal("settings.connectIntegration"), integrationId: IntegrationId, code: z.string().trim().min(1).max(4000) }),
   z.object({ type: z.literal("settings.disconnectIntegration"), integrationId: IntegrationId }),
@@ -1041,6 +1056,9 @@ export const SettingsView = z.object({
   sonioxPrice: z.object({ usdPerHour: UsdPerHour.nullable(), listed: z.object({ usdPerHour: UsdPerHour, asOf: z.string().date() }) }).optional(),
   /** Where sessions are kept; absent from hosts that have no choice. */
   sessionsFolder: SessionsFolderView.optional(),
+  /** Markdown copies of finished sessions: the folder they go to, null =
+   *  off. Absent from hosts that don't offer it. */
+  autoExport: z.object({ folder: z.string().nullable() }).optional(),
   /** The operating system's sound settings can be opened from here (Windows). */
   soundSettings: z.boolean().default(false),
   profiles: z.array(z.object({ id: z.string().min(1).max(64), title: z.string() })),

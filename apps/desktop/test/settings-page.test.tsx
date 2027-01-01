@@ -367,3 +367,31 @@ describe("the Settings page, the Soniox price", () => {
     expect(section("Keys").queryByLabelText("Price per hour of a recording, in US dollars")).toBeNull();
   });
 });
+
+describe("the Settings page, Markdown copies", () => {
+  it("is off until a folder is chosen", async () => {
+    const sent = open(view({ autoExport: { folder: null } }));
+    const copies = section("Markdown copies");
+    expect(copies.getByText("Off")).toBeTruthy();
+    expect(copies.getByText("No folder is chosen, so no copies are written.")).toBeTruthy();
+    expect(copies.queryByRole("button", { name: "Turn off" })).toBeNull();
+    fireEvent.click(copies.getByRole("button", { name: "Choose a folder" }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "settings.chooseExportFolder" }));
+  });
+
+  it("shows the folder, and can change it or turn the copies off", async () => {
+    const sent = open(view({ autoExport: { folder: "C:\\Users\\Ana\\Notes" } }));
+    const copies = section("Markdown copies");
+    expect(copies.getByText("On")).toBeTruthy();
+    expect(copies.getByText("C:\\Users\\Ana\\Notes")).toBeTruthy();
+    expect(copies.getByRole("button", { name: "Change folder" })).toBeTruthy();
+    fireEvent.click(copies.getByRole("button", { name: "Turn off" }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "settings.clearExportFolder" }));
+    expect(await copies.findByText("Turned off. The files already written stay.")).toBeTruthy();
+  });
+
+  it("has no such section where the host offers none", () => {
+    open(view());
+    expect(screen.queryByRole("region", { name: "Markdown copies" })).toBeNull();
+  });
+});

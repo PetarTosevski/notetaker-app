@@ -6,18 +6,19 @@ import { execFile } from "node:child_process";
 import { existsSync, openAsBlob } from "node:fs";
 import { availableParallelism } from "node:os";
 import { promisify } from "node:util";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { access, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeTheme, Notification, powerSaveBlocker, protocol, safeStorage, shell, session as electronSession, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
-import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type BatchTranscriber, type Integration, type JobTranscriber, type SttEngine } from "@notetaker/core";
+import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, toMarkdown, type BatchTranscriber, type Integration, type JobTranscriber, type SttEngine } from "@notetaker/core";
 import { FallbackTranscriber, patientFetch, type OpenTranscriber, WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
-import { LOCAL_API_PORTS, PreferencesFile, RecordingCommand, ShareCommand, TranscriptionSpeedFile, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
+import { FolderExportFile, LOCAL_API_PORTS, PreferencesFile, RecordingCommand, ShareCommand, SpeakersCommand, TranscriptionSpeedFile, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeRecordingSummarizer, createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { DUALITYHEART_ID, DualityheartIntegration, HttpPushClient, parseConnectionCode } from "@notetaker/integration-dualityheart";
 import { IPC, RECORDING_SCHEME, type PartsResult, type RecordingResult, type ShareResult, type TrimResult } from "../shared/bridge.js";
 import { SentBook, sentViews } from "./sent-book.js";
+import { FOLDER_EXPORT_ID, FolderExportIntegration } from "./folder-export.js";
 import { SHORTCUTS } from "../shared/shortcuts.js";
 import { DesktopController } from "./controller.js";
 import { FileOutboxStore } from "./file-outbox-store.js";
@@ -102,6 +103,8 @@ function tellWhenOver(job: string, status: { state: string; lastError?: string |
 
 const eventListeners = new Set<(event: NotetakerEvent) => void>();
 function broadcast(event: NotetakerEvent): void {
+  // A session summarized while it was live: its copy follows.
+  if (event.type === "summary.ready") void exportCopy(event.sessionId);
   if (event.type === "session.started") keepAwake("recording", true);
   else if (event.type === "session.ended" || (event.type === "error" && event.fatal)) keepAwake("recording", false);
   if (win && !win.isDestroyed()) win.webContents.send(IPC.event, event);
@@ -245,7 +248,22 @@ const settings = {
     }, {
       capture: { systemAudio: SYSTEM_AUDIO, micProcessing: MIC_PROCESSING },
       checkSonioxKey: (apiKey) => checkSonioxKey({ apiKey }),
-      integrations: () => integrations.list(),
+      integrations: () => integrations.list().filter((i) => !automatic.has(i.id)),
+      autoExport: {
+        folder: () => exportFolder ?? null,
+        choose: async () => {
+          const options = { title: "Write Markdown copies to", ...(exportFolder !== undefined && { defaultPath: exportFolder }), properties: ["openDirectory", "createDirectory"] } satisfies Electron.OpenDialogOptions;
+          const picked = await (win && !win.isDestroyed() ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options));
+          const folder = picked.canceled ? undefined : picked.filePaths[0];
+          if (folder === undefined) return;
+          await preferences().update({ exportFolder: folder });
+          exportFolder = folder;
+        },
+        clear: async () => {
+          await preferences().update({ exportFolder: undefined });
+          exportFolder = undefined;
+        },
+      },
       connections: pushConnections(),
       voices: voiceBook(),
       deliveries: { list: () => integrations.deliveries(), retry: (id) => integrations.retryDead(id) },
@@ -294,8 +312,44 @@ let pushConnectionsStore: PushConnections | undefined;
 const pushConnections = () =>
   (pushConnectionsStore ??= new PushConnections(secrets(), (conn) => httpPush.connectionInfo(conn), [{ id: DUALITYHEART_ID, parseCode: parseConnectionCode }]));
 
+/** The folder Markdown copies go to, as last read from the preferences
+ *  (the integration has to know without waiting). undefined = off. */
+let exportFolder: string | undefined;
+const folderExport = new FolderExportIntegration({
+  folder: () => exportFolder,
+  read: (sessionId) => sessionStore().get(sessionId),
+  render: (record) => toMarkdown(record, profiles.has(record.session.profile) ? { profileTitle: profiles.get(record.session.profile).title } : {}),
+  written: jsonFile(join(app.getPath("userData"), "folder-export.json"), FolderExportFile, (m) => console.warn(m)),
+  files: {
+    exists: (path) => access(path).then(() => true, () => false),
+    write: async (path, contents) => {
+      await writeFile(`${path}.tmp`, contents, { encoding: "utf8", flush: true });
+      await rename(`${path}.tmp`, path);
+    },
+    remove: (path) => rm(path, { force: true }),
+  },
+});
+/** Integrations that work by themselves: not offered where a session is
+ *  shared with an app by hand. */
+const automatic = new Set([FOLDER_EXPORT_ID]);
+
+/**
+ * Writes the session's Markdown copy again, through the outbox. `again`:
+ * only when it already has one (a rename is no reason for a first copy).
+ */
+async function exportCopy(sessionId: string, again = false): Promise<void> {
+  try {
+    if (!folderExport.accepts() || (again && !(await folderExport.has(sessionId)))) return;
+    const record = await sessionStore().get(sessionId);
+    if (record && record.segments.length > 0) await integrations.send(FOLDER_EXPORT_ID, record);
+  } catch (e) {
+    console.warn(`folder export: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 /** Installed integrations. */
 const installedIntegrations: Integration[] = [
+  folderExport,
   new DualityheartIntegration({
     client: httpPush,
     connection: () => pushConnections().connection(DUALITYHEART_ID),
@@ -558,6 +612,8 @@ const speakers = () =>
   }));
 
 let summaryService: SummaryService | undefined;
+/** Sessions whose summary is being written. */
+const summarizing = new Set<string>();
 const summaries = () =>
   (summaryService ??= new SummaryService({
     root: sessionsFolder,
@@ -574,6 +630,9 @@ const summaries = () =>
     publish: (status) => {
       noteStep("summary", status);
       if (win && !win.isDestroyed()) win.webContents.send(IPC.summaryStatus, status);
+      // A summary that was being written is there now: the copy follows.
+      if (status.state === "running") summarizing.add(status.sessionId);
+      else if (summarizing.delete(status.sessionId) && status.state === "done" && status.lastError === undefined) void exportCopy(status.sessionId);
     },
     warn: (m) => console.warn(m),
   }));
@@ -624,7 +683,11 @@ ipcMain.handle(IPC.transcription, async (e, raw: unknown) => {
 
 ipcMain.handle(IPC.speakers, async (e, raw: unknown) => {
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
-  return speakers().handle(raw);
+  const result = await speakers().handle(raw);
+  // New names read differently in the copy that was written: write it again.
+  const command = SpeakersCommand.safeParse(raw);
+  if (result.ok && command.success && command.data.type === "speakers.rename") void exportCopy(command.data.sessionId, true);
+  return result;
 });
 
 ipcMain.handle(IPC.share, async (e, raw: unknown): Promise<ShareResult> => {
@@ -639,7 +702,9 @@ ipcMain.handle(IPC.share, async (e, raw: unknown): Promise<ShareResult> => {
       if (record.segments.length === 0) return { ok: false, code: "TRANSCRIPT_MISSING", message: "" };
       await integrations.send(command.integrationId, record);
     }
-    return { ok: true, sent: sentViews(record, await sentBook().list(command.sessionId), await integrations.deliveries()) };
+    // Copies written by themselves are not something sent to an app.
+    const sent = (await sentBook().list(command.sessionId)).filter((s) => !automatic.has(s.integrationId));
+    return { ok: true, sent: sentViews(record, sent, await integrations.deliveries()) };
   } catch (err) {
     if (err instanceof NotetakerError) return { ok: false, code: err.code, message: err.message };
     throw err;
@@ -812,6 +877,7 @@ void app.whenReady().then(async () => {
   // Complete recordings that a crash cut off, before a new one can start.
   void recordings().recover();
   win = createWindow();
+  exportFolder = (await preferences().load().catch(() => undefined))?.exportFolder;
   // Deliver whatever the last run left in the outbox.
   void integrations.pump();
   void startLocalApi();

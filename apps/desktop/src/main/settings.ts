@@ -41,6 +41,9 @@ export interface SettingsOptions {
   sonioxPrice?: { get(): Promise<number | null>; set(usdPerHour: number | null): Promise<void>; listed: { usdPerHour: number; asOf: string } };
   /** Shows the operating system's sound settings, where it has a page for them. */
   openSoundSettings?: () => Promise<void>;
+  /** Markdown copies of finished sessions in a folder. choose() asks the
+   *  user for it and turns them on; clear() turns them off. */
+  autoExport?: { folder(): string | null; choose(): Promise<void>; clear(): Promise<void> };
   /** Where sessions are kept. choose() asks the user for a folder and
    *  rejects with SESSIONS_FOLDER_UNUSABLE when it can't be written to. */
   sessionsFolder?: { view(): SessionsFolderView; choose(): Promise<void>; reset(): Promise<void>; open(): Promise<void> };
@@ -131,6 +134,12 @@ export class SettingsService {
       case "settings.openSessionsFolder":
         await this.options.sessionsFolder?.open();
         break;
+      case "settings.chooseExportFolder":
+        await this.options.autoExport?.choose();
+        break;
+      case "settings.clearExportFolder":
+        await this.options.autoExport?.clear();
+        break;
       case "settings.connectIntegration":
       case "settings.disconnectIntegration": {
         const connections = this.options.connections;
@@ -157,6 +166,7 @@ export class SettingsService {
       micProcessing: this.options.capture?.micProcessing ?? true,
       microphone: (await this.options.microphone?.get()) ?? null,
       ...(this.options.sonioxPrice && { sonioxPrice: { usdPerHour: await this.options.sonioxPrice.get(), listed: this.options.sonioxPrice.listed } }),
+      ...(this.options.autoExport && { autoExport: { folder: this.options.autoExport.folder() } }),
       soundSettings: this.options.openSoundSettings !== undefined,
       ...(this.options.sessionsFolder && { sessionsFolder: this.options.sessionsFolder.view() }),
       profiles: this.profiles.ids().map((id) => ({ id, title: this.profiles.get(id).title })),
