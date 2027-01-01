@@ -286,6 +286,84 @@ describe("a session's page", () => {
     expect(shownLines()).toEqual(segments.map((s) => s.text));
   });
 
+  it("searches the transcript's words and speakers, and walks through the lines found", () => {
+    open();
+    fireEvent.click(tab(/Transcript/));
+    const box = screen.getByRole<HTMLInputElement>("searchbox", { name: "Search the transcript" });
+    const found = () => [...pane("pane-transcript").querySelectorAll(".line.found .text")].map((e) => e.textContent);
+    const current = () => pane("pane-transcript").querySelector(".line[aria-current]")?.querySelector(".text")?.textContent;
+    const count = () => within(screen.getByRole("search")).getByRole("status").textContent;
+    // Nothing is searched for yet.
+    expect(found()).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Next line found" })).toBeNull();
+
+    // Capitals don't matter; the words are marked; all lines stay.
+    fireEvent.change(box, { target: { value: "КОВЧЕГ" } });
+    expect(found()).toEqual(["Го отворам ковчегот."]);
+    expect([...pane("pane-transcript").querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["ковчег"]);
+    expect(count()).toBe("1 of 1 line");
+    expect(shownLines()).toHaveLength(4);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Next line found" }).disabled).toBe(true);
+
+    // A speaker's name finds their lines; Enter and the buttons go round.
+    fireEvent.change(box, { target: { value: "ана" } });
+    expect(found()).toEqual(["Добредојдовте назад.", "Наоѓаш сребрен клуч.", "Одиме кон мочуриштето."]);
+    expect(count()).toBe("1 of 3 lines");
+    expect(current()).toBe("Добредојдовте назад.");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(current()).toBe("Наоѓаш сребрен клуч.");
+    fireEvent.click(screen.getByRole("button", { name: "Next line found" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next line found" }));
+    expect(count()).toBe("1 of 3 lines");
+    fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+    expect(current()).toBe("Одиме кон мочуриштето.");
+    fireEvent.click(screen.getByRole("button", { name: "Previous line found" }));
+    expect(count()).toBe("2 of 3 lines");
+
+    fireEvent.change(box, { target: { value: "змеј" } });
+    expect(count()).toBe("No line has “змеј”.");
+    expect(current()).toBeUndefined();
+
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(box.value).toBe("");
+    expect(found()).toEqual([]);
+  });
+
+  it("searches what is shown: one speaker's lines, and the corrected or the heard text", () => {
+    const repair = { sessionId: "ses_1", model: "m", createdAt: 9, lines: [{ id: "seg_3", text: "Одиме кон Мочуриштето, anyway." }] };
+    open({ repair });
+    fireEvent.click(tab(/Transcript/));
+    const box = screen.getByRole("searchbox", { name: "Search the transcript" });
+    const count = () => within(screen.getByRole("search")).getByRole("status").textContent;
+    fireEvent.change(box, { target: { value: "anyway" } });
+    expect(count()).toBe("1 of 1 line");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show the text as it was heard" }));
+    expect(count()).toBe("No line has “anyway”.");
+
+    fireEvent.change(box, { target: { value: "клуч" } });
+    expect(count()).toBe("1 of 1 line");
+    fireEvent.click(within(screen.getByRole("list", { name: "Show one speaker" })).getByRole("button", { name: /Speaker 2/ }));
+    expect(count()).toBe("No line of Speaker 2 has “клуч”.");
+  });
+
+  it("goes to the search with Ctrl+F from any tab", () => {
+    vi.useFakeTimers();
+    try {
+      open();
+      expect(tab(/Summary/).getAttribute("aria-selected")).toBe("true");
+      fireEvent.keyDown(window, { code: "KeyF", ctrlKey: true });
+      vi.runAllTimers();
+      expect(tab(/Transcript/).getAttribute("aria-selected")).toBe("true");
+      expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search the transcript" }));
+      // Other keys with F are left alone.
+      fireEvent.click(tab(/Summary/));
+      fireEvent.keyDown(window, { code: "KeyF", ctrlKey: true, shiftKey: true });
+      expect(tab(/Summary/).getAttribute("aria-selected")).toBe("true");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("offers the repair with a key, and says what it needs without one", async () => {
     const asked: unknown[] = [];
     open({}, { repair: async (c) => (asked.push(c), { ok: true, status: { sessionId: "ses_1", state: "ready", progress: 0 } }) });

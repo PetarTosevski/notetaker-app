@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { NO_STT_ENGINE, speakerNames, speakerOf } from "@notetaker/core";
 import type { SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus } from "@notetaker/protocol";
 import { channelLabel, segmentStarts } from "./live-view.js";
@@ -17,6 +17,7 @@ import { TranscriptionPanel } from "./TranscriptionPanel.js";
 import { errorCopy } from "./errors.js";
 import { durationMs, formatDuration, statusLabel } from "./sessions.js";
 import { formatOffset, type TranscriptState } from "./transcript-state.js";
+import { markFound, searchTranscript, stepMatch } from "./transcript-search.js";
 
 interface Props {
   state: TranscriptState;
@@ -92,11 +93,51 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
   const [asHeard, setAsHeard] = useState(false);
   const corrected = useMemo(() => new Map(state.repair?.lines.map((l) => [l.id, l.text])), [state.repair]);
   const rewordedCount = useMemo(() => segments.filter((s) => corrected.has(s.id) && wordsChanged(s.text, corrected.get(s.id)!)).length, [segments, corrected]);
+  /** What is searched for in the transcript, and which of the lines found is shown. */
+  const [query, setQuery] = useState("");
+  const [match, setMatch] = useState(0);
+  const searchBox = useRef<HTMLInputElement>(null);
   useEffect(() => {
     setTab(undefined);
     setOnly(undefined);
     setAsHeard(false);
+    setQuery("");
   }, [session?.id]);
+  // The transcript as it is shown now: one speaker or all, corrected or as heard.
+  const shown = useMemo(
+    () =>
+      segments.flatMap((s, i) => {
+        const speaker = voices[i];
+        if (only !== undefined && speaker !== only) return [];
+        return [{ id: s.id, text: asHeard ? s.text : (corrected.get(s.id) ?? s.text), speaker: speaker === undefined ? channelLabel(s.channel).label : speakerLabel(speaker, names) }];
+      }),
+    [segments, voices, only, asHeard, corrected, names],
+  );
+  const found = useMemo(() => searchTranscript(shown, query), [shown, query]);
+  const foundAt = useMemo(() => new Map(found.map((f) => [f.id, f.ranges])), [found]);
+  const searching = query.trim() !== "";
+  const currentMatch = found[Math.min(match, found.length - 1)]?.id;
+  // A new search starts at its first line.
+  useEffect(() => setMatch(0), [found]);
+  useEffect(() => {
+    if (currentMatch !== undefined) document.getElementById(`line-${currentMatch}`)?.scrollIntoView({ block: "center" });
+  }, [currentMatch]);
+  // Ctrl+F searches the transcript, from any tab.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== "KeyF" || !searchBox.current) return;
+      e.preventDefault();
+      setTab("transcript");
+      const box = searchBox.current;
+      // After the tab is shown: a hidden field can't take the focus.
+      setTimeout(() => {
+        box.focus();
+        box.select();
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const playing = player.now && lineAt(segments, player.now.channel, player.now.ms);
   if (!session) return null;
 
@@ -119,10 +160,10 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
   const ms = durationMs(session);
   const story = session.profile === "ttrpg-session";
   const profileTitle = settings?.profiles.find((p) => p.id === session.profile)?.title ?? session.profile;
-  const found = speakers ? new Set(speakers.turns.map((t) => t.speaker)).size : undefined;
+  const peopleFound = speakers ? new Set(speakers.turns.map((t) => t.speaker)).size : undefined;
   const steps = sessionSteps({
     lines: segments.length,
-    people: found,
+    people: peopleFound,
     named: names.size,
     hasSummary: summary !== undefined,
     keySet: settings?.claudeKeySet ?? false,
@@ -182,7 +223,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
                 </span>
               )}
               {ms !== undefined && <span>{formatDuration(ms)}</span>}
-              {found !== undefined && <span>{found === 1 ? "1 person" : `${found} people`}</span>}
+              {peopleFound !== undefined && <span>{peopleFound === 1 ? "1 person" : `${peopleFound} people`}</span>}
               {session.languages.length > 0 && <span>Language: {session.languages.join(", ")}</span>}
               <span>{session.channels.map((c) => channelLabel(c).label).join(" + ")}</span>
             </div>
@@ -307,6 +348,36 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
                   {person ? `${person.lines} of ${segments.length} lines` : `${segments.length} ${segments.length === 1 ? "line" : "lines"}`}
                 </span>
               </div>
+              <div className="find-row" role="search">
+                <input
+                  ref={searchBox}
+                  type="search"
+                  value={query}
+                  placeholder="Search the transcript"
+                  aria-label="Search the transcript"
+                  aria-keyshortcuts="Control+F"
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") setMatch((m) => stepMatch(m, found.length, e.shiftKey ? -1 : 1));
+                    else if (e.key === "Escape") setQuery("");
+                  }}
+                />
+                {searching && (
+                  <>
+                    <button aria-label="Previous line found" disabled={found.length < 2} onClick={() => setMatch((m) => stepMatch(m, found.length, -1))}>
+                      Previous
+                    </button>
+                    <button aria-label="Next line found" disabled={found.length < 2} onClick={() => setMatch((m) => stepMatch(m, found.length, 1))}>
+                      Next
+                    </button>
+                    <span role="status" className="muted small">
+                      {found.length === 0
+                        ? `No line${person ? ` of ${person.label}` : ""} has “${query.trim()}”.`
+                        : `${Math.min(match, found.length - 1) + 1} of ${found.length} ${found.length === 1 ? "line" : "lines"}`}
+                    </span>
+                  </>
+                )}
+              </div>
               {person && (
                 <div className="speaker-page">
                   <p>
@@ -365,8 +436,10 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
                   const same = speaker !== undefined && i > 0 && voices[i - 1] === speaker;
                   const fixed = corrected.get(s.id);
                   const reworded = fixed !== undefined && wordsChanged(s.text, fixed);
+                  const text = asHeard ? s.text : (fixed ?? s.text);
+                  const hits = foundAt.get(s.id);
                   return (
-                    <p key={s.id} id={`line-${s.id}`} className={`line ${playing === s ? "playing" : ""} ${reworded ? "reworded" : ""}`}>
+                    <p key={s.id} id={`line-${s.id}`} className={`line ${playing === s ? "playing" : ""} ${reworded ? "reworded" : ""} ${hits ? "found" : ""}`} aria-current={currentMatch === s.id ? "true" : undefined}>
                       {player.available ? (
                         <button className="at" aria-label={`Play from ${formatOffset(s.startMs)}`} onClick={() => player.playFrom(s.channel, s.startMs)}>
                           {formatOffset(s.startMs)}
@@ -376,7 +449,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
                       )}
                       <span className={`who ${who.className}`}>{same ? "" : who.label}</span>
                       <span className="text" title={reworded ? (asHeard ? `Corrected: ${fixed}` : `Heard: ${s.text}`) : undefined}>
-                        {asHeard ? s.text : (fixed ?? s.text)}
+                        {hits && hits.length > 0 ? markFound(text, hits).map((piece, n) => (piece.found ? <mark key={n}>{piece.text}</mark> : piece.text)) : text}
                       </span>
                     </p>
                   );
@@ -491,7 +564,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
                   </>
                 )}
                 <dt>Speakers</dt>
-                <dd>{found === undefined ? "Not found yet" : `${found}, ${names.size} named`}</dd>
+                <dd>{peopleFound === undefined ? "Not found yet" : `${peopleFound}, ${names.size} named`}</dd>
                 <dt>Summary by</dt>
                 <dd>{summary ? (summary.model ?? "Claude") : "Not written"}</dd>
               </dl>
