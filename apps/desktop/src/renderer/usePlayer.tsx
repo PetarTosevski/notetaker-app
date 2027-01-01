@@ -1,9 +1,10 @@
 import type { Channel, RecordingPart, Session } from "@notetaker/protocol";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { recordingUrl } from "../shared/bridge.js";
 import { channelLabel } from "./live-view.js";
 import { PauseIcon, PlayIcon } from "./icons.js";
-import { nextPart, positionAt, recordedMs, sessionTime, type PlayPosition } from "./playback.js";
+import { nextPart, nextSpeed, positionAt, recordedMs, sessionTime, speakerAt, speedLabel, stripMarks, type PlayPosition } from "./playback.js";
+import { speakerLabel, voiceClass } from "./session-view.js";
 import { formatOffset } from "./transcript-state.js";
 
 export interface Player {
@@ -17,13 +18,23 @@ export interface Player {
   bar: React.ReactNode;
 }
 
+/** What the bar can show besides the time, once it is known. */
+export interface PlayerTrack {
+  /** Who spoke when. */
+  turns: readonly { channel: Channel; startMs: number; endMs: number; speaker: number }[];
+  names: ReadonlyMap<number, string>;
+  chapters: readonly { startMs: number }[];
+}
+const NO_TRACK: PlayerTrack = { turns: [], names: new Map(), chapters: [] };
+
 /** Plays a session's recording; continues with the next part by itself. */
-export function usePlayer(session: Session | undefined): Player {
+export function usePlayer(session: Session | undefined, track: PlayerTrack = NO_TRACK): Player {
   const audio = useRef<HTMLAudioElement>(null);
   const [parts, setParts] = useState<RecordingPart[]>([]);
   const [target, setTarget] = useState<PlayPosition>();
   const [now, setNow] = useState<{ channel: Channel; ms: number }>();
   const [playing, setPlaying] = useState(false);
+  const [rate, setRate] = useState(1);
   const sessionId = session?.id;
 
   useEffect(() => {
@@ -49,6 +60,11 @@ export function usePlayer(session: Session | undefined): Player {
     void el.play().catch((e: unknown) => console.warn("playback", e));
   }, [target]);
 
+  // A new part is a new audio element, which starts at normal speed.
+  useEffect(() => {
+    if (audio.current) audio.current.playbackRate = rate;
+  }, [rate, target]);
+
   const available = parts.some((p) => p.status === "ready");
   const playFrom = (channel: Channel, ms: number) => {
     const position = session && positionAt(session, parts, channel, ms);
@@ -57,6 +73,10 @@ export function usePlayer(session: Session | undefined): Player {
   const total = session ? recordedMs(session, parts) : 0;
   /** The channel the bar plays: the one last heard, else the room. */
   const channel = target?.part.channel ?? (parts.some((p) => p.channel === "mic" && p.status === "ready") ? "mic" : (parts.find((p) => p.status === "ready")?.channel ?? "mic"));
+
+  const { turns, names, chapters } = track;
+  const marks = useMemo(() => stripMarks(turns, channel, total), [turns, channel, total]);
+  const who = now && speakerAt(turns, now.channel, now.ms);
 
   function toggle() {
     const el = audio.current;
@@ -78,6 +98,20 @@ export function usePlayer(session: Session | undefined): Player {
           {formatOffset(now?.ms ?? 0)} <span className="muted">/ {formatOffset(total)}</span>
         </span>
         {session.channels.length > 1 && <span className={`channel ${channelLabel(channel).className}`}>{channelLabel(channel).label}</span>}
+        {who !== undefined && (
+          <span className={`chip ${voiceClass(who)}`} aria-label={`Speaking: ${speakerLabel(who, names)}`}>
+            {speakerLabel(who, names)}
+          </span>
+        )}
+        <div className={`strip ${marks.length > 0 ? "voices" : ""}`}>
+          {total > 0 && chapters.map((c) => <span key={c.startMs} className="tick" aria-hidden style={{ left: `${Math.min(100, (c.startMs / total) * 100)}%` }} />)}
+          {marks.length > 0 && (
+            <svg viewBox="0 0 1000 10" preserveAspectRatio="none" role="img" aria-label="Who spoke when, over the whole session">
+              {marks.map((m) => (
+                <rect key={m.x} x={m.x} y={0} width={m.width} height={10} className={voiceClass(m.speaker)} />
+              ))}
+            </svg>
+          )}
         <input
           type="range"
           className="seek"
@@ -89,6 +123,10 @@ export function usePlayer(session: Session | undefined): Player {
           value={Math.min(now?.ms ?? 0, total)}
           onChange={(e) => playFrom(channel, Number(e.target.value))}
         />
+        </div>
+        <button type="button" className="speed" aria-label={`Playback speed, ${speedLabel(rate)}`} onClick={() => setRate(nextSpeed(rate))}>
+          {speedLabel(rate)}
+        </button>
         {target && (
           <audio
             key={target.part.id}

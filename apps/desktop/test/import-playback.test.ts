@@ -8,7 +8,7 @@ import { FileSessionStore } from "../src/main/file-session-store.js";
 import { ImportService } from "../src/main/import-service.js";
 import { serveRecording } from "../src/main/recording-protocol.js";
 import { RecordingStore } from "../src/main/recording-store.js";
-import { lineAt, nextPart, positionAt, recordedMs, sessionTime } from "../src/renderer/playback.js";
+import { lineAt, nextPart, nextSpeed, positionAt, recordedMs, sessionTime, speakerAt, speedLabel, stripMarks } from "../src/renderer/playback.js";
 import { recordingUrl } from "../src/shared/bridge.js";
 import { liveWebm } from "./webm-fixture.js";
 
@@ -108,5 +108,38 @@ describe("playback positions", () => {
     expect(recordedMs(session, parts)).toBe(200_000);
     expect(recordedMs(session, [{ ...parts[0]!, status: "open" }])).toBe(0);
     expect(recordedMs({ ...session, endedAt: 31_000 }, [])).toBe(30_000);
+  });
+
+  const turn = (channel: "mic" | "system", startMs: number, endMs: number, speaker: number) => ({ channel, startMs, endMs, speaker });
+  const turns = [turn("mic", 0, 10_000, 1), turn("mic", 10_000, 20_000, 1), turn("system", 12_000, 18_000, 3), turn("mic", 50_000, 60_000, 2), turn("mic", 70_000, 70_000, 2), turn("mic", 90_000, 150_000, 1)];
+
+  it("knows who is heard on a channel at a moment", () => {
+    expect(speakerAt(turns, "mic", 15_000)).toBe(1);
+    expect(speakerAt(turns, "system", 15_000)).toBe(3);
+    expect(speakerAt(turns, "mic", 55_000)).toBe(2);
+    // Between turns nobody is named; a turn ends before its last millisecond.
+    expect(speakerAt(turns, "mic", 30_000)).toBeUndefined();
+    expect(speakerAt(turns, "mic", 60_000)).toBeUndefined();
+  });
+
+  it("draws one channel's turns as a strip: joined when they touch, cut at the end", () => {
+    // 100 s over a strip 1000 wide: 10 per second.
+    expect(stripMarks(turns, "mic", 100_000)).toEqual([
+      { x: 0, width: 200, speaker: 1 },
+      { x: 500, width: 100, speaker: 2 },
+      { x: 900, width: 100, speaker: 1 },
+    ]);
+    expect(stripMarks(turns, "system", 100_000)).toEqual([{ x: 120, width: 60, speaker: 3 }]);
+    // A turn too short to see still gets a mark.
+    expect(stripMarks([turn("mic", 0, 10, 1)], "mic", 100_000)).toEqual([{ x: 0, width: 1, speaker: 1 }]);
+    expect(stripMarks(turns, "mic", 0)).toEqual([]);
+  });
+
+  it("steps through the speeds and comes back to normal", () => {
+    const seen = [1];
+    for (let i = 0; i < 5; i++) seen.push(nextSpeed(seen.at(-1)!));
+    expect(seen).toEqual([1, 1.25, 1.5, 2, 0.75, 1]);
+    expect(nextSpeed(3)).toBe(1);
+    expect(seen.slice(0, 5).map(speedLabel)).toEqual(["1.0x", "1.25x", "1.5x", "2.0x", "0.75x"]);
   });
 });

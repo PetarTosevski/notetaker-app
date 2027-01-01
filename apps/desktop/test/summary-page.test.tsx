@@ -159,6 +159,37 @@ describe("a session's page", () => {
     expect(screen.getByRole("group", { name: "Player" })).toBeTruthy();
   });
 
+  it("shows who spoke when in the player, names who is heard, and plays faster on request", async () => {
+    open({}, withAudio);
+    const bar = within(await screen.findByRole("group", { name: "Player" }));
+    const strip = bar.getByRole("img", { name: "Who spoke when, over the whole session" });
+    // Ана, the second speaker, then Ана's two lines, in two colours.
+    expect([...strip.querySelectorAll("rect")].map((r) => r.getAttribute("class"))).toEqual(["voice-1", "voice-2", "voice-1", "voice-1"]);
+    // One tick per chapter, at its start.
+    expect([...document.querySelectorAll<HTMLElement>(".player .tick")].map((t) => t.style.left)).toEqual(["0%", "25%"]);
+
+    fireEvent.click(bar.getByRole("button", { name: "Play" }));
+    const audio = document.querySelector("audio")!;
+    expect(bar.queryByLabelText(/^Speaking:/)).toBeNull();
+    Object.defineProperty(audio, "currentTime", { value: 12, configurable: true });
+    fireEvent.timeUpdate(audio);
+    expect(bar.getByLabelText("Speaking: Speaker 2")).toBeTruthy();
+    Object.defineProperty(audio, "currentTime", { value: 21, configurable: true });
+    fireEvent.timeUpdate(audio);
+    expect(bar.getByLabelText("Speaking: Ана").className).toContain("voice-1");
+
+    fireEvent.click(bar.getByRole("button", { name: "Playback speed, 1.0x" }));
+    expect(bar.getByRole("button", { name: "Playback speed, 1.25x" })).toBeTruthy();
+    expect(audio.playbackRate).toBe(1.25);
+  });
+
+  it("keeps the player a plain slider until the speakers are found", async () => {
+    open({ speakers: undefined }, withAudio);
+    const bar = within(await screen.findByRole("group", { name: "Player" }));
+    expect(bar.queryByRole("img")).toBeNull();
+    expect(bar.getByRole("slider", { name: "Position in the recording" })).toBeTruthy();
+  });
+
   it("lists the steps with what is done, and a bar for the one that runs", async () => {
     const running: TranscriptionStatus = { sessionId: "ses_1", state: "running", again: true, progress: 0.4, model: "m", languages: ["mk"] };
     open({}, { transcription: async () => ({ ok: true, status: running }) });

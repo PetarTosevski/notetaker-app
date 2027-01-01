@@ -51,3 +51,49 @@ export function recordedMs(session: Pick<Session, "startedAt" | "createdAt" | "e
   if (ends.length > 0) return Math.max(0, ...ends);
   return session.endedAt !== undefined ? Math.max(0, session.endedAt - start) : 0;
 }
+
+// ------------------------------------------------------- who spoke when
+
+interface Turn {
+  channel: Channel;
+  startMs: number;
+  endMs: number;
+  speaker: number;
+}
+
+/** Who is heard on a channel at a moment of the session. */
+export function speakerAt(turns: readonly Turn[], channel: Channel, ms: number): number | undefined {
+  return turns.find((t) => t.channel === channel && t.startMs <= ms && ms < t.endMs)?.speaker;
+}
+
+interface StripMark {
+  x: number;
+  width: number;
+  speaker: number;
+}
+
+/** One channel's turns as stretches of a strip `width` wide. Turns of one
+ *  speaker that nearly touch are joined, so a long session stays light. */
+export function stripMarks(turns: readonly Turn[], channel: Channel, totalMs: number, width = 1000): StripMark[] {
+  if (totalMs <= 0) return [];
+  const at = (ms: number) => (Math.min(Math.max(ms, 0), totalMs) / totalMs) * width;
+  const marks: StripMark[] = [];
+  for (const t of turns) {
+    if (t.channel !== channel || t.endMs <= t.startMs) continue;
+    const x = at(t.startMs);
+    const end = at(t.endMs);
+    const last = marks.at(-1);
+    if (last?.speaker === t.speaker && x - (last.x + last.width) < 1) last.width = Math.max(last.width, end - last.x);
+    else marks.push({ x, width: Math.max(end - x, 1), speaker: t.speaker });
+  }
+  return marks;
+}
+
+const SPEEDS = [1, 1.25, 1.5, 2, 0.75] as const;
+/** The speed after this one; after the last comes the first. */
+export function nextSpeed(rate: number): number {
+  return SPEEDS[(SPEEDS.indexOf(rate as (typeof SPEEDS)[number]) + 1) % SPEEDS.length] ?? 1;
+}
+export function speedLabel(rate: number): string {
+  return `${Number.isInteger(rate * 10) ? rate.toFixed(1) : String(rate)}x`;
+}

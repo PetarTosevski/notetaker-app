@@ -81,7 +81,8 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
   const voices = useMemo(() => segments.map((s) => speakers && speakerOf(s, speakers.turns)), [segments, speakers]);
   const [recordingMessage, setRecordingMessage] = useState<string>();
   const [exportMessage, setExportMessage] = useState<string>();
-  const player = usePlayer(session);
+  const track = useMemo(() => ({ turns: speakers?.turns ?? [], names, chapters: summary?.chapters ?? [] }), [speakers, names, summary]);
+  const player = usePlayer(session, track);
   const statuses = useStepStatuses(session?.id);
   const people = useMemo(() => talkers(segments, voices, names), [segments, voices, names]);
   const [chosenTab, setTab] = useState<Tab>();
