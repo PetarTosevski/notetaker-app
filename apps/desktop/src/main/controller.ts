@@ -200,6 +200,9 @@ export class DesktopController {
         break;
       case "session.continue":
         return this.continue(cmd.sessionId);
+      case "transcript.retry":
+        this.find(cmd.sessionId).retryTranscript();
+        break;
       case "session.stop":
         await this.find(cmd.sessionId).stop();
         break;

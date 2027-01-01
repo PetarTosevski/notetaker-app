@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { NotetakerEvent, Session } from "@notetaker/protocol";
-import { errorCopy, micErrorCode } from "../src/renderer/errors.js";
-import { formatOffset, initialTranscript, parseGlossary, parseLanguages, reduceTranscript } from "../src/renderer/transcript-state.js";
+import { canRetryLive, errorCopy, liveErrorCopy, micErrorCode } from "../src/renderer/errors.js";
+import { formatOffset, initialTranscript, parseGlossary, parseLanguages, reduceTranscript, stateFromRecord } from "../src/renderer/transcript-state.js";
 
 const session: Session = {
   id: "ses_1",
@@ -58,6 +58,41 @@ describe("reduceTranscript", () => {
     expect(s).toMatchObject({ status: "recording", error: { code: "STT_STREAM_FAILED", fatal: false } });
     const f = reduceTranscript(s, { type: "error", ...base, code: "STT_STREAM_FAILED", message: "x", fatal: true });
     expect(f.status).toBe("failed");
+  });
+
+  it("keeps the stretches without live text beside the lines, and forgets a read error but not a fatal one", () => {
+    let state = reduceTranscript(initialTranscript, { type: "session.started", sessionId: "ses_1", at: 1, session: { id: "ses_1", title: "T", profile: "meeting", status: "recording", channels: ["mic"], sttEngine: "soniox-live", languages: [], createdAt: 1 } });
+    state = reduceTranscript(state, { type: "error", sessionId: "ses_1", at: 2, code: "STT_STREAM_FAILED", message: "", fatal: false });
+    state = reduceTranscript(state, { type: "transcript.gap", sessionId: "ses_1", at: 3, gap: { channel: "mic", startMs: 1_000, endMs: 61_000 } });
+    expect(state.gaps).toEqual([{ channel: "mic", startMs: 1_000, endMs: 61_000 }]);
+    expect(state.segments).toEqual([]);
+    state = reduceTranscript(state, { type: "error.cleared" });
+    expect(state.error).toBeUndefined();
+    expect(reduceTranscript(state, { type: "error.cleared" })).toBe(state);
+    const failed = reduceTranscript(state, { type: "error", sessionId: "ses_1", at: 4, code: "STT_STREAM_FAILED", message: "", fatal: true });
+    expect(reduceTranscript(failed, { type: "error.cleared" }).error).toEqual({ code: "STT_STREAM_FAILED", fatal: true });
+    // A stored session shows them again; a new session starts without any.
+    expect(stateFromRecord({ session: state.session!, segments: [], gaps: state.gaps }).gaps).toHaveLength(1);
+    expect(stateFromRecord({ session: state.session!, segments: [] }).gaps).toEqual([]);
+    expect(reduceTranscript(state, { type: "session.started", sessionId: "ses_2", at: 5, session: { ...state.session!, id: "ses_2" } }).gaps).toEqual([]);
+  });
+
+  it("offers to try Soniox again only when that can help", () => {
+    const gaveUp = { code: "STT_STREAM_FAILED", fatal: false };
+    expect(canRetryLive("soniox-live", gaveUp)).toBe(true);
+    expect(canRetryLive("soniox-live", { code: "STT_NO_CREDIT", fatal: false })).toBe(true);
+    // The same key would be refused again; the engine on this laptop never gives up.
+    expect(canRetryLive("soniox-live", { code: "STT_KEY_INVALID", fatal: false })).toBe(false);
+    expect(canRetryLive("whisper-local", gaveUp)).toBe(false);
+    expect(canRetryLive("soniox-live", { code: "STT_STREAM_FAILED", fatal: true })).toBe(false);
+    expect(canRetryLive("soniox-live", undefined)).toBe(false);
+    expect(canRetryLive(undefined, gaveUp)).toBe(false);
+
+    expect(liveErrorCopy("soniox-live", gaveUp)).toContain("Soniox can't be reached");
+    expect(liveErrorCopy("whisper-local", gaveUp)).toBe(errorCopy("STT_STREAM_FAILED"));
+    expect(liveErrorCopy("soniox-live", { code: "STT_STREAM_FAILED", fatal: true })).toBe(errorCopy("STT_STREAM_FAILED", true));
+    expect(liveErrorCopy(undefined, { code: "STT_NO_CREDIT", fatal: false })).toBe(errorCopy("STT_NO_CREDIT"));
+    expect(errorCopy("STT_RETRY_UNSUPPORTED")).not.toContain("Something went wrong");
   });
 
   it("ignores events of another session, and resets on a new start", () => {

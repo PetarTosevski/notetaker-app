@@ -464,6 +464,12 @@ button.chip { min-height: 44px; padding: 0 14px; border-color: var(--line-strong
 .transcript-doc .line .who { width: 92px; flex: none; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; color: var(--voice, inherit); }
 .transcript-doc .line .text { flex: 1 1 300px; min-width: 0; text-wrap: pretty; }
 .line.playing { background: var(--accent-soft); }
+/* A stretch without live text, where its lines would be. */
+.line.gap { background: var(--warn-soft); border-radius: 8px; }
+.line.gap time, .line.gap .text { color: var(--warn); }
+.line.gap time { grid-column: 1 / 3; }
+.line.gap .text { font-size: 15px; }
+.transcript-doc .line.gap > time { min-width: 0; }
 .line.reworded .text { border-left: 2px solid var(--accent); padding-left: 8px; }
 
 /* Turning a recording into a transcript */

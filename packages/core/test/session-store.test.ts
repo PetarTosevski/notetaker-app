@@ -60,6 +60,7 @@ describe("SessionRecorder", () => {
       putSession: (s) => inner.putSession(s),
       replaceTranscript: async () => undefined,
       appendSegment: (s) => (failing ? Promise.reject(new Error("disk full")) : inner.appendSegment(s)),
+      appendGap: (id, gap) => inner.appendGap(id, gap),
       putNotes: (n) => inner.putNotes(n),
       putSummary: (s) => inner.putSummary(s),
       putSpeakers: (s) => inner.putSpeakers(s),
@@ -79,7 +80,10 @@ describe("SessionRecorder", () => {
     failing = false;
     recorder.handle({ type: "segment.final", sessionId: "ses_1", at: 3, segment });
     recorder.handle({ type: "session.paused", sessionId: "ses_1", at: 4 }); // nothing to store
+    // A stretch without live text is stored beside the lines.
+    recorder.handle({ type: "transcript.gap", sessionId: "ses_1", at: 5, gap: { channel: "mic", startMs: 2_000, endMs: 9_000 } });
     await recorder.flushed();
     expect((await inner.get("ses_1"))?.segments).toHaveLength(1);
+    expect((await inner.get("ses_1"))?.gaps).toEqual([{ channel: "mic", startMs: 2_000, endMs: 9_000 }]);
   });
 });

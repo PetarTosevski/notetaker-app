@@ -1,7 +1,7 @@
 import { appendFile, mkdir, open, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { NotesUpdate, Session, SessionSpeakers, Summary, TranscriptRepair, TranscriptSegment, type SessionRecord } from "@notetaker/protocol";
+import { NotesUpdate, Session, SessionSpeakers, Summary, TranscriptGap, TranscriptRepair, TranscriptSegment, type SessionRecord } from "@notetaker/protocol";
 import type { SessionStore } from "@notetaker/core";
 
 /** session.json (rule D2: schemaVersion, readers dispatch on it). */
@@ -12,6 +12,9 @@ const SessionFileV1 = z.object({
   summary: Summary.optional(),
   speakers: SessionSpeakers.optional(),
   repair: TranscriptRepair.optional(),
+  /** Stretches the live transcript missed (2027-01-01). They go with the
+   *  transcript: a new one starts without any. */
+  gaps: z.array(TranscriptGap).optional(),
   /** Which transcript is the current one; without it, the first. */
   revision: z.number().int().min(2).optional(),
 });
@@ -52,6 +55,13 @@ export class FileSessionStore implements SessionStore {
   async appendSegment(segment: TranscriptSegment): Promise<void> {
     const { revision } = await this.requireSessionFile(segment.sessionId);
     await appendFile(join(this.dir(segment.sessionId), segmentsFile(revision)), `${JSON.stringify(segment)}\n`, "utf8");
+  }
+
+  async appendGap(sessionId: string, gap: TranscriptGap): Promise<void> {
+    await this.serial(async () => {
+      const file = await this.requireSessionFile(sessionId);
+      await this.writeSessionFile({ ...file, gaps: [...(file.gaps ?? []), gap] });
+    });
   }
 
   async replaceTranscript(session: Session, segments: readonly TranscriptSegment[]): Promise<void> {
@@ -115,6 +125,7 @@ export class FileSessionStore implements SessionStore {
       ...(file.summary && { summary: file.summary }),
       ...(file.speakers && { speakers: file.speakers }),
       ...(file.repair && { repair: file.repair }),
+      ...(file.gaps && file.gaps.length > 0 && { gaps: file.gaps }),
     };
   }
 

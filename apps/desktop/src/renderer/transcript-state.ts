@@ -1,11 +1,13 @@
 export { formatOffset } from "@notetaker/core";
-import type { Channel, NotesUpdate, NotetakerEvent, PartialTranscript, Session, SessionRecord, SessionSpeakers, Summary, TranscriptRepair, TranscriptSegment } from "@notetaker/protocol";
+import type { Channel, NotesUpdate, NotetakerEvent, PartialTranscript, Session, SessionRecord, SessionSpeakers, Summary, TranscriptGap, TranscriptRepair, TranscriptSegment } from "@notetaker/protocol";
 
 export interface TranscriptState {
   session: Session | undefined;
   status: Session["status"] | "idle";
   segments: TranscriptSegment[];
   partials: Partial<Record<Channel, PartialTranscript>>;
+  /** Stretches the live transcript missed (the recording has them). */
+  gaps: TranscriptGap[];
   /** Latest rolling notes (each update replaces the previous one). */
   notes: NotesUpdate | undefined;
   summary: Summary | undefined;
@@ -25,6 +27,7 @@ export const initialTranscript: TranscriptState = {
   status: "idle",
   segments: [],
   partials: {},
+  gaps: [],
   notes: undefined,
   summary: undefined,
   speakers: undefined,
@@ -35,6 +38,8 @@ export const initialTranscript: TranscriptState = {
 
 /** A live event, or a stored session opened from history. */
 export type TranscriptAction = NotetakerEvent | { type: "record.loaded"; record: SessionRecord }
+  /** The error was read, or what it was about is being tried again. */
+  | { type: "error.cleared" }
   /** The session that was already running when the window loaded. */
   | { type: "session.attached"; record: SessionRecord };
 
@@ -44,13 +49,15 @@ export function stateFromRecord(record: SessionRecord): TranscriptState {
   const { session } = record;
   const status = session.status === "done" ? "done" : "failed";
   const interrupted = session.status === "done" || session.status === "failed" ? undefined : session;
-  return { ...initialTranscript, session: { ...session, status }, status, segments: record.segments, notes: record.notes, summary: record.summary, speakers: record.speakers, repair: record.repair, interrupted };
+  return { ...initialTranscript, session: { ...session, status }, status, segments: record.segments, gaps: record.gaps ?? [], notes: record.notes, summary: record.summary, speakers: record.speakers, repair: record.repair, interrupted };
 }
 
 /** Folds the session's events into what the transcript view shows. */
 export function reduceTranscript(state: TranscriptState, event: TranscriptAction): TranscriptState {
   if (event.type === "record.loaded") return stateFromRecord(event.record);
   if (event.type === "session.attached") return { ...stateFromRecord(event.record), session: event.record.session, status: event.record.session.status, interrupted: undefined };
+  // A fatal error is the session's end and stays.
+  if (event.type === "error.cleared") return state.error && !state.error.fatal ? { ...state, error: undefined } : state;
   if (state.session && event.sessionId !== state.session.id && event.type !== "session.started") return state;
   switch (event.type) {
     case "session.started":
@@ -70,6 +77,8 @@ export function reduceTranscript(state: TranscriptState, event: TranscriptAction
       delete partials[event.segment.channel];
       return { ...state, segments: [...state.segments, event.segment], partials };
     }
+    case "transcript.gap":
+      return { ...state, gaps: [...state.gaps, event.gap] };
     case "error":
       return {
         ...state,

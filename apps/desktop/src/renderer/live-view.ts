@@ -1,5 +1,5 @@
 import { channelName } from "@notetaker/core";
-import type { Session, TranscriptSegment } from "@notetaker/protocol";
+import type { Session, TranscriptGap, TranscriptSegment } from "@notetaker/protocol";
 
 /** Time since the session started: until now while it runs, until it
  *  ended afterwards. Undefined before it starts. */
@@ -60,4 +60,21 @@ export function segmentStarts(segments: readonly TranscriptSegment[]): ReadonlyM
 export function channelLabel(channel: TranscriptSegment["channel"]): { label: string; className: string } {
   const label = channelName(channel);
   return { label, className: label.toLowerCase() };
+}
+
+/**
+ * Where the stretches without live text belong among the lines: each before
+ * the first line of its channel that starts after it began (lines come in
+ * the order they were heard, so that is where the text went on), or at the
+ * end when no such line came.
+ */
+export function placeGaps(segments: readonly Pick<TranscriptSegment, "id" | "channel" | "startMs">[], gaps: readonly TranscriptGap[]): { before: ReadonlyMap<string, TranscriptGap[]>; atEnd: TranscriptGap[] } {
+  const before = new Map<string, TranscriptGap[]>();
+  const atEnd: TranscriptGap[] = [];
+  for (const gap of gaps) {
+    const next = segments.find((s) => s.channel === gap.channel && s.startMs >= gap.startMs);
+    if (!next) atEnd.push(gap);
+    else before.set(next.id, [...(before.get(next.id) ?? []), gap]);
+  }
+  return { before, atEnd };
 }

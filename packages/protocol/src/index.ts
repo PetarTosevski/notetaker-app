@@ -164,6 +164,13 @@ export const Summary = z.object({
 });
 export type Summary = z.infer<typeof Summary>;
 
+/** A stretch of a channel's audio that got no live text: the speech
+ *  service couldn't be reached. The recording has it, so transcribing the
+ *  recording fills it in. Kept beside the transcript, never in its place
+ *  (rule 8). */
+export const TranscriptGap = z.object({ channel: Channel, startMs: z.number().int().nonnegative(), endMs: z.number().int().nonnegative() });
+export type TranscriptGap = z.infer<typeof TranscriptGap>;
+
 // -------------------------------------------------------------------- events
 
 const eventBase = { sessionId: Id, at: EpochMs };
@@ -176,6 +183,8 @@ export const NotetakerEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("session.ended"), ...eventBase, session: Session }),
   z.object({ type: z.literal("segment.partial"), ...eventBase, partial: PartialTranscript }),
   z.object({ type: z.literal("segment.final"), ...eventBase, segment: TranscriptSegment }),
+  /** Live text is back (or the session ended) after a stretch without any. */
+  z.object({ type: z.literal("transcript.gap"), ...eventBase, gap: TranscriptGap }),
   z.object({ type: z.literal("notes.updated"), ...eventBase, notes: NotesUpdate }),
   z.object({ type: z.literal("summary.ready"), ...eventBase, summary: Summary }),
   z.object({
@@ -244,6 +253,9 @@ export const SessionRecord = z.object({
   summary: Summary.optional(),
   speakers: SessionSpeakers.optional(),
   repair: TranscriptRepair.optional(),
+  /** Stretches the live transcript missed, in the order they ended.
+   *  Absent when there were none, and after the recording was transcribed. */
+  gaps: z.array(TranscriptGap).optional(),
 });
 export type SessionRecord = z.infer<typeof SessionRecord>;
 
@@ -773,6 +785,9 @@ export const NotetakerCommand = z.discriminatedUnion("type", [
   /** Goes on recording a stored session that was interrupted (the app quit
    *  or crashed) and wasn't turned into text yet. */
   z.object({ type: z.literal("session.continue"), sessionId: Id }),
+  /** Has the live transcript try its speech service again after it gave up
+   *  (no connection, no credit). The recording went on meanwhile. */
+  z.object({ type: z.literal("transcript.retry"), sessionId: Id }),
   z.object({ type: z.literal("session.stop"), sessionId: Id }),
   /** Try the final summary again after a summary error. */
   z.object({ type: z.literal("summary.retry"), sessionId: Id }),

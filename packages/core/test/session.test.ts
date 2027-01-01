@@ -154,6 +154,44 @@ describe("RecordingSession", () => {
     expect(events.filter((e) => e.type === "error")).toMatchObject([{ code: "STT_NO_CREDIT", fatal: false }]);
   });
 
+  it("says which stretch got no live text as an event of its own, and asks the engine to try again", async () => {
+    let cb!: Parameters<SttEngine["open"]>[1];
+    let retries = 0;
+    const engine: SttEngine = { id: "cloud", open: async (_o, callbacks) => ((cb = callbacks), { push() {}, flush: async () => {}, close: async () => {}, retry: () => void retries++ }) };
+    const { session, events } = setup(engine);
+    expect(() => session.retryTranscript()).toThrowError(expect.objectContaining({ code: "SESSION_NOT_RECORDING" }));
+    await session.start();
+    cb.onError(new NotetakerError("STT_STREAM_FAILED"), false);
+    session.retryTranscript();
+    session.pause();
+    session.retryTranscript();
+    expect(retries).toBe(2);
+    session.resume();
+    cb.onGap!({ channel: "mic", startMs: 1_000.4, endMs: 61_000.6 });
+    // A stretch with no length is no gap.
+    cb.onGap!({ channel: "mic", startMs: 5_000, endMs: 5_000 });
+    const gaps = events.filter((e) => e.type === "transcript.gap");
+    expect(gaps).toMatchObject([{ gap: { channel: "mic", startMs: 1_000, endMs: 61_001 } }]);
+    expect(NotetakerEvent.safeParse(gaps[0]).success).toBe(true);
+    // The transcript itself has no line for it.
+    expect(session.transcript.nextSeq).toBe(0);
+    expect(session.currentStatus).toBe("recording");
+    await session.stop();
+    cb.onGap!({ channel: "mic", startMs: 70_000, endMs: 80_000 });
+    expect(events.filter((e) => e.type === "transcript.gap")).toHaveLength(1);
+    expect(() => session.retryTranscript()).toThrowError(expect.objectContaining({ code: "SESSION_NOT_RECORDING" }));
+  });
+
+  it("can't ask an engine that never gives up to try again", async () => {
+    const { session } = setup();
+    await session.start();
+    expect(() => session.retryTranscript()).toThrowError(expect.objectContaining({ code: "STT_RETRY_UNSUPPORTED" }));
+    // Nor a session that only records.
+    const recordOnly = new RecordingSession({ title: "T", profile: "meeting", channels: ["mic"] }, { clock: new ManualClock(1), ids: new SequentialIds() });
+    await recordOnly.start();
+    expect(() => recordOnly.retryTranscript()).toThrowError(expect.objectContaining({ code: "STT_RETRY_UNSUPPORTED" }));
+  });
+
   it("stamps events with the injected clock and snapshot times", async () => {
     const { session, clock, events } = setup();
     await session.start();

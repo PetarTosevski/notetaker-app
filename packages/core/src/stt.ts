@@ -22,10 +22,21 @@ export interface SttResult {
   confidence?: number;
 }
 
+/** A stretch of a channel's audio the engine made no text for (it couldn't
+ *  reach its service), on the same timeline as the results. */
+export interface SttGap {
+  channel: Channel;
+  startMs: number;
+  endMs: number;
+}
+
 export interface SttCallbacks {
   onResult(result: SttResult): void;
   /** fatal = the stream is dead and the session cannot continue. */
   onError(error: Error, fatal: boolean): void;
+  /** Text is coming again (or the stream closed) after a stretch without
+   *  any. Only engines that can lose their service call it. */
+  onGap?(gap: SttGap): void;
 }
 
 export interface SttStreamOptions {
@@ -41,6 +52,9 @@ export interface SttStream {
   /** Emit finals for anything still buffered, then resolve. */
   flush(): Promise<void>;
   close(): Promise<void>;
+  /** Try the service again after the engine gave up on it (it said so with
+   *  a non-fatal error). Engines that never give up have none. */
+  retry?(): void;
 }
 
 /** A speech-to-text backend (local Whisper, Deepgram, ...). */

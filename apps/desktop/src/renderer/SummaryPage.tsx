@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { GapLine } from "./GapLine.js";
 import { NO_STT_ENGINE, speakerNames, speakerOf } from "@notetaker/core";
 import type { SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus } from "@notetaker/protocol";
-import { channelLabel, segmentStarts } from "./live-view.js";
+import { channelLabel, placeGaps, segmentStarts } from "./live-view.js";
 import { Items, Sections } from "./NotesPanel.js";
 import { StepMark } from "./icons.js";
 import { lineAt } from "./playback.js";
@@ -113,6 +114,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
       }),
     [segments, voices, only, asHeard, corrected, names],
   );
+  const gaps = useMemo(() => placeGaps(segments, state.gaps), [segments, state.gaps]);
   const found = useMemo(() => searchTranscript(shown, query), [shown, query]);
   const foundAt = useMemo(() => new Map(found.map((f) => [f.id, f.ranges])), [found]);
   const searching = query.trim() !== "";
@@ -439,7 +441,9 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
                   const text = asHeard ? s.text : (fixed ?? s.text);
                   const hits = foundAt.get(s.id);
                   return (
-                    <p key={s.id} id={`line-${s.id}`} className={`line ${playing === s ? "playing" : ""} ${reworded ? "reworded" : ""} ${hits ? "found" : ""}`} aria-current={currentMatch === s.id ? "true" : undefined}>
+                    <Fragment key={s.id}>
+                    {gaps.before.get(s.id)?.map((gap) => <GapLine key={`${gap.channel}-${gap.startMs}`} gap={gap} ended />)}
+                    <p id={`line-${s.id}`} className={`line ${playing === s ? "playing" : ""} ${reworded ? "reworded" : ""} ${hits ? "found" : ""}`} aria-current={currentMatch === s.id ? "true" : undefined}>
                       {player.available ? (
                         <button className="at" aria-label={`Play from ${formatOffset(s.startMs)}`} onClick={() => player.playFrom(s.channel, s.startMs)}>
                           {formatOffset(s.startMs)}
@@ -452,8 +456,10 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
                         {hits && hits.length > 0 ? markFound(text, hits).map((piece, n) => (piece.found ? <mark key={n}>{piece.text}</mark> : piece.text)) : text}
                       </span>
                     </p>
+                    </Fragment>
                   );
                 })}
+                {only === undefined && gaps.atEnd.map((gap) => <GapLine key={`${gap.channel}-${gap.startMs}`} gap={gap} ended />)}
               </div>
             </div>
           )}

@@ -111,6 +111,9 @@ interface ChannelState {
   retryAtMs: number;
   failures: number;
   lastFinalStartMs: number;
+  /** Audio from here on got no text: the connection was lost. Undefined
+   *  while text is coming. */
+  lostAtMs: number | undefined;
 }
 
 class LiveStream implements SttStream {
@@ -127,7 +130,7 @@ class LiveStream implements SttStream {
     private readonly stream: SttStreamOptions,
     private readonly cb: SttCallbacks,
   ) {
-    for (const channel of stream.channels) this.channels.set(channel, { connection: undefined, pushedMs: 0, retryAtMs: 0, failures: 0, lastFinalStartMs: 0 });
+    for (const channel of stream.channels) this.channels.set(channel, { connection: undefined, pushedMs: 0, retryAtMs: 0, failures: 0, lastFinalStartMs: 0, lostAtMs: undefined });
     const every =
       o.every ??
       ((ms, fn) => {
@@ -179,10 +182,23 @@ class LiveStream implements SttStream {
     );
   }
 
+  /** Asks Soniox again after it was given up on or refused (the account
+   *  got credit, the network is back): the next audio connects. */
+  retry(): void {
+    if (this.closed) return;
+    this.refused = false;
+    for (const state of this.channels.values()) {
+      state.failures = 0;
+      state.retryAtMs = 0;
+    }
+  }
+
   async close(): Promise<void> {
     if (this.closed) return;
     this.stopIdleCheck();
     await Promise.all([...this.connections].map((c) => this.end(c)));
+    // Text that never came back is missing up to the end.
+    for (const [channel, state] of this.channels) this.reportGap(channel, state, state.pushedMs);
     this.closed = true;
     for (const c of this.connections) c.socket.close();
     this.connections.clear();
@@ -277,8 +293,10 @@ class LiveStream implements SttStream {
       return;
     }
     if (message.error_code !== undefined) return this.failed(c, message.error_code, message.error_type);
-    c.answered = true;
     const state = this.channels.get(c.channel)!;
+    // Text is coming again: say what was missed before this connection.
+    if (!c.answered) this.reportGap(c.channel, state, c.offsetMs);
+    c.answered = true;
     state.failures = 0;
     const pending: z.infer<typeof LiveToken>[] = [];
     let settled = false;
@@ -333,6 +351,13 @@ class LiveStream implements SttStream {
     this.cb.onResult({ channel: c.channel, text, startMs, endMs: Math.max(startMs, line.endMs), isFinal: true, ...(language !== undefined && { language }) });
   }
 
+  /** Says which stretch got no text, once it is known where it ends. */
+  private reportGap(channel: Channel, state: ChannelState, endMs: number): void {
+    const startMs = state.lostAtMs;
+    state.lostAtMs = undefined;
+    if (startMs !== undefined && endMs > startMs) this.cb.onGap?.({ channel, startMs: Math.round(startMs), endMs: Math.round(endMs) });
+  }
+
   /** On the channel's timeline, in whole ms. */
   private time(c: Connection, ms: number): number {
     return Math.round(Math.max(0, c.offsetMs + ms));
@@ -365,6 +390,8 @@ class LiveStream implements SttStream {
     if (this.closed || asked) return;
     // Dropped: wait a little audio before the next one, longer each time.
     const state = this.channels.get(c.channel)!;
+    // One that never answered lost all its audio; the other, what comes now.
+    state.lostAtMs ??= c.answered ? state.pushedMs : c.offsetMs;
     if (!c.answered) state.failures++;
     state.retryAtMs = state.pushedMs + RETRY_AUDIO_MS * Math.max(1, state.failures);
     if (state.failures >= GIVE_UP_AFTER && !this.refused) {

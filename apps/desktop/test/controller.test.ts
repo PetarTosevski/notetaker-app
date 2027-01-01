@@ -157,6 +157,27 @@ describe("DesktopController", () => {
     expect(await run({ liveEngine: "Not An Id" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
   });
 
+  it("has the live transcript try again on command, and stores the stretch that got no text", async () => {
+    let cb!: Parameters<SttEngine["open"]>[1];
+    let retries = 0;
+    const engine: SttEngine = { id: "cloud", open: async (_o, callbacks) => ((cb = callbacks), { push() {}, flush: async () => {}, close: async () => {}, retry: () => void retries++ }) };
+    const { controller, events, store } = setup(async () => engine);
+    const session = await started(controller);
+    expect(await controller.command({ type: "transcript.retry", sessionId: "ses_other" })).toMatchObject({ ok: false, code: "SESSION_NOT_FOUND" });
+    expect(await controller.command({ type: "transcript.retry", sessionId: session.id })).toMatchObject({ ok: true, session: { status: "recording" } });
+    expect(retries).toBe(1);
+    cb.onGap!({ channel: "mic", startMs: 2_000, endMs: 95_000 });
+    expect(events.filter((e) => e.type === "transcript.gap")).toMatchObject([{ sessionId: session.id, gap: { startMs: 2_000, endMs: 95_000 } }]);
+    await controller.command({ type: "session.stop", sessionId: session.id });
+    await controller.settled();
+    expect((await store.get(session.id))?.gaps).toEqual([{ channel: "mic", startMs: 2_000, endMs: 95_000 }]);
+
+    // The engine on this laptop never gives up, so there is nothing to try again.
+    const local = setup();
+    const other = await started(local.controller);
+    expect(await local.controller.command({ type: "transcript.retry", sessionId: other.id })).toMatchObject({ ok: false, code: "STT_RETRY_UNSUPPORTED" });
+  });
+
   it("pauses and resumes; paused audio is accepted but not transcribed", async () => {
     const { controller, events } = setup();
     const { id } = await started(controller);

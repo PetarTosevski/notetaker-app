@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorCode, type AudioFrame, type SttResult } from "@notetaker/core";
+import { errorCode, type AudioFrame, type SttGap, type SttResult } from "@notetaker/core";
 import { describeSttEngineContract } from "@notetaker/core/testing";
 import { SonioxLiveEngine, type LiveSocketEvents } from "../src/index.js";
 
@@ -77,9 +77,10 @@ function service(o: { answer?: (c: Fake, message: unknown) => void; refuse?: num
   });
   const results: SttResult[] = [];
   const errors: { error: Error; fatal: boolean }[] = [];
+  const gaps: SttGap[] = [];
   const open = (channels: ("mic" | "system")[] = ["mic"], languages = ["mk", "en"]) =>
-    engine.open({ sampleRate: 16_000, channels, languages }, { onResult: (r) => results.push(r), onError: (error, fatal) => errors.push({ error, fatal }) });
-  return { engine, connections, results, errors, open, idleCheck: () => idle.forEach((f) => f()), runTimers: () => timers.splice(0).forEach((f) => f()), finals: () => results.filter((r) => r.isFinal).map((r) => [r.text, r.startMs, r.endMs]) };
+    engine.open({ sampleRate: 16_000, channels, languages }, { onResult: (r) => results.push(r), onError: (error, fatal) => errors.push({ error, fatal }), onGap: (g) => gaps.push(g) });
+  return { engine, connections, results, errors, gaps, open, idleCheck: () => idle.forEach((f) => f()), runTimers: () => timers.splice(0).forEach((f) => f()), finals: () => results.filter((r) => r.isFinal).map((r) => [r.text, r.startMs, r.endMs]) };
 }
 
 describeSttEngineContract("soniox-live", {
@@ -189,6 +190,8 @@ describe("SonioxLiveEngine", () => {
     s.connections[1]!.say({ tokens: [tok("Втор", 50, 200), tok("<end>", 0, 0)] });
     // 1 s + 2 s + 2 s were pushed before the second connection's first audio.
     expect(s.finals().at(-1)).toEqual(["Втор", 5_050, 5_200]);
+    // What came in between got no text, and that is said once it is back.
+    expect(s.gaps).toEqual([{ channel: "mic", startMs: 1_000, endMs: 5_000 }]);
 
     const dead = service({ neverOpens: true });
     const d = await dead.open();
@@ -199,6 +202,62 @@ describe("SonioxLiveEngine", () => {
     expect(dead.connections).toHaveLength(6);
     expect(dead.errors.map((e) => [errorCode(e.error), e.fatal])).toEqual([["STT_STREAM_FAILED", false]]);
     await d.close();
+  });
+
+  it("tries again when asked after giving up, and says which stretch got no text", async () => {
+    let up = false;
+    const connections: { open(): void; say(m: object): void; drop(): void }[] = [];
+    const gaps: SttGap[] = [];
+    const errors: (string | undefined)[] = [];
+    const finals: [string, number][] = [];
+    const engine = new SonioxLiveEngine({
+      apiKey: "key-1",
+      connect: (_url, _protocols, events) => {
+        let closed = false;
+        const c = { open: () => events.open(), say: (m: object) => void (closed || events.message(JSON.stringify(m))), drop: () => void (closed || ((closed = true), events.close())) };
+        connections.push(c);
+        return { send: () => undefined, close: () => c.drop() };
+      },
+      every: () => () => undefined,
+      after: (_ms, fn) => (fn(), () => undefined),
+    });
+    const stream = await engine.open({ sampleRate: 16_000, channels: ["mic"], languages: [] }, { onResult: (r) => r.isFinal && finals.push([r.text, r.startMs]), onError: (e) => errors.push(errorCode(e)), onGap: (g) => gaps.push(g) });
+    // No network: every connection closes before it opens, until it gives up.
+    for (let i = 0; i < 200; i++) {
+      stream.push(frame(1_000));
+      if (!up) connections.at(-1)!.drop();
+    }
+    expect(connections).toHaveLength(6);
+    expect(errors).toEqual(["STT_STREAM_FAILED"]);
+    expect(gaps).toEqual([]);
+
+    // Asked again while the network is still away: it tries, and gives up once more.
+    stream.retry!();
+    for (let i = 0; i < 200; i++) {
+      stream.push(frame(1_000));
+      connections.at(-1)!.drop();
+    }
+    expect(connections).toHaveLength(12);
+    expect(errors).toEqual(["STT_STREAM_FAILED", "STT_STREAM_FAILED"]);
+
+    // The network is back: the next audio connects, and the text goes on from there.
+    up = true;
+    stream.retry!();
+    stream.push(frame(1_000));
+    expect(connections).toHaveLength(13);
+    connections[12]!.open();
+    connections[12]!.say({ tokens: [tok("Пак", 100, 300), tok("<end>", 0, 0)] });
+    expect(finals).toEqual([["Пак", 400_100]]);
+    // Nothing of the first 400 s became text; the recording has it.
+    expect(gaps).toEqual([{ channel: "mic", startMs: 0, endMs: 400_000 }]);
+
+    // Lost again and never back: the gap runs to the end of the audio.
+    connections[12]!.drop();
+    stream.push(frame(2_000));
+    await stream.close();
+    expect(gaps.at(-1)).toEqual({ channel: "mic", startMs: 401_000, endMs: 403_000 });
+    stream.retry!();
+    expect(connections).toHaveLength(13);
   });
 
   it("opens a new connection when the service's longest one is over, without an error", async () => {

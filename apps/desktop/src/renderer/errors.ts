@@ -14,6 +14,7 @@ const COPY: Partial<Record<NotetakerErrorCode, string>> = {
   STT_LANGUAGE_UNSUPPORTED: "Unknown language code. Use two-letter codes such as en, mk, or leave the box empty to detect the language.",
   STT_OPEN_FAILED: "Whisper couldn't start. Check that the model file is complete and not corrupted.",
   STT_STREAM_FAILED: "Transcription hit a problem. Recording continues; some words may be missing.",
+  STT_RETRY_UNSUPPORTED: "This session's live transcript can't be started again. The recording goes on.",
   SESSION_ALREADY_ACTIVE: "A recording is already running.",
   SESSION_CANT_CONTINUE: "This recording can't be continued any more. Start a new session instead.",
   MIC_DENIED: "Microphone access was denied. Allow it in Windows Settings → Privacy → Microphone.",
@@ -70,6 +71,24 @@ export function connectErrorCopy(code: string): string {
 export function errorCopy(code: string, fatal = false): string {
   if (code === "STT_STREAM_FAILED" && fatal) return "Transcription stopped working, so the recording ended.";
   return COPY[code as NotetakerErrorCode] ?? `Something went wrong (${code}).`;
+}
+
+/** Codes after which a live transcript from a speech service can be asked
+ *  for again: the service couldn't be reached, or the account was empty. */
+const RETRYABLE: ReadonlySet<string> = new Set<NotetakerErrorCode>(["STT_STREAM_FAILED", "STT_NO_CREDIT"]);
+
+/** Whether "Try Soniox again" makes sense for this error of a running session. */
+export function canRetryLive(engine: string | undefined, error: { code: string; fatal: boolean } | undefined): boolean {
+  return (engine?.startsWith("soniox") ?? false) && error !== undefined && !error.fatal && RETRYABLE.has(error.code);
+}
+
+/** Copy for an error of a running session. A live transcript from Soniox
+ *  that lost its connection says what that means for the words. */
+export function liveErrorCopy(engine: string | undefined, error: { code: string; fatal: boolean }): string {
+  if (error.code === "STT_STREAM_FAILED" && !error.fatal && engine?.startsWith("soniox")) {
+    return "Soniox can't be reached, so no new words are shown. The recording goes on; what is missed can be transcribed from it afterwards.";
+  }
+  return errorCopy(error.code, error.fatal);
 }
 
 /** Maps a getUserMedia failure to its code. */

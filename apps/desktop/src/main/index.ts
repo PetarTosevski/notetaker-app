@@ -299,6 +299,7 @@ const controller = new DesktopController({
     putSession: (s) => sessionStore().putSession(s),
     replaceTranscript: (s, segments) => sessionStore().replaceTranscript(s, segments),
     appendSegment: (s) => sessionStore().appendSegment(s),
+    appendGap: (id, gap) => sessionStore().appendGap(id, gap),
     putNotes: (n) => sessionStore().putNotes(n),
     putSummary: (s) => sessionStore().putSummary(s),
     putRepair: (r) => sessionStore().putRepair(r),

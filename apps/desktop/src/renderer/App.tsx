@@ -1,6 +1,8 @@
 import { canContinue, ForgottenWatch, NO_STT_ENGINE, systemClock, type NotetakerErrorCode } from "@notetaker/core";
 import type { Channel, RecordingChunk, SettingsView } from "@notetaker/protocol";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Fragment } from "react";
+import { GapLine } from "./GapLine.js";
 import { HistoryPage } from "./HistoryPage.js";
 import { StartPage, type StartForm } from "./StartPage.js";
 import { SummaryPage } from "./SummaryPage.js";
@@ -9,12 +11,12 @@ import { loadSession } from "./sessions.js";
 import { NotesPanel } from "./NotesPanel.js";
 import { SettingsPage } from "./SettingsPage.js";
 import { useWhisperStatus } from "./WhisperPanel.js";
-import { errorCopy, micErrorCode } from "./errors.js";
+import { canRetryLive, liveErrorCopy, micErrorCode } from "./errors.js";
 import { startCapture, type Capture } from "./audio/capture.js";
 import { CAPTURE_RATE, listMicrophones, openMic, openSystemAudio } from "./audio/mic.js";
 import { openChosenMicrophone } from "./microphones.js";
 import { NEW_METER, RecordingPanel, type ChannelMeter } from "./RecordingPanel.js";
-import { channelLabel, elapsedMs, levelPercent, FOLLOWING, isAtEnd, newLinesSince, onScrolled, SILENCE_PEAK, SILENCE_WARN_MS, type Follow } from "./live-view.js";
+import { channelLabel, elapsedMs, levelPercent, FOLLOWING, isAtEnd, newLinesSince, onScrolled, placeGaps, SILENCE_PEAK, SILENCE_WARN_MS, type Follow } from "./live-view.js";
 import { formatOffset, initialTranscript, parseLanguages, reduceTranscript } from "./transcript-state.js";
 
 type LocalError = { code: NotetakerErrorCode; fatal: boolean } | undefined;
@@ -95,6 +97,37 @@ export function App() {
   }, [state.status]);
 
   const sessionId = state.session?.id;
+
+  // The live transcript lost its speech service and gave up: it can be asked again.
+  const retryable = live && canRetryLive(state.session?.sttEngine, state.error);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  /** Asked again; no words or error came back yet. */
+  const [retrying, setRetrying] = useState(false);
+  async function retryLive() {
+    if (!sessionId) return;
+    const result = await window.notetaker.command({ type: "transcript.retry", sessionId });
+    if (!result.ok) return setLocalError({ code: result.code, fatal: false });
+    dispatch({ type: "error.cleared" });
+    setLocalError(undefined);
+    setRetrying(true);
+  }
+  const retryRef = useRef({ retryable, retryLive });
+  retryRef.current = { retryable, retryLive };
+  // When the network comes back, it is asked again without a press.
+  useEffect(() => {
+    const changed = () => {
+      setOnline(navigator.onLine);
+      if (navigator.onLine && retryRef.current.retryable) void retryRef.current.retryLive();
+    };
+    window.addEventListener("online", changed);
+    window.addEventListener("offline", changed);
+    return () => {
+      window.removeEventListener("online", changed);
+      window.removeEventListener("offline", changed);
+    };
+  }, []);
+  // Words or a new error are the answer.
+  useEffect(() => setRetrying(false), [state.segments.length, state.partials, state.error, live]);
 
   // An interrupted recording can go on while its last audio is recent.
   const [continuable, setContinuable] = useState(false);
@@ -312,6 +345,7 @@ export function App() {
 
   const error = localError ?? state.error;
   const partials = Object.values(state.partials);
+  const gaps = useMemo(() => placeGaps(state.segments, state.gaps), [state.segments, state.gaps]);
   const ended = state.status === "done" || state.status === "failed";
   const canRetry = ended && !state.summary && state.error?.code === "SUMMARY_FAILED";
   const session = state.session;
@@ -500,15 +534,34 @@ export function App() {
 
       {error && (
         <div className="banner err" role="alert">
-          <span className="grow">{errorCopy(error.code, error.fatal)}</span>
+          <span className="grow">
+            {liveErrorCopy(live ? session?.sttEngine : undefined, error)}
+            {retryable && error === state.error && !online && " No internet connection: Notetaker tries again by itself when it is back."}
+          </span>
+          {retryable && error === state.error && (
+            <button disabled={!online} onClick={() => void retryLive()}>
+              Try Soniox again
+            </button>
+          )}
           {settings?.soundSettings && MIC_ERRORS.has(error.code) && (
             <button className="link" onClick={() => void window.notetaker.settings({ type: "settings.openSoundSettings" })}>
               Open sound settings
             </button>
           )}
-          <button className="link" onClick={() => setLocalError(undefined)}>
+          <button
+            className="link"
+            onClick={() => {
+              setLocalError(undefined);
+              if (!localError) dispatch({ type: "error.cleared" });
+            }}
+          >
             Dismiss
           </button>
+        </div>
+      )}
+      {retrying && live && !error && (
+        <div className="banner" role="status">
+          <span className="grow">Asking Soniox again. Words show up here once it answers; the recording never stopped.</span>
         </div>
       )}
 
@@ -568,16 +621,22 @@ export function App() {
               {state.segments.map((s) => {
                 const who = channelLabel(s.channel);
                 return (
-                  <p key={s.id} id={`line-${s.id}`} className="line">
-                    <time>{formatOffset(s.startMs)}</time>
-                    <span className={`who ${who.className}`}>{who.label}</span>
-                    <span className="text">
-                      {s.text}
-                      {s.language && <span className="lang">{s.language}</span>}
-                    </span>
-                  </p>
+                  <Fragment key={s.id}>
+                    {gaps.before.get(s.id)?.map((gap) => <GapLine key={`${gap.channel}-${gap.startMs}`} gap={gap} ended={false} />)}
+                    <p id={`line-${s.id}`} className="line">
+                      <time>{formatOffset(s.startMs)}</time>
+                      <span className={`who ${who.className}`}>{who.label}</span>
+                      <span className="text">
+                        {s.text}
+                        {s.language && <span className="lang">{s.language}</span>}
+                      </span>
+                    </p>
+                  </Fragment>
                 );
               })}
+              {gaps.atEnd.map((gap) => (
+                <GapLine key={`${gap.channel}-${gap.startMs}`} gap={gap} ended={false} />
+              ))}
               {partials.map((p) => {
                 const who = channelLabel(p.channel);
                 return (

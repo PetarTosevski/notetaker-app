@@ -172,6 +172,16 @@ sys ─┘   (one track per channel,                  ─► merge: utterances w
   connection is made again after a few seconds of audio. An idle
   connection is ended and a later one placed by the audio pushed so far.
   Not yet run against the real service.
+  Gaps and trying again (mnt-011.4, 2027-01-01): the recording is written by
+  the capture window and never depends on the engine. Audio that got no
+  text is reported by the engine (`SttCallbacks.onGap`) once text is back or
+  the stream closes; the session emits `transcript.gap`, stored as
+  `SessionRecord.gaps` beside the lines (rule 8: no made-up line) and shown
+  in their place. A new transcript of the recording starts without gaps.
+  After the engine gave up (six failed connections, or no credit),
+  `transcript.retry` calls the stream's optional `retry()`; engines without
+  one answer STT_RETRY_UNSUPPORTED. The window also asks again by itself
+  when the network comes back.
   Built for repair (2026-12-29, mnt-2b1.21, after the user judged the local
   text of a real game far too poor): `repairTranscript` (core) sends the
   transcript to a `TranscriptRepairer` 80 lines at a time, each with the 12

@@ -69,6 +69,7 @@ export function describeSessionStoreContract(name: string, fixture: SessionStore
       await store.putSummary({ sessionId: "ses_r", overview: "Old.", sections: [], createdAt: 400 });
       await store.putSpeakers({ sessionId: "ses_r", turns: [{ channel: "mic", startMs: 0, endMs: 900, speaker: 1 }], renames: [], createdAt: 450 });
       await store.putRepair({ sessionId: "ses_r", lines: [{ id: "ses_r_seg_0", text: "Old fix" }], model: "m", createdAt: 460 });
+      await store.appendGap("ses_r", { channel: "mic", startMs: 2000, endMs: 9000 });
       expect((await store.get("ses_r"))?.revision).toBeUndefined();
 
       const next = { ...seg("ses_r", 0), id: "ses_r_t2_seg_0", text: "Better" };
@@ -79,6 +80,8 @@ export function describeSessionStoreContract(name: string, fixture: SessionStore
       expect(record.summary).toBeUndefined();
       expect(record.notes).toBeUndefined();
       expect(record.repair).toBeUndefined();
+      // The new transcript was made from the whole recording: nothing is missing in it.
+      expect(record.gaps).toBeUndefined();
 
       // Later writes belong to the new transcript.
       await store.appendSegment(seg("ses_r", 1));
@@ -87,6 +90,24 @@ export function describeSessionStoreContract(name: string, fixture: SessionStore
       await store.replaceTranscript(contractSession("ses_r", 100), []);
       expect(await store.get("ses_r")).toMatchObject({ revision: 3, segments: [] });
       await expect(store.replaceTranscript(contractSession("ses_none", 1), [])).rejects.toThrow();
+    });
+
+    it("keeps the stretches the live transcript missed, in the order they were added", async () => {
+      const store = await fixture.makeStore();
+      await store.putSession(contractSession("ses_g", 100));
+      expect((await store.get("ses_g"))?.gaps).toBeUndefined();
+      await store.appendGap("ses_g", { channel: "mic", startMs: 5000, endMs: 65000 });
+      await store.appendSegment(seg("ses_g", 0));
+      await store.appendGap("ses_g", { channel: "system", startMs: 1000, endMs: 2000 });
+      // Other writes leave them alone.
+      await store.putSession(contractSession("ses_g", 100, { status: "done", endedAt: 500 }));
+      const record = SessionRecord.parse(await store.get("ses_g"));
+      expect(record.gaps).toEqual([
+        { channel: "mic", startMs: 5000, endMs: 65000 },
+        { channel: "system", startMs: 1000, endMs: 2000 },
+      ]);
+      expect(record.segments).toHaveLength(1);
+      await expect(store.appendGap("ses_none", { channel: "mic", startMs: 0, endMs: 1 })).rejects.toThrow();
     });
 
     it("lists sessions newest first, up to the limit", async () => {

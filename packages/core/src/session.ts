@@ -6,7 +6,7 @@ import type {
 } from "@notetaker/protocol";
 import { NotetakerError, errorCode } from "./errors.js";
 import type { Clock, IdGenerator } from "./ports.js";
-import type { AudioFrame, SttEngine, SttResult, SttStream } from "./stt.js";
+import type { AudioFrame, SttEngine, SttGap, SttResult, SttStream } from "./stt.js";
 import { TranscriptStore } from "./transcript-store.js";
 
 export interface SessionOptions {
@@ -131,6 +131,7 @@ export class RecordingSession {
         {
           onResult: (r) => this.handleResult(r),
           onError: (e, fatal) => this.handleEngineError(e, fatal),
+          onGap: (gap) => this.handleGap(gap),
         },
       );
     } catch (cause) {
@@ -162,6 +163,14 @@ export class RecordingSession {
     if (this.status !== "paused") throw new NotetakerError("SESSION_BAD_TRANSITION");
     this.moveTo("recording");
     this.emit({ type: "session.resumed" });
+  }
+
+  /** Has the engine try its service again after it gave up. The recording
+   *  is not the session's business and went on meanwhile. */
+  retryTranscript(): void {
+    if (this.status !== "recording" && this.status !== "paused") throw new NotetakerError("SESSION_NOT_RECORDING");
+    if (!this.stream?.retry) throw new NotetakerError("STT_RETRY_UNSUPPORTED");
+    this.stream.retry();
   }
 
   /** Flushes the engine so the last sentence is kept, then ends the session. */
@@ -214,6 +223,16 @@ export class RecordingSession {
     };
     this.transcript.appendFinal(segment);
     this.emit({ type: "segment.final", segment });
+  }
+
+  /** What was missed is said, never made up: the gap is an event of its own
+   *  beside the transcript (rule 8). */
+  private handleGap(gap: SttGap): void {
+    if (this.status === "done" || this.status === "failed" || this.status === "idle") return;
+    const startMs = Math.max(0, Math.round(gap.startMs));
+    const endMs = Math.round(gap.endMs);
+    if (endMs <= startMs) return;
+    this.emit({ type: "transcript.gap", gap: { channel: gap.channel, startMs, endMs } });
   }
 
   private handleEngineError(error: Error, fatal: boolean): void {

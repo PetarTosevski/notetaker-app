@@ -1,4 +1,4 @@
-import type { NotesUpdate, NotetakerEvent, Session, SessionRecord, SessionSpeakers, Summary, TranscriptRepair, TranscriptSegment } from "@notetaker/protocol";
+import type { NotesUpdate, NotetakerEvent, Session, SessionRecord, SessionSpeakers, Summary, TranscriptGap, TranscriptRepair, TranscriptSegment } from "@notetaker/protocol";
 import type { Clock } from "./ports.js";
 
 /**
@@ -11,8 +11,10 @@ export interface SessionStore {
   /** Creates the session, or replaces its snapshot if it exists. */
   putSession(session: Session): Promise<void>;
   appendSegment(segment: TranscriptSegment): Promise<void>;
+  /** Adds a stretch the live transcript missed (append-only, like the lines). */
+  appendGap(sessionId: string, gap: TranscriptGap): Promise<void>;
   /** Puts a new transcript in the place of the current one, all or nothing.
-   *  Notes, summary and repair go with the old one, whose lines they cite;
+   *  Notes, summary, repair and gaps go with the old one, whose lines they cite;
    *  it is kept aside, never edited (rule 8). Speakers stay: they go by time. */
   replaceTranscript(session: Session, segments: readonly TranscriptSegment[]): Promise<void>;
   putNotes(notes: NotesUpdate): Promise<void>;
@@ -40,6 +42,11 @@ export class InMemorySessionStore implements SessionStore {
 
   async appendSegment(segment: TranscriptSegment): Promise<void> {
     this.require(segment.sessionId).segments.push(structuredClone(segment));
+  }
+
+  async appendGap(sessionId: string, gap: TranscriptGap): Promise<void> {
+    const record = this.require(sessionId);
+    record.gaps = [...(record.gaps ?? []), structuredClone(gap)];
   }
 
   async replaceTranscript(session: Session, segments: readonly TranscriptSegment[]): Promise<void> {
@@ -110,6 +117,9 @@ export class SessionRecorder {
         break;
       case "segment.final":
         this.write(event.sessionId, (s) => s.appendSegment(event.segment));
+        break;
+      case "transcript.gap":
+        this.write(event.sessionId, (s) => s.appendGap(event.sessionId, event.gap));
         break;
       case "notes.updated":
         this.write(event.sessionId, (s) => s.putNotes(event.notes));

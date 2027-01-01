@@ -364,6 +364,22 @@ describe("a session's page", () => {
     }
   });
 
+  it("shows where the live transcript has nothing, and that the recording can fill it in", () => {
+    open({ summary: undefined, gaps: [{ channel: "mic", startMs: 12_000, endMs: 28_000 }, { channel: "mic", startMs: 40_000, endMs: 400_000 }] });
+    const notes = within(pane("pane-transcript")).getAllByRole("note");
+    expect(notes.map((n) => n.querySelector("time")?.textContent)).toEqual(["00:12 to 00:28", "00:40 to 06:40"]);
+    expect(notes[0]!.textContent).toContain("No live text for 16 s.");
+    expect(notes[1]!.textContent).toContain("transcribe it again to fill it in.");
+    // The first stands where the text went on (the line at 00:20), the other after the last line.
+    expect(notes[0]!.nextElementSibling?.textContent).toContain("Наоѓаш сребрен клуч.");
+    expect(notes[1]!.nextElementSibling).toBeNull();
+    // They are no lines: the count and one speaker's lines leave them out.
+    expect(pane("pane-transcript").querySelectorAll(".line:not(.gap)")).toHaveLength(4);
+    expect(tab(/Transcript/).textContent).toBe("Transcript4");
+    fireEvent.click(within(screen.getByRole("list", { name: "Show one speaker" })).getByRole("button", { name: /Speaker 2/ }));
+    expect(within(pane("pane-transcript")).queryAllByRole("note")).toEqual([]);
+  });
+
   it("offers the repair with a key, and says what it needs without one", async () => {
     const asked: unknown[] = [];
     open({}, { repair: async (c) => (asked.push(c), { ok: true, status: { sessionId: "ses_1", state: "ready", progress: 0 } }) });

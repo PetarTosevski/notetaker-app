@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelLabel, elapsedMs, FOLLOWING, isAtEnd, newLinesSince, onScrolled, segmentStarts, levelPercent } from "../src/renderer/live-view.js";
+import { channelLabel, elapsedMs, FOLLOWING, isAtEnd, newLinesSince, onScrolled, placeGaps, segmentStarts, levelPercent } from "../src/renderer/live-view.js";
 
 describe("elapsedMs", () => {
   it("counts from the start to now, or to the end once ended", () => {
@@ -77,5 +77,27 @@ describe("levelPercent", () => {
     expect(levelPercent(0.03)).toBeGreaterThan(40);
     expect(levelPercent(1)).toBe(100);
     expect(levelPercent(2)).toBe(100);
+  });
+});
+
+describe("placeGaps", () => {
+  const line = (id: string, startMs: number, channel: "mic" | "system" = "mic") => ({ id, channel, startMs });
+  it("puts a stretch without text before the line where the text went on, or at the end", () => {
+    const lines = [line("a", 1_000), line("b", 5_000), line("c", 70_000, "system"), line("d", 95_000), line("e", 99_000)];
+    const inside = { channel: "mic" as const, startMs: 9_000, endMs: 94_000 };
+    const callOnly = { channel: "system" as const, startMs: 80_000, endMs: 120_000 };
+    const toTheEnd = { channel: "mic" as const, startMs: 100_000, endMs: 130_000 };
+    const placed = placeGaps(lines, [inside, callOnly, toTheEnd]);
+    // The call's line at 70 s is another channel: it doesn't end the room's gap.
+    expect([...placed.before]).toEqual([["d", [inside]]]);
+    expect(placed.atEnd).toEqual([callOnly, toTheEnd]);
+    expect(placeGaps([], [inside])).toEqual({ before: new Map(), atEnd: [inside] });
+    expect(placeGaps(lines, []).atEnd).toEqual([]);
+  });
+
+  it("keeps two stretches that end at the same line in their order", () => {
+    const first = { channel: "mic" as const, startMs: 1_000, endMs: 2_000 };
+    const second = { channel: "mic" as const, startMs: 3_000, endMs: 4_000 };
+    expect(placeGaps([line("a", 5_000)], [first, second]).before.get("a")).toEqual([first, second]);
   });
 });
