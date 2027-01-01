@@ -85,3 +85,8 @@ export class SonioxClient {
     }
   }
 }
+
+/** What Soniox listed for transcribing a recording ("async (file)") on
+ *  soniox.com/pricing the day somebody looked. Only a suggestion in
+ *  Settings: costs are worked out from the price the user confirms. */
+export const SONIOX_LISTED_PRICE = { usdPerHour: 0.1, asOf: "2027-01-02" } as const;

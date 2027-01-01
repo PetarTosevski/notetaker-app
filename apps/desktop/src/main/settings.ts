@@ -34,6 +34,9 @@ export interface SettingsOptions {
   backgroundShortcuts?: { get(): Promise<SettingsView["backgroundShortcuts"]>; set(enabled: boolean): Promise<void> };
   /** The microphone recordings use; null = the computer's default. */
   microphone?: { get(): Promise<MicrophoneChoice | null>; set(microphone: MicrophoneChoice | null): Promise<void> };
+  /** What the user says Soniox charges per hour of a recording (null =
+   *  not said), and the price Soniox listed when somebody last looked. */
+  sonioxPrice?: { get(): Promise<number | null>; set(usdPerHour: number | null): Promise<void>; listed: { usdPerHour: number; asOf: string } };
   /** Shows the operating system's sound settings, where it has a page for them. */
   openSoundSettings?: () => Promise<void>;
   /** Where sessions are kept. choose() asks the user for a folder and
@@ -106,6 +109,9 @@ export class SettingsService {
       case "settings.setMicrophone":
         await this.options.microphone?.set(cmd.microphone);
         break;
+      case "settings.setSonioxPrice":
+        await this.options.sonioxPrice?.set(cmd.usdPerHour);
+        break;
       case "settings.openSoundSettings":
         await this.options.openSoundSettings?.();
         break;
@@ -148,6 +154,7 @@ export class SettingsService {
       systemAudio: this.options.capture?.systemAudio ?? false,
       micProcessing: this.options.capture?.micProcessing ?? true,
       microphone: (await this.options.microphone?.get()) ?? null,
+      ...(this.options.sonioxPrice && { sonioxPrice: { usdPerHour: await this.options.sonioxPrice.get(), listed: this.options.sonioxPrice.listed } }),
       soundSettings: this.options.openSoundSettings !== undefined,
       ...(this.options.sessionsFolder && { sessionsFolder: this.options.sessionsFolder.view() }),
       profiles: this.profiles.ids().map((id) => ({ id, title: this.profiles.get(id).title })),

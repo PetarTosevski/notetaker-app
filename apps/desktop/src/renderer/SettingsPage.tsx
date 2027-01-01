@@ -37,6 +37,8 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
   const [key, setKey] = useState("");
   const [sonioxKey, setSonioxKey] = useState("");
   const [replacingSoniox, setReplacingSoniox] = useState(false);
+  /** The price as typed; undefined = showing the saved one. */
+  const [price, setPrice] = useState<string>();
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [replacing, setReplacing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -55,6 +57,7 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
       setKey("");
       setSonioxKey("");
       setReplacingSoniox(false);
+      setPrice(undefined);
       setCodes({});
       setReplacing(false);
       if (done) setMessage({ section, text: done });
@@ -200,6 +203,8 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
                 </p>
               )}
               {note("soniox")}
+              {settings?.sonioxPrice && <SonioxPrice price={settings.sonioxPrice} typed={price} onType={setPrice} busy={busy} onSave={(usdPerHour, done) => void run("price", { type: "settings.setSonioxPrice", usdPerHour }, done)} />}
+              {note("price")}
             </div>
           </section>
 
@@ -495,5 +500,46 @@ function PairingCode({ code, expiresAt }: { code: string; expiresAt: number }) {
         "The pairing code expired before it was used. Press New code for another one."
       )}
     </p>
+  );
+}
+
+const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+/** The price cost estimates are worked out from. It is the user's to give:
+ *  the app only says what Soniox listed on the day somebody looked. */
+function SonioxPrice(p: { price: NonNullable<SettingsView["sonioxPrice"]>; typed: string | undefined; onType: (text: string | undefined) => void; busy: boolean; onSave: (usdPerHour: number | null, done: string) => void }) {
+  const saved = p.price.usdPerHour;
+  const text = p.typed ?? (saved === null ? "" : String(saved));
+  const value = Number(text.replace(",", "."));
+  const valid = text.trim() !== "" && Number.isFinite(value) && value > 0 && value <= 1000;
+  const { listed } = p.price;
+  const listedText = "$" + listed.usdPerHour.toFixed(2);
+  return (
+    <form
+      className="inline-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid) p.onSave(value, "Saved. Cost estimates use this price.");
+      }}
+    >
+      <label htmlFor="soniox-price">Price per hour of a recording, in US dollars</label>
+      <input id="soniox-price" className="mono short" inputMode="decimal" autoComplete="off" aria-describedby="soniox-price-hint" aria-invalid={p.typed !== undefined && text.trim() !== "" && !valid ? true : undefined} value={text} onChange={(e) => p.onType(e.target.value)} />
+      <button disabled={p.busy || !valid || value === saved} type="submit">
+        Save price
+      </button>
+      {saved === null ? (
+        <button type="button" disabled={p.busy} onClick={() => p.onSave(listed.usdPerHour, "Saved. Cost estimates use this price.")}>
+          Use {listedText}
+        </button>
+      ) : (
+        <button type="button" disabled={p.busy} onClick={() => p.onSave(null, "Removed. No cost is shown.")}>
+          Remove price
+        </button>
+      )}
+      <p id="soniox-price-hint" className="muted small">
+        Used only to estimate what a recording costs before it is sent; Soniox bills what it measures. On {DAY.format(new Date(listed.asOf + "T00:00:00Z"))} Soniox listed {listedText} per hour for recordings.
+        {saved === null && " Until a price is saved, no cost is shown."}
+      </p>
+    </form>
   );
 }

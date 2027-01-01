@@ -13,7 +13,7 @@ import { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, ipcMain, M
 import { builtInProfiles, IntegrationHost, NotetakerError, ProfileRegistry, randomIds, systemClock, type BatchTranscriber, type Integration, type JobTranscriber, type SttEngine } from "@notetaker/core";
 import { FallbackTranscriber, patientFetch, type OpenTranscriber, WhisperBatchTranscriber, WhisperEngine, WhisperServerClient, WhisperServerProcess, WhisperStreamingEngine } from "@notetaker/stt-whisper";
 import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/local-api";
-import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, ShareCommand, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
+import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, ShareCommand, TranscriptionSpeedFile, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeRecordingSummarizer, createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { DUALITYHEART_ID, DualityheartIntegration, HttpPushClient, parseConnectionCode } from "@notetaker/integration-dualityheart";
 import { IPC, RECORDING_SCHEME, type PartsResult, type RecordingResult, type TrimResult } from "../shared/bridge.js";
@@ -40,7 +40,7 @@ import { SpeakerService } from "./speaker-service.js";
 import { provisionSpeakerModels } from "./speaker-models.js";
 import { openOpenVinoWorker } from "./openvino-worker-process.js";
 import { openVoiceWorker } from "./voice-worker-process.js";
-import { checkSonioxKey, SonioxBatchTranscriber, SonioxJobTranscriber, SonioxLiveEngine, SONIOX_MODEL } from "@notetaker/stt-soniox";
+import { checkSonioxKey, SonioxBatchTranscriber, SonioxJobTranscriber, SonioxLiveEngine, SONIOX_LISTED_PRICE, SONIOX_MODEL } from "@notetaker/stt-soniox";
 import { TranscriptionService, type TranscriptionEngine } from "./transcription-service.js";
 import { SessionExporter } from "./session-export.js";
 import { SettingsService } from "./settings.js";
@@ -256,6 +256,11 @@ const settings = {
         get: async () => (await preferences().load())?.microphone ?? null,
         set: async (microphone) => void (await preferences().update({ microphone: microphone ?? undefined })),
       },
+      sonioxPrice: {
+        get: async () => (await preferences().load())?.sonioxUsdPerHour ?? null,
+        set: async (usdPerHour) => void (await preferences().update({ sonioxUsdPerHour: usdPerHour ?? undefined })),
+        listed: SONIOX_LISTED_PRICE,
+      },
       // Windows has a settings page for sound; elsewhere there is nothing to open.
       ...(process.platform === "win32" && { openSoundSettings: () => shell.openExternal("ms-settings:sound") }),
       sessionsFolder: {
@@ -466,6 +471,7 @@ const transcribers: Transcriber[] = [
       const transcriber = new SonioxJobTranscriber({ apiKey, warn: (m) => console.warn(m) });
       return { transcriber, close: () => transcriber.close() };
     },
+    usdPerHour: async () => (await preferences().load())?.sonioxUsdPerHour,
   },
 ];
 function transcriberOf(id: string): Transcriber {
@@ -502,6 +508,7 @@ const transcription = () =>
     openJobs: async (engine) => transcriberOf(engine).openJobs?.(),
     // Read from the disk as it is sent, not held in memory.
     upload: (path) => openAsBlob(path, { type: "audio/webm" }),
+    speeds: jsonFile(join(app.getPath("userData"), "transcription-speed.json"), TranscriptionSpeedFile, (m) => console.warn(m)),
     delay: (ms) => new Promise((r) => setTimeout(r, ms)),
     publish: (status) => {
       keepAwake("transcription", status.state === "running");

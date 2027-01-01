@@ -4,6 +4,8 @@ import {
   errorCode,
   NO_STT_ENGINE,
   NotetakerError,
+  addSpeedRun,
+  speedOf,
   transcribeRecording,
   transcribeRecordingByJobs,
   turnsOf,
@@ -15,7 +17,7 @@ import {
   type SessionStore,
   type TranscriptLine,
 } from "@notetaker/core";
-import { TranscriptionCommand, TranscriptionJobsFile, type RecordingPart, type SessionRecord, type TranscriptionStatus, type Trim } from "@notetaker/protocol";
+import { TranscriptionCommand, TranscriptionJobsFile, type RecordingPart, type SessionRecord, type TranscriptionSpeedFile, type TranscriptionStatus, type Trim } from "@notetaker/protocol";
 import type { TranscriptionResult } from "../shared/bridge.js";
 import { jsonFile } from "./json-file.js";
 import { completeParts, recordingSource } from "./recording-source.js";
@@ -65,6 +67,9 @@ export interface TranscriptionServiceDeps {
   openJobs?(engine: string): Promise<{ transcriber: JobTranscriber; close(): Promise<void> } | undefined>;
   /** A stored recording file, to hand to such a service. */
   upload?(path: string): Promise<Blob>;
+  /** How fast earlier transcriptions on this computer went. Without it
+   *  nothing is measured and no estimate is given. */
+  speeds?: { load(): Promise<TranscriptionSpeedFile | undefined>; save(file: TranscriptionSpeedFile): Promise<void> };
   delay(ms: number): Promise<void>;
   publish(status: TranscriptionStatus): void;
   warn(message: string): void;
@@ -83,6 +88,9 @@ export interface TranscriptionEngine {
   cloud: boolean;
   /** Clips in a log whose header names this BatchTranscriber id are its work. */
   made(transcriberId: string): boolean;
+  /** On a way that is paid for: what the user says an hour of audio
+   *  costs, in US dollars; undefined when they haven't said. */
+  usdPerHour?(): Promise<number | undefined>;
 }
 
 interface Job {
@@ -276,6 +284,9 @@ export class TranscriptionService {
       if (job.stopped) return true;
       const start = session.startedAt ?? session.createdAt;
       const byId = new Map(parts.map((p) => [p.id, p]));
+      // Timed only from a fresh start: a job picked up after a restart
+      // was already under way for an unknown time.
+      const startedAt = before?.items.length || (await this.waiting(session.id, job.revision)) ? undefined : this.deps.clock.now();
       const lines = await transcribeRecordingByJobs({
         parts: parts.map((p) => ({ id: p.id, channel: p.channel, startMs: Math.max(0, p.startedAt - start), durationMs: p.durationMs ?? 0 })),
         file: (p) => upload(this.deps.recordings.path(session.id, byId.get(p.id)!)),
@@ -302,6 +313,8 @@ export class TranscriptionService {
       const turns = turnsOf(lines);
       if (turns.length > 0) await this.deps.store.putSpeakers({ sessionId: session.id, turns, renames: [], createdAt: this.deps.clock.now() });
       job.saved = true;
+      // A service hears the whole file, whatever stretch is kept.
+      if (startedAt !== undefined) await this.noteSpeed(job, parts.reduce((n, p) => n + (p.durationMs ?? 0), 0), this.deps.clock.now() - startedAt);
       return true;
     } catch (e) {
       if (job.stopped || errorCode(e) !== "STT_JOB_FAILED") throw e;
@@ -347,6 +360,9 @@ export class TranscriptionService {
       throw cause instanceof NotetakerError ? cause : new NotetakerError("STT_OPEN_FAILED", undefined, { cause });
     });
     job.close = () => engine.close();
+    /** Audio transcribed in this run and the time its clips took, without
+     *  the waits for a recording to end. */
+    const spent = { audioMs: 0, workMs: 0 };
     try {
       if (job.stopped) return;
       const glossary = await this.deps.glossary.load();
@@ -359,6 +375,8 @@ export class TranscriptionService {
       /** The latest clips, to judge the speed by: it changes with whatever
        *  else the laptop is doing. */
       const timed: { at: number; doneMs: number }[] = [];
+      let clipAt: number | undefined;
+      let before = job.doneMs;
       const lines = await transcribeRecording({
         source,
         transcriber: engine.transcriber,
@@ -368,7 +386,8 @@ export class TranscriptionService {
         beforeClip: async () => {
           while (!job.stopped && this.deps.activeSessionId() !== undefined) await this.deps.delay(WAIT_MS);
           if (job.stopped) throw new Error("stopped");
-          if (timed.length === 0) timed.push({ at: this.deps.clock.now(), doneMs: job.doneMs });
+          clipAt = this.deps.clock.now();
+          if (timed.length === 0) timed.push({ at: clipAt, doneMs: job.doneMs });
         },
         onProgress: (done, total) => {
           // Reading back over finished clips is no step backwards.
@@ -378,10 +397,17 @@ export class TranscriptionService {
           const [first] = timed;
           if (first) {
             const now = this.deps.clock.now();
+            // Clips read back from the log took no time now: not counted.
+            if (clipAt !== undefined) {
+              spent.workMs += now - clipAt;
+              spent.audioMs += Math.max(0, done - before);
+              clipAt = undefined;
+            }
             timed.push({ at: now, doneMs: done });
             if (timed.length > ESTIMATE_CLIPS) timed.shift();
             if (done - first.doneMs >= ESTIMATE_AFTER_MS) job.remainingMs = Math.round(((now - first.at) / (done - first.doneMs)) * (total - done));
           }
+          before = Math.max(before, done);
           this.publishProgress(job);
         },
       });
@@ -389,6 +415,19 @@ export class TranscriptionService {
       job.saved = true;
     } finally {
       await engine.close();
+      // A stopped or failed run still says how fast its clips went.
+      await this.noteSpeed(job, spent.audioMs, spent.workMs);
+    }
+  }
+
+  /** Remembers how fast this went, for the estimate before the next one. */
+  private async noteSpeed(job: Job, audioMs: number, workMs: number): Promise<void> {
+    const { speeds, clock } = this.deps;
+    if (!speeds || audioMs <= 0 || workMs <= 0) return;
+    try {
+      await speeds.save(addSpeedRun(await speeds.load(), { engine: job.engine, model: job.model, audioMs, workMs }, clock.now()));
+    } catch (e) {
+      this.deps.warn(`transcription: the speed was not saved: ${describe(e)}`);
     }
   }
 
@@ -434,17 +473,40 @@ export class TranscriptionService {
     const log = await clipLog.read(this.logPath(sessionId, revision));
     const languages = log?.header.languages ?? (session.languages.length > 0 ? session.languages : SUGGESTED);
     const engine = await this.engine(sessionId, revision);
-    const engines = await Promise.all(this.deps.engines.map(async ({ id, title, cloud }) => ({ id, title, cloud, model: (await this.deps.locate(languages, id))?.model ?? null })));
-    const base = { sessionId, progress: 0, languages, model: engines.find((e) => e.id === engine)?.model ?? null, engine, engines, glossary: await this.deps.glossary.load() };
+    const speeds = await this.deps.speeds?.load();
+    const engines = await Promise.all(
+      this.deps.engines.map(async (way) => {
+        const { id, title, cloud } = way;
+        const model = (await this.deps.locate(languages, id))?.model ?? null;
+        return {
+          id,
+          title,
+          cloud,
+          model,
+          ...(this.deps.speeds && { speed: (model === null ? undefined : speedOf(speeds, id, model)) ?? null }),
+          ...(way.usdPerHour && { usdPerHour: (await way.usdPerHour()) ?? null }),
+        };
+      }),
+    );
     const lastError = this.errors.get(sessionId);
     const parts = await this.parts(sessionId);
+    const trim = (await this.deps.recordings.trim(sessionId)) ?? undefined;
+    const total = parts.length === 0 ? 0 : recordingSource(session, parts, () => "", (webm) => this.deps.decode(webm), trim).parts.reduce((n, p) => n + p.durationMs, 0);
+    const base = {
+      sessionId,
+      progress: 0,
+      languages,
+      model: engines.find((e) => e.id === engine)?.model ?? null,
+      engine,
+      engines,
+      glossary: await this.deps.glossary.load(),
+      ...(parts.length > 0 && { audioMs: total, recordingMs: parts.reduce((n, p) => n + (p.durationMs ?? 0), 0) }),
+    };
     if (revision > 1 && (!log?.items.length || parts.length === 0)) {
       return { ...base, state: "done", progress: 1, model: session.sttModel ?? null, ...(lastError !== undefined && { lastError }) };
     }
     if (parts.length === 0) return { ...base, state: "none" };
     const done = (log?.items ?? []).reduce((n, c) => n + c.endMs - c.startMs, 0);
-    const trim = (await this.deps.recordings.trim(sessionId)) ?? undefined;
-    const total = recordingSource(session, parts, () => "", (webm) => this.deps.decode(webm), trim).parts.reduce((n, p) => n + p.durationMs, 0);
     // A job waiting at a service is work to continue, not to start.
     const waiting = (await this.waiting(sessionId, revision)) !== undefined;
     return {

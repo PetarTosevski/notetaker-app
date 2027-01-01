@@ -430,6 +430,9 @@ export const TranscriberId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 export const MicrophoneChoice = z.object({ deviceId: z.string().min(1).max(512), label: z.string().max(200) });
 export type MicrophoneChoice = z.infer<typeof MicrophoneChoice>;
 
+/** A price for an hour of audio, in US dollars. */
+export const UsdPerHour = z.number().positive().max(1000);
+
 /** A folder on this computer, as the operating system names it. */
 const FolderPath = z.string().min(1).max(4096);
 
@@ -462,6 +465,9 @@ export const PreferencesFile = z.discriminatedUnion("schemaVersion", [
     /** Every folder sessions were kept in, so History still reads them:
      *  sessions are never moved. */
     sessionsFoldersUsed: z.array(FolderPath).max(64).optional(),
+    /** What the user says Soniox charges for an hour of a recording, in US
+     *  dollars; absent = no cost is shown (2027-01-02). */
+    sonioxUsdPerHour: UsdPerHour.optional(),
   }),
 ]);
 export type PreferencesFile = z.infer<typeof PreferencesFile>;
@@ -566,6 +572,28 @@ export const TranscriptionJobsFile = z.discriminatedUnion("schemaVersion", [
   z.object({ schemaVersion: z.literal(1), engine: z.string().min(1).max(64), jobs: z.record(Id, z.string().min(1).max(500)) }),
 ]);
 export type TranscriptionJobsFile = z.infer<typeof TranscriptionJobsFile>;
+
+/** How fast this computer's own transcriptions went, by the way and the
+ *  model used (transcription-speed.json in the app's data folder). An
+ *  estimate before transcribing comes from here, never from a guess. */
+export const TranscriptionSpeedFile = z.discriminatedUnion("schemaVersion", [
+  z.object({
+    schemaVersion: z.literal(1),
+    speeds: z
+      .array(
+        z.object({
+          engine: TranscriberId,
+          model: z.string().max(200),
+          /** Audio transcribed, and the time that took. Earlier runs count less. */
+          audioMs: z.number().positive(),
+          workMs: z.number().positive(),
+          measuredAt: EpochMs,
+        }),
+      )
+      .max(64),
+  }),
+]);
+export type TranscriptionSpeedFile = z.infer<typeof TranscriptionSpeedFile>;
 
 /** Send a finished session to a connected app (desktop UI → main). */
 export const ShareCommand = z.object({ type: z.literal("share.send"), sessionId: Id, integrationId: IntegrationId });
@@ -759,9 +787,19 @@ export const TranscriptionStatus = z.object({
         cloud: z.boolean(),
         /** null: can't be used now (nothing installed, no key). */
         model: z.string().nullable(),
+        /** Time it took per time of audio in this computer's earlier
+         *  transcriptions this way; null = none yet, so no estimate. */
+        speed: z.number().positive().nullable().optional(),
+        /** What the user says it charges per hour of audio; null = not
+         *  said. Absent for ways that cost nothing. */
+        usdPerHour: UsdPerHour.nullable().optional(),
       }),
     )
     .optional(),
+  /** Audio there is to transcribe (the chosen stretch), and the whole
+   *  recording, which is what a service is sent; while it isn't running. */
+  audioMs: z.number().nonnegative().optional(),
+  recordingMs: z.number().nonnegative().optional(),
   /** The languages it continues with, or a suggestion for the start. */
   languages: SessionLanguages,
   /** The saved names and words, while it isn't running. */
@@ -893,6 +931,8 @@ export const SettingsCommand = z.discriminatedUnion("type", [
   z.object({ type: z.literal("settings.setBackgroundShortcuts"), enabled: z.boolean() }),
   /** Which microphone records; null = the computer's default. */
   z.object({ type: z.literal("settings.setMicrophone"), microphone: MicrophoneChoice.nullable() }),
+  /** What Soniox charges per hour of a recording, as the user says; null = forget it. */
+  z.object({ type: z.literal("settings.setSonioxPrice"), usdPerHour: UsdPerHour.nullable() }),
   /** Show the operating system's sound settings (Windows). */
   z.object({ type: z.literal("settings.openSoundSettings") }),
   /** Asks the user for the folder new sessions are kept in: the main
@@ -940,6 +980,9 @@ export const SettingsView = z.object({
   micProcessing: z.boolean(),
   /** The chosen microphone; null = the computer's default. */
   microphone: MicrophoneChoice.nullable().default(null),
+  /** The price used for cost estimates (null = none said), and what Soniox
+   *  listed for a recording on the day somebody looked. */
+  sonioxPrice: z.object({ usdPerHour: UsdPerHour.nullable(), listed: z.object({ usdPerHour: UsdPerHour, asOf: z.string().date() }) }).optional(),
   /** Where sessions are kept; absent from hosts that have no choice. */
   sessionsFolder: SessionsFolderView.optional(),
   /** The operating system's sound settings can be opened from here (Windows). */

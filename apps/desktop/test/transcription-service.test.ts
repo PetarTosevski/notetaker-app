@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FakeJobTranscriber, NotetakerError, type BatchClip, type BatchTranscriber } from "@notetaker/core";
-import { TranscriptionStatus, type Session } from "@notetaker/protocol";
+import { TranscriptionStatus, type Session, type TranscriptionSpeedFile } from "@notetaker/protocol";
 import { FileSessionStore } from "../src/main/file-session-store.js";
 import { RecordingStore } from "../src/main/recording-store.js";
 import { TranscriptionService, type TranscriptionServiceDeps } from "../src/main/transcription-service.js";
@@ -389,7 +389,8 @@ describe("TranscriptionService with a service that takes the whole recording", (
   it("continues with the same job after a stop: nothing is uploaded twice", async () => {
     const jobs = new FakeJobTranscriber(talk);
     jobs.looksNeeded = 3;
-    const { service, store, uploaded, stopAt } = await whole(jobs);
+    const saved: unknown[] = [];
+    const { service, store, uploaded, stopAt } = await whole(jobs, { speeds: { load: async () => undefined, save: async (f) => void saved.push(f) } });
     stopAt(2);
     await service.handle(cloudStart);
     await service.idle();
@@ -405,6 +406,8 @@ describe("TranscriptionService with a service that takes the whole recording", (
     expect(jobs.submitted).toHaveLength(2);
     expect((await store.get("ses_1"))!.segments).toHaveLength(4);
     expect(await service.handle(status)).toMatchObject({ ok: true, status: { state: "done" } });
+    // A job picked up again was under way for an unknown time: not timed.
+    expect(saved).toEqual([]);
   });
 
   it("goes on in pieces when the service gave up on the recording twice, and says so", async () => {
@@ -459,5 +462,108 @@ describe("TranscriptionService with a service that takes the whole recording", (
     await service.idle();
     expect(jobs.submitted).toHaveLength(2);
     expect(await service.handle(status)).toMatchObject({ ok: true, status: { state: "done" } });
+  });
+});
+
+describe("TranscriptionService, how long it will take", () => {
+  function speedBook() {
+    let file: TranscriptionSpeedFile | undefined;
+    return { speeds: { load: async () => file, save: async (f: TranscriptionSpeedFile) => void (file = f) }, file: () => file };
+  }
+  const engines = [
+    { id: "local", title: "On this laptop", cloud: false, made: (id: string) => id !== "cloud-fake" && id !== "fake-jobs" },
+    { id: "cloud", title: "Cloud", cloud: true, made: (id: string) => id === "cloud-fake" || id === "fake-jobs", usdPerHour: async () => 0.1 },
+  ];
+
+  it("has no speed before anything was transcribed here, and says what there is to transcribe", async () => {
+    const book = speedBook();
+    const { service } = await setup(new Scripted(), { ...book, engines });
+    const r = await service.handle(status);
+    expect(r).toMatchObject({ ok: true, status: { state: "ready", audioMs: 90_000, recordingMs: 90_000 } });
+    expect(r.ok && r.status.engines).toEqual([
+      { id: "local", title: "On this laptop", cloud: false, model: "large", speed: null },
+      { id: "cloud", title: "Cloud", cloud: true, model: "cloud-1", speed: null, usdPerHour: 0.1 },
+    ]);
+  });
+
+  it("gives no speed and no price where nothing measures or charges", async () => {
+    const { service } = await setup(new Scripted());
+    const r = await service.handle(status);
+    expect(r.ok && r.status.engines).toEqual([
+      { id: "local", title: "On this laptop", cloud: false, model: "large" },
+      { id: "cloud", title: "Cloud", cloud: true, model: "cloud-1" },
+    ]);
+  });
+
+  it("says a price was not given, and counts only the chosen stretch as audio to transcribe", async () => {
+    const { service, store } = await setup(new Scripted(), { engines: [engines[0]!, { ...engines[1]!, usdPerHour: async () => undefined }] });
+    const recordings = new RecordingStore(root);
+    expect(await store.get("ses_1")).toBeDefined();
+    await recordings.setTrim("ses_1", { startMs: 0, endMs: 30_000 });
+    const r = await service.handle(status);
+    expect(r).toMatchObject({ ok: true, status: { audioMs: 30_000, recordingMs: 90_000 } });
+    expect(r.ok && r.status.engines?.[1]).toMatchObject({ usdPerHour: null });
+  });
+
+  it("remembers how fast its own clips went, for the way and the model, and says it the next time", async () => {
+    const book = speedBook();
+    const scripted = new Scripted();
+    const { service } = await setup(scripted, { ...book, engines });
+    await service.handle(start);
+    await service.idle();
+    // The test clock moves 10 s each time it is read: once before and once after a clip.
+    expect(book.file()).toMatchObject({ schemaVersion: 1, speeds: [{ engine: "local", model: "large", audioMs: 90_000, workMs: scripted.calls * 10_000 }] });
+    const r = await service.handle(status);
+    expect(r.ok && r.status.engines?.map((e) => e.speed)).toEqual([(scripted.calls * 10_000) / 90_000, null]);
+  });
+
+  it("does not count clips it only read back, nor a run too short to tell", async () => {
+    const book = speedBook();
+    let stop: (() => void) | undefined;
+    const scripted = new Scripted((n) => {
+      if (n === 1) stop?.();
+    });
+    const first = await setup(scripted, { ...book, engines });
+    stop = () => void first.service.handle({ type: "transcription.stop", sessionId: "ses_1" });
+    await first.service.handle(start);
+    await first.service.idle();
+    const before = scripted.calls;
+    const kept = book.file();
+    // What was heard before the stop is under a minute of audio: nothing is kept.
+    expect(kept?.speeds ?? []).toEqual([]);
+
+    stop = undefined;
+    const second = await setup(scripted, { ...book, engines });
+    await second.service.handle(start);
+    await second.service.idle();
+    const entry = book.file()?.speeds[0];
+    expect(entry).toMatchObject({ engine: "local", workMs: (scripted.calls - before) * 10_000 });
+    expect(entry!.audioMs).toBeLessThan(90_000);
+  });
+
+  it("goes on when the speed can't be saved", async () => {
+    const warned: string[] = [];
+    const { service, store } = await setup(new Scripted(), {
+      engines,
+      speeds: { load: async () => undefined, save: async () => Promise.reject(new Error("disk full")) },
+      warn: (m) => warned.push(m),
+    });
+    await service.handle(start);
+    await service.idle();
+    expect((await store.get("ses_1"))!.session.status).toBe("done");
+    expect(warned.some((m) => m.includes("speed"))).toBe(true);
+  });
+
+  it("times a service that takes the recording whole, by the whole recording", async () => {
+    const talk = () => [{ text: "A", startMs: 1_000, endMs: 2_000, speaker: "1" }];
+    const jobsOf = (jobs: FakeJobTranscriber, book: ReturnType<typeof speedBook>, delay: () => Promise<void> = async () => undefined) =>
+      setup(Object.assign(new Scripted(), { id: "cloud-fake" }), { ...book, engines, openJobs: async (engine) => (engine === "cloud" ? { transcriber: jobs, close: async () => undefined } : undefined), upload: async () => new Blob(["x"]), delay });
+
+    const fresh = speedBook();
+    const one = await jobsOf(new FakeJobTranscriber(talk), fresh);
+    await one.service.handle({ ...start, engine: "cloud" });
+    await one.service.idle();
+    expect(fresh.file()?.speeds).toMatchObject([{ engine: "cloud", model: "cloud-1", audioMs: 90_000 }]);
+    expect(fresh.file()!.speeds[0]!.workMs).toBeGreaterThan(0);
   });
 });

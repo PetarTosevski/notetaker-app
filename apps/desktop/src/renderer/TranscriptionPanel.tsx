@@ -1,6 +1,7 @@
 import { Glossary, GLOSSARY_MAX_CHARS, type TranscriptionStatus } from "@notetaker/protocol";
 import { useEffect, useId, useState } from "react";
 import { errorCopy } from "./errors.js";
+import { estimateCopy } from "./estimate.js";
 import { formatDuration } from "./sessions.js";
 import { TrimPanel } from "./TrimPanel.js";
 import { parseGlossary, parseLanguages } from "./transcript-state.js";
@@ -121,6 +122,12 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
   const elsewhere = chosen?.cloud ?? false;
   // A started transcript is one way's work: another way starts over.
   const startsOver = status.state === "partial" && chosen !== undefined && chosen.id !== status.engine;
+  /** Audio a way still has to go through: what is left of the chosen
+   *  stretch for the way that made a start, all of it for another. */
+  const audioFor = (id: string) => {
+    const all = chosenMs ?? status.audioMs;
+    return all === undefined ? undefined : status.state === "partial" && id === status.engine ? all * (1 - status.progress) : all;
+  };
   return (
     <form
       className="setup-form"
@@ -152,9 +159,7 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
                       ? e.cloud
                         ? "Add a Soniox API key in Settings to use it."
                         : "No speech model is installed."
-                      : e.cloud
-                        ? "Fast. Uploads this recording's audio to Soniox; about $0.10 per hour."
-                        : "Private and free. Can take longer than the recording."}
+                      : [e.cloud ? "Uploads this recording's audio to Soniox." : "Private and free.", ...estimateCopy(e, audioFor(e.id), status.recordingMs)].join(" ")}
                   </span>
                 </span>
               </label>

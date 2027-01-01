@@ -330,3 +330,37 @@ describe("the Settings page", () => {
     expect(speech.getByText(/README/)).toBeTruthy();
   });
 });
+
+describe("the Settings page, the Soniox price", () => {
+  const listed = { usdPerHour: 0.1, asOf: "2027-01-02" };
+
+  it("shows what Soniox listed and when, and saves that price only when asked", async () => {
+    const sent = open(view({ sonioxPrice: { usdPerHour: null, listed } }));
+    const keys = section("Keys");
+    expect(keys.getByText(/On 2 January 2027 Soniox listed \$0\.10 per hour for recordings\. Until a price is saved, no cost is shown\./)).toBeTruthy();
+    expect(keys.getByRole<HTMLButtonElement>("button", { name: "Save price" }).disabled).toBe(true);
+    fireEvent.click(keys.getByRole("button", { name: "Use $0.10" }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "settings.setSonioxPrice", usdPerHour: 0.1 }));
+  });
+
+  it("saves a typed price, refuses what is no price, and removes a saved one", async () => {
+    const sent = open(view({ sonioxPrice: { usdPerHour: 0.1, listed } }));
+    const keys = section("Keys");
+    const field = keys.getByLabelText<HTMLInputElement>("Price per hour of a recording, in US dollars");
+    expect(field.value).toBe("0.1");
+    expect(keys.getByRole<HTMLButtonElement>("button", { name: "Save price" }).disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "free" } });
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(keys.getByRole<HTMLButtonElement>("button", { name: "Save price" }).disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "0,15" } });
+    fireEvent.click(keys.getByRole("button", { name: "Save price" }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "settings.setSonioxPrice", usdPerHour: 0.15 }));
+    fireEvent.click(keys.getByRole("button", { name: "Remove price" }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "settings.setSonioxPrice", usdPerHour: null }));
+  });
+
+  it("has no price field where the host offers none", () => {
+    open(view());
+    expect(section("Keys").queryByLabelText("Price per hour of a recording, in US dollars")).toBeNull();
+  });
+});

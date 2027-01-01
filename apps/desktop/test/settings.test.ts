@@ -192,3 +192,23 @@ describe("SettingsService", () => {
     expect(await service.handle({ type: "settings.createPairingCode" })).toMatchObject({ ok: false, code: "API_NOT_FOUND" });
   });
 });
+
+describe("SettingsService, the Soniox price", () => {
+  it("keeps the price the user gives, shows what Soniox listed, and forgets it on request", async () => {
+    let price: number | null = null;
+    const listed = { usdPerHour: 0.1, asOf: "2027-01-02" };
+    const { service } = setup(true, { sonioxPrice: { get: async () => price, set: async (p) => void (price = p), listed } });
+    expect(await service.handle({ type: "settings.get" })).toMatchObject({ settings: { sonioxPrice: { usdPerHour: null, listed } } });
+    expect(await service.handle({ type: "settings.setSonioxPrice", usdPerHour: 0.12 })).toMatchObject({ ok: true, settings: { sonioxPrice: { usdPerHour: 0.12, listed } } });
+    expect(await service.handle({ type: "settings.setSonioxPrice", usdPerHour: 0 })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    expect(await service.handle({ type: "settings.setSonioxPrice", usdPerHour: "0.1" })).toMatchObject({ ok: false, code: "INPUT_INVALID" });
+    expect(price).toBe(0.12);
+    expect(await service.handle({ type: "settings.setSonioxPrice", usdPerHour: null })).toMatchObject({ ok: true, settings: { sonioxPrice: { usdPerHour: null } } });
+  });
+
+  it("says nothing about a price where there is none to set", async () => {
+    const { service } = setup();
+    const r = await service.handle({ type: "settings.setSonioxPrice", usdPerHour: 0.1 });
+    expect(r.ok && "sonioxPrice" in r.settings).toBe(false);
+  });
+});

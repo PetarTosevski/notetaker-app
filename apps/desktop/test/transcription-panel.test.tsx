@@ -66,3 +66,38 @@ describe("TranscriptionPanel", () => {
     expect(screen.getByText(/Uploading and waiting for the first result/)).toBeTruthy();
   });
 });
+
+describe("TranscriptionPanel, time and cost before it starts", () => {
+  const card = (name: RegExp) => radio(name).closest("label")!.textContent;
+  const hour = 3_600_000;
+
+  it("says how long each way takes from earlier transcriptions here, and what Soniox would cost", async () => {
+    open(ready({ state: "done", audioMs: 2 * hour, recordingMs: 4 * hour, engines: [{ ...local, speed: 1.5 }, { ...soniox, speed: 0.05, usdPerHour: 0.1 }] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Transcribe again…" }));
+    // This laptop hears the chosen stretch; Soniox is sent the whole recording.
+    expect(card(/On this laptop/)).toContain("Private and free. Takes about 3 h 0 min, going by earlier transcriptions here.");
+    expect(card(/Soniox/)).toContain("Takes about 12 minutes, going by earlier transcriptions here. Costs about $0.40 at $0.10 per hour (an estimate).");
+  });
+
+  it("says there is no estimate yet instead of inventing one, and where to give the price", async () => {
+    open(ready({ state: "done", audioMs: hour, recordingMs: hour, engines: [{ ...local, speed: null }, { ...soniox, speed: null, usdPerHour: null }] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Transcribe again…" }));
+    expect(card(/On this laptop/)).toContain("No time estimate yet: nothing has been transcribed this way on this laptop.");
+    expect(card(/Soniox/)).toContain("Set its price per hour in Settings to see what this recording would cost.");
+    expect(card(/Soniox/)).not.toContain("$0");
+  });
+
+  it("estimates only what is left of a started transcript", async () => {
+    open(ready({ state: "partial", again: true, progress: 0.5, audioMs: 2 * hour, recordingMs: 2 * hour, engines: [{ ...local, speed: 1 }, { ...soniox, speed: 0.1, usdPerHour: 0.1 }] }));
+    await screen.findByRole("button", { name: "Continue transcribing (50%)" });
+    expect(card(/On this laptop/)).toContain("Takes about 60 minutes");
+    expect(card(/Soniox/)).toContain("Takes about 12 minutes");
+  });
+
+  it("says nothing about time or cost when the app gives none", async () => {
+    open(ready({ state: "done" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Transcribe again…" }));
+    expect(card(/On this laptop/)).toBe("On this laptopPrivate and free.");
+    expect(card(/Soniox/)).toBe("SonioxUploads this recording's audio to Soniox.");
+  });
+});

@@ -267,6 +267,26 @@ The folder chooser runs in the main process, so no path comes from the
 window. Only sessions move: secrets, preferences, the outbox, voices and
 speech models stay in `<userData>`.
 
+**Time and cost before transcribing (mnt-011.2, user decision 2027-01-02).**
+Nothing is guessed. `TranscriptionService` times its own work: per clip on
+this laptop (waits for a recording to end are left out, clips read back
+from the log count for nothing), and from upload to result for a service
+that takes the recording whole (only from a fresh start: a job picked up
+after a restart was under way for an unknown time). `addSpeedRun` (core,
+pure, clock passed in) keeps work per audio by way and model in
+`<userData>/transcription-speed.json` (`TranscriptionSpeedFile`,
+`schemaVersion` 1); earlier runs count half, and a run under a minute of
+audio is not kept. The status carries `speed` per way (null = never
+measured here) and the audio there is (`audioMs` for the chosen stretch,
+`recordingMs` for the whole recording, which is what a service is sent);
+the form turns that into "about N minutes" or says there is no estimate
+yet. Cost is the whole recording times the price per hour the user saved in
+Settings (`preferences.json`: `sonioxUsdPerHour`); the app only suggests what
+Soniox listed on the day somebody looked (`SONIOX_LISTED_PRICE`: $0.10 per
+hour for recordings, soniox.com/pricing, 2027-01-02) and shows no cost until
+a price is saved. A way that charges says so by having `usdPerHour()`
+(rule 3: no engine name in the service).
+
 ## Audio storage (OneDrive)
 
 - Sign in to Microsoft in the app (OAuth with PKCE, `Files.ReadWrite` scope,
