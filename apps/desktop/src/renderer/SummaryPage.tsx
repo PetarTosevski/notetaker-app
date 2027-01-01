@@ -503,6 +503,7 @@ export function SummaryPage({ state, settings, canRetry, onRetrySummary, onTrans
               hasTranscript={segments.length > 0}
               hasSummary={summary !== undefined}
               unnamed={speakers !== undefined && names.size === 0}
+              version={[session.title, ...[...names].flat(), segments.length, segments[0]?.id, summary?.createdAt].join("|")}
             />
             <section className="copies" aria-labelledby="copies-h">
               <h2 id="copies-h">Save a copy</h2>

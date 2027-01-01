@@ -16,7 +16,8 @@ import { ApiClientRegistry, ApiClientsFile, LocalApiServer } from "@notetaker/lo
 import { LOCAL_API_PORT, PreferencesFile, RecordingCommand, ShareCommand, TranscriptionSpeedFile, VoiceBookFile, type NotetakerEvent } from "@notetaker/protocol";
 import { createClaudeRecordingSummarizer, createClaudeSummarizer } from "@notetaker/summarizer-claude";
 import { DUALITYHEART_ID, DualityheartIntegration, HttpPushClient, parseConnectionCode } from "@notetaker/integration-dualityheart";
-import { IPC, RECORDING_SCHEME, type PartsResult, type RecordingResult, type TrimResult } from "../shared/bridge.js";
+import { IPC, RECORDING_SCHEME, type PartsResult, type RecordingResult, type ShareResult, type TrimResult } from "../shared/bridge.js";
+import { SentBook, sentViews } from "./sent-book.js";
 import { SHORTCUTS } from "../shared/shortcuts.js";
 import { DesktopController } from "./controller.js";
 import { FileOutboxStore } from "./file-outbox-store.js";
@@ -300,9 +301,15 @@ const installedIntegrations: Integration[] = [
 ];
 let outboxStore: FileOutboxStore | undefined;
 const outbox = () => (outboxStore ??= new FileOutboxStore(join(app.getPath("userData"), "outbox.json"), (m) => console.warn(m)));
+let sentBookStore: SentBook | undefined;
+const sentBook = () => (sentBookStore ??= new SentBook(sessionsFolder, (m) => console.warn(m)));
 const integrations = new IntegrationHost({
   integrations: installedIntegrations,
   clock: systemClock,
+  sent: {
+    queued: (sessionId, entry) => sentBook().queued(sessionId, entry),
+    delivered: (sessionId, integrationId, key, at) => sentBook().delivered(sessionId, integrationId, key, at),
+  },
   emit: (event) => {
     console.warn(`integration: ${event.type === "error" ? event.code : event.type}`);
     broadcast(event);
@@ -617,16 +624,19 @@ ipcMain.handle(IPC.speakers, async (e, raw: unknown) => {
   return speakers().handle(raw);
 });
 
-ipcMain.handle(IPC.share, async (e, raw: unknown): Promise<RecordingResult> => {
+ipcMain.handle(IPC.share, async (e, raw: unknown): Promise<ShareResult> => {
   if (!fromOurWindow(e)) throw new Error("IPC from an unknown sender");
   const parsed = ShareCommand.safeParse(raw);
   if (!parsed.success) return { ok: false, code: "INPUT_INVALID", message: "" };
-  const record = await sessionStore().get(parsed.data.sessionId);
+  const command = parsed.data;
+  const record = await sessionStore().get(command.sessionId);
   if (!record) return { ok: false, code: "SESSION_NOT_FOUND", message: "" };
-  if (record.segments.length === 0) return { ok: false, code: "TRANSCRIPT_MISSING", message: "" };
   try {
-    await integrations.send(parsed.data.integrationId, record);
-    return { ok: true };
+    if (command.type === "share.send") {
+      if (record.segments.length === 0) return { ok: false, code: "TRANSCRIPT_MISSING", message: "" };
+      await integrations.send(command.integrationId, record);
+    }
+    return { ok: true, sent: sentViews(record, await sentBook().list(command.sessionId), await integrations.deliveries()) };
   } catch (err) {
     if (err instanceof NotetakerError) return { ok: false, code: err.code, message: err.message };
     throw err;

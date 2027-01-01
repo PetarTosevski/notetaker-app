@@ -1,4 +1,4 @@
-import type { AudioChunk, NameSuggestion, NotetakerEvent, RecordingChunk, RecordingPart, RepairStatus, Session, SessionProgress, SessionRecord, SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus, Trim, TrimOption, VoiceMatch, WhisperStatus } from "@notetaker/protocol";
+import type { AudioChunk, NameSuggestion, NotetakerEvent, RecordingChunk, RecordingPart, RepairStatus, SentView, Session, SessionProgress, SessionRecord, SettingsView, SpeakersStatus, SummaryStatus, TranscriptionStatus, Trim, TrimOption, VoiceMatch, WhisperStatus } from "@notetaker/protocol";
 import type { NotetakerErrorCode } from "@notetaker/core";
 import type { ShortcutAction } from "./shortcuts.js";
 
@@ -52,6 +52,9 @@ export type TrimResult = { ok: true; trim: Trim | null; options: TrimOption[] } 
 
 export type RecordingResult = { ok: true } | { ok: false; code: NotetakerErrorCode; message: string };
 
+/** What was sent of the session so far, newest per app. */
+export type ShareResult = { ok: true; sent: SentView[] } | { ok: false; code: NotetakerErrorCode; message: string };
+
 export type TranscriptionResult = { ok: true; status: TranscriptionStatus } | { ok: false; code: NotetakerErrorCode; message: string };
 
 export type SpeakersResult = { ok: true; status: SpeakersStatus; /** Reply to speakers.suggest. */ suggestions?: NameSuggestion[]; /** Reply to speakers.recognize. */ matches?: VoiceMatch[] } | { ok: false; code: NotetakerErrorCode; message: string };
@@ -91,7 +94,7 @@ export interface NotetakerBridge {
   /** Chooses the stretch by hand; null = everything. */
   setTrim(sessionId: string, trim: Trim | null): Promise<TrimResult>;
   /** A ShareCommand: resolves once it is queued for sending. */
-  share(command: unknown): Promise<RecordingResult>;
+  share(command: unknown): Promise<ShareResult>;
   /** An ImportCommand; the session is the one being filled. */
   import(command: unknown): Promise<CommandResult>;
   /** A RecordingChunk of the file being imported. */

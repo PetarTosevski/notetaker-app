@@ -2,6 +2,7 @@ import type { Delivery, DeliveryKind, DeliveryView, NotetakerEvent, Session, Ses
 import { errorCode, NotetakerError } from "./errors.js";
 import type { NewOutboxRow, OutboxRow, OutboxStore } from "./outbox.js";
 import type { Clock } from "./ports.js";
+import { sentSnapshot, type SentLog } from "./sent.js";
 import { speakerLabels } from "./speakers.js";
 import { repairedSegments } from "./transcript-repair.js";
 
@@ -91,6 +92,8 @@ export interface IntegrationHostDeps {
   batchMs?: number;
   /** Dead rows are kept this long for inspection, then deleted (rule D4). */
   deadRetentionMs?: number;
+  /** Remembers what was sent of a finished session, and when it arrived. */
+  sent?: SentLog;
 }
 
 interface SessionState {
@@ -177,7 +180,16 @@ export class IntegrationHost {
     if (summary) deliveries.push({ kind: "summary", idempotencyKey: key("summary"), session, summary });
     deliveries.push({ kind: "session.end", idempotencyKey: key("end"), session });
     const rows = deliveries.filter((d) => implementsHook(integration, d.kind)).map((delivery) => ({ integrationId, delivery, createdAt }));
+    const last = rows.at(-1);
     await this.deps.outbox.add(rows);
+    // After the rows: what is noted as sent is really on its way.
+    if (last) {
+      try {
+        await this.deps.sent?.queued(session.id, sentSnapshot(record, integrationId, createdAt, last.delivery.idempotencyKey));
+      } catch (e) {
+        this.report(session.id, "INTEGRATION_FAILED", e);
+      }
+    }
     void this.pump();
   }
 
@@ -344,6 +356,9 @@ export class IntegrationHost {
       else if (attempts === 1 || dead) this.report(sessionId, "INTEGRATION_FAILED", e);
       return dead;
     }
+    // Before the row goes: if this fails the row is sent again, which the
+    // other side takes as already done, and the note is made then.
+    await this.deps.sent?.delivered(sessionId, row.integrationId, row.delivery.idempotencyKey, this.deps.clock.now());
     await this.deps.outbox.remove(row.id);
     return true;
   }

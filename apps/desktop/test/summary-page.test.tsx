@@ -249,7 +249,7 @@ describe("a session's page", () => {
     const asked: unknown[] = [];
     window.notetaker = stubBridge({
       exportSession: async (c) => (asked.push(c), { ok: true, saved: true }),
-      share: async (c) => (asked.push(c), { ok: true }),
+      share: async (c) => (asked.push(c), { ok: true, sent: asked.some((x) => (x as { type?: string }).type === "share.send") ? [{ integrationId: "dualityheart", sentAt: 5, title: "Session 12", state: "sending" as const, changed: [] }] : [] }),
     });
     const settings = { claudeKeySet: false, profiles: [], integrations: [{ id: "dualityheart", title: "dualityheart", connectable: true, connectedTo: { name: "Witherwild" } }], deliveries: [] };
     render(<SummaryPage state={state()} settings={settings as never} canRetry={false} onRetrySummary={() => undefined} onTranscribed={() => undefined} />);
@@ -260,7 +260,8 @@ describe("a session's page", () => {
     expect(asked.at(-1)).toEqual({ sessionId: "ses_1", format: "markdown" });
     fireEvent.click(share.getByRole("button", { name: /Send to dualityheart/ }));
     expect(await share.findByText(/On its way to dualityheart/)).toBeTruthy();
-    expect(asked.at(-1)).toEqual({ type: "share.send", sessionId: "ses_1", integrationId: "dualityheart" });
+    expect(asked).toContainEqual({ type: "share.send", sessionId: "ses_1", integrationId: "dualityheart" });
+    expect(share.getByRole("heading", { name: "Sent to dualityheart" })).toBeTruthy();
     const about = share.getByRole("heading", { name: "About this session" }).parentElement!;
     expect([...about.querySelectorAll("dt")].map((dt) => `${dt.textContent}: ${dt.nextElementSibling?.textContent}`).slice(2)).toEqual([
       "Audio: Room",

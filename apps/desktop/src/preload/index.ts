@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { NotetakerEvent, RepairStatus, SessionRecord, SpeakersStatus, SummaryStatus, TranscriptionStatus, WhisperStatus } from "@notetaker/protocol";
 import type { ShortcutAction } from "../shared/shortcuts.js";
-import { IPC, type CommandResult, type ExportResult, type NotetakerBridge, type PartsResult, type QueryResult, type RecordingResult, type RepairResult, type SettingsResult, type SpeakersResult, type SummaryResult, type TranscriptionResult, type TrimResult, type WhisperResult } from "../shared/bridge.js";
+import { IPC, type CommandResult, type ExportResult, type NotetakerBridge, type PartsResult, type QueryResult, type RecordingResult, type RepairResult, type SettingsResult, type ShareResult, type SpeakersResult, type SummaryResult, type TranscriptionResult, type TrimResult, type WhisperResult } from "../shared/bridge.js";
 
 const bridge: NotetakerBridge = {
   command: (command) => ipcRenderer.invoke(IPC.command, command) as Promise<CommandResult>,
@@ -10,7 +10,7 @@ const bridge: NotetakerBridge = {
   recordingParts: (sessionId) => ipcRenderer.invoke(IPC.recording, { type: "recording.parts", sessionId }) as Promise<PartsResult>,
   trimOptions: (sessionId) => ipcRenderer.invoke(IPC.recording, { type: "recording.trimOptions", sessionId }) as Promise<TrimResult>,
   setTrim: (sessionId, trim) => ipcRenderer.invoke(IPC.recording, { type: "recording.trim", sessionId, trim }) as Promise<TrimResult>,
-  share: (command) => ipcRenderer.invoke(IPC.share, command) as Promise<RecordingResult>,
+  share: (command) => ipcRenderer.invoke(IPC.share, command) as Promise<ShareResult>,
   import: (command) => ipcRenderer.invoke(IPC.import, command) as Promise<CommandResult>,
   pushImport: (chunk) => ipcRenderer.invoke(IPC.importChunk, chunk) as Promise<RecordingResult>,
   attach: () => ipcRenderer.invoke(IPC.attach) as Promise<SessionRecord | undefined>,

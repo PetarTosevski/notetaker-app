@@ -596,8 +596,55 @@ export const TranscriptionSpeedFile = z.discriminatedUnion("schemaVersion", [
 export type TranscriptionSpeedFile = z.infer<typeof TranscriptionSpeedFile>;
 
 /** Send a finished session to a connected app (desktop UI → main). */
-export const ShareCommand = z.object({ type: z.literal("share.send"), sessionId: Id, integrationId: IntegrationId });
+export const ShareCommand = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("share.send"), sessionId: Id, integrationId: IntegrationId }),
+  /** What was sent of this session, to whom, and whether it still reads the same. */
+  z.object({ type: z.literal("share.status"), sessionId: Id }),
+]);
 export type ShareCommand = z.infer<typeof ShareCommand>;
+
+/** One sending of a finished session to an app: what the app was given. */
+export const SentEntry = z.object({
+  integrationId: IntegrationId,
+  sentAt: EpochMs,
+  /** The idempotency key of the sending's last delivery: when that one is
+   *  through, the app has all of it. */
+  lastKey: z.string().min(1).max(300),
+  /** The title and the speakers' names as they were sent. */
+  title: z.string(),
+  names: z.array(z.object({ speaker: z.number().int().positive(), name: z.string() })),
+  /** Which transcript of the recording was sent (1 = the first). */
+  revision: z.number().int().positive(),
+  /** When the summary that was sent was written; absent = none was sent. */
+  summaryAt: EpochMs.optional(),
+  lines: z.number().int().nonnegative(),
+  /** When the app had all of it; absent until then. */
+  deliveredAt: EpochMs.optional(),
+});
+export type SentEntry = z.infer<typeof SentEntry>;
+
+/** sent.json in a session's folder: every sending of it, oldest first
+ *  (rule D2: readers dispatch on schemaVersion). */
+export const SessionSentFile = z.discriminatedUnion("schemaVersion", [z.object({ schemaVersion: z.literal(1), sent: z.array(SentEntry).max(200) })]);
+export type SessionSentFile = z.infer<typeof SessionSentFile>;
+
+/** What reads differently now than in what an app was sent. */
+export const SentChange = z.enum(["title", "names", "transcript", "summary"]);
+export type SentChange = z.infer<typeof SentChange>;
+
+/** The newest sending of a session to one app, as its Share tab shows it. */
+export const SentView = z.object({
+  integrationId: IntegrationId,
+  sentAt: EpochMs,
+  /** The title it was sent under. */
+  title: z.string(),
+  /** sending: on its way; arrived: the app has all of it; failed: given up,
+   *  Settings says why. */
+  state: z.enum(["sending", "arrived", "failed"]),
+  /** Empty when the app has the session as it reads now. */
+  changed: z.array(SentChange),
+});
+export type SentView = z.infer<typeof SentView>;
 
 /** Turning an audio or video file into a session (desktop UI → main). The
  *  window converts the file and hands it over in RecordingChunks. */

@@ -389,6 +389,20 @@ Two complementary surfaces, both defined in `packages/protocol`:
   (`INTEGRATION_FAILED`). Redirects are refused so the token never travels
   elsewhere. Built in `packages/integrations/dualityheart` (2026-11-30),
   tested against a stub receiver that follows these rules.
+- **What was sent (mnt-011.6, 2027-01-02):** `IntegrationHost.send` notes each
+  sending through the `SentLog` port once its rows are in the outbox
+  (`sentSnapshot`: title, names by speaker, which transcript and summary,
+  the key of its last delivery), and every delivery that goes through is
+  reported to the log, which marks the sending as arrived when it is that
+  last one. The desktop keeps it in `sent.json` in the session's folder
+  (`SentBook`, `SessionSentFile`, `schemaVersion` 1, newest 50), so it goes
+  with the session. The Share tab asks `share.status` and shows, per app,
+  the newest sending as on its way, arrived or failed (failed = not arrived
+  and nothing of it left in the outbox, or only given-up rows), and
+  `changedSince` says what reads differently here since: then the tab says
+  the app still has the old title or names and offers to send again.
+  Renaming never sends by itself: a session leaves the laptop only when
+  asked.
 - **Control:** a dualityheart UI component uses `sdk` against the local API to
   start and stop recording from the campaign page on the GM's laptop.
 - Changes on the dualityheart side follow that repo's rules (Convex wrappers,

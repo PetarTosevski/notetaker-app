@@ -10,6 +10,7 @@ export * from "./fake-summarizer.js";
 export * from "./session-notes.js";
 export * from "./session-store.js";
 export * from "./outbox.js";
+export * from "./sent.js";
 export * from "./integration-host.js";
 export * from "./export.js";
 export * from "./recording-transcription.js";
