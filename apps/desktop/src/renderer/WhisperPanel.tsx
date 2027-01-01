@@ -57,11 +57,15 @@ export function WhisperPanel({ status, onStatus }: { status: WhisperStatus; onSt
         </div>
       </fieldset>
       {installing ? (
-        <div className="progress-row">
-          <progress max={100} value={pct} aria-label="Download progress" />
-          <span className="muted">
-            {installing.phase === "binary" ? "Whisper program" : "Model"} {mb(installing.receivedBytes)} / {mb(total)}
-          </span>
+        <div className="stack working">
+          <strong>{installing.phase === "binary" ? "Whisper program" : (choice?.label ?? "Model")}</strong>
+          <div className="progress-row">
+            <progress max={100} value={pct} aria-label="Download progress" />
+            <span className="percent">{pct}%</span>
+          </div>
+          <p className="muted small">
+            {Math.round(installing.receivedBytes / 1_000_000)} of {mb(total)}. If it stops, it continues from there.
+          </p>
           <button onClick={() => void send({ type: "whisper.cancel" })}>Cancel</button>
         </div>
       ) : choice?.installed ? (
@@ -76,8 +80,8 @@ export function WhisperPanel({ status, onStatus }: { status: WhisperStatus; onSt
       )}
       {status.overridden && <p className="muted small">NOTETAKER_WHISPER_MODEL is set, so that model file is used instead.</p>}
       {status.ready && !status.overridden && <p className="muted small">A new model is used from the next session on.</p>}
-      {status.lastError && <p role="alert" className="notice warn">{errorCopy(status.lastError)}</p>}
-      {message && <p role="alert" className="notice warn">{message}</p>}
+      {status.lastError && <p role="alert" className="notice err">{errorCopy(status.lastError)}</p>}
+      {message && <p role="alert" className="notice err">{message}</p>}
       <p className="muted small">Downloads come from the official whisper.cpp release and model files and are checked before use. A stopped download continues where it left off.</p>
     </div>
   );

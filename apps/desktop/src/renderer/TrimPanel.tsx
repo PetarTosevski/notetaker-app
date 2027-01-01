@@ -42,7 +42,7 @@ export function TrimPanel({ sessionId, startedAt, onPlay, onChosen }: Props) {
   }
 
   if (!options) {
-    if (error) return <p role="alert" className="notice warn">{error}</p>;
+    if (error) return <p role="alert" className="notice err">{error}</p>;
     return (
       <div className="progress-row">
         <progress aria-label="Listening for dead time" />
@@ -85,7 +85,7 @@ export function TrimPanel({ sessionId, startedAt, onPlay, onChosen }: Props) {
         </span>
       </label>
       </div>
-      {error && <p role="alert" className="notice warn">{error}</p>}
+      {error && <p role="alert" className="notice err">{error}</p>}
     </fieldset>
   );
 }

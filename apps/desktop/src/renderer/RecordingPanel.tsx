@@ -38,9 +38,9 @@ export function RecordingPanel({ channels, meters, paused }: Props) {
                 </div>
                 <span className="mono small muted">{(meter.savedBytes / 1_000_000).toFixed(1)} MB saved</span>
               </div>
-              {!paused && !meter.deviceOk && <p className="warn">No audio is coming in. Trying again…</p>}
+              {!paused && !meter.deviceOk && <p role="alert" className="notice err">No audio is coming in. Trying again…</p>}
               {!paused && meter.deviceOk && meter.silent && channel === "mic" && (
-                <p className="warn">Nothing is heard. Check that the microphone isn't muted and that Windows uses the right one.</p>
+                <p role="status" className="notice warn">Nothing is heard. Check that the microphone isn't muted and that Windows uses the right one.</p>
               )}
             </section>
           );

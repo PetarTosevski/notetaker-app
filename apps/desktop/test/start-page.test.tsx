@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { SettingsView } from "@notetaker/protocol";
+import type { Session, SettingsView } from "@notetaker/protocol";
 import { StartPage, type StartForm } from "../src/renderer/StartPage.js";
 import { stubBridge } from "./bridge-stub.js";
 
@@ -16,7 +16,7 @@ function open(o: { whisperReady?: boolean; sonioxKeySet?: boolean } = {}) {
   function Page() {
     const [form, setForm] = useState(latest);
     latest = form;
-    return <StartPage form={form} onChange={setForm} onStart={() => undefined} busy={false} settings={settings({ sonioxKeySet: o.sonioxKeySet ?? false })} whisperReady={o.whisperReady ?? false} onOpenSession={() => undefined} onShowHistory={() => undefined} />;
+    return <StartPage form={form} onChange={setForm} onStart={() => undefined} busy={false} settings={settings({ sonioxKeySet: o.sonioxKeySet ?? false })} whisperReady={o.whisperReady ?? false} onOpenSession={() => undefined} onShowHistory={() => undefined} onOpenSettings={() => undefined} />;
   }
   render(<Page />);
   return () => latest;
@@ -60,5 +60,38 @@ describe("StartPage: what happens while recording", () => {
     expect(screen.getByText("Needs a Soniox key. Add it in Settings.")).toBeTruthy();
     expect(screen.getByText("Needs a speech model. Download one in Settings.")).toBeTruthy();
     expect(radio(/Only record/).disabled).toBe(false);
+  });
+});
+
+describe("StartPage: before there is anything to show", () => {
+  const form: StartForm = { title: "", profile: "meeting", callAudio: false, liveTranscript: false, liveEngine: "local", languages: "", shareWith: [] };
+  function show(view: SettingsView | undefined, sessions: Session[]) {
+    const went: string[] = [];
+    window.notetaker = stubBridge({ query: async () => ({ ok: true, sessions }) });
+    render(<StartPage form={form} onChange={() => undefined} onStart={() => undefined} busy={false} settings={view} whisperReady={false} onOpenSession={(id) => went.push(id)} onShowHistory={() => undefined} onOpenSettings={() => went.push("settings")} />);
+    return went;
+  }
+
+  it("can start while the settings are still being read", () => {
+    show(undefined, []);
+    expect(screen.getByRole("status").textContent).toBe("Reading your settings. You can already press Start.");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /Start recording/ }).disabled).toBe(false);
+  });
+
+  it("on the first run, says recording works right away and leads to the keys that are missing", async () => {
+    const went = show(settings({ claudeKeySet: true }), []);
+    const first = within(await screen.findByRole("region", { name: "Record your first session" }));
+    // Claude has a key already; only Soniox is offered.
+    expect(first.getByText("Key saved")).toBeTruthy();
+    expect(first.queryByRole("button", { name: "Add a Claude key" })).toBeNull();
+    fireEvent.click(first.getByRole("button", { name: "Add a Soniox key" }));
+    expect(went).toEqual(["settings"]);
+  });
+
+  it("lists the last sessions once there are some", async () => {
+    const went = show(settings(), [{ id: "ses_1", title: "Weekly sync", profile: "meeting", status: "done", channels: ["mic"], sttEngine: "none", languages: [], createdAt: 1_000 }]);
+    fireEvent.click(await screen.findByRole("button", { name: /Weekly sync/ }));
+    expect(went).toEqual(["ses_1"]);
+    expect(screen.queryByRole("region", { name: "Record your first session" })).toBeNull();
   });
 });

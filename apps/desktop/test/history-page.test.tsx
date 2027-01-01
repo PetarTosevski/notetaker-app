@@ -15,7 +15,7 @@ const settings = { profiles: [{ id: "meeting", title: "Meeting" }, { id: "ttrpg-
 function open(query: NotetakerBridge["query"]) {
   const opened: string[] = [];
   window.notetaker = stubBridge({ query });
-  render(<HistoryPage settings={settings} onOpen={(id) => opened.push(id)} />);
+  render(<HistoryPage settings={settings} onOpen={(id) => opened.push(id)} onNew={() => opened.push("new")} />);
   return opened;
 }
 const rows = () => screen.getAllByRole("rowheader").map((r) => r.closest("tr")!);
@@ -52,17 +52,27 @@ describe("the History page", () => {
     fireEvent.click(filters.getByRole("button", { name: /All/ }));
     fireEvent.change(screen.getByRole("searchbox", { name: "Search sessions" }), { target: { value: "client" } });
     expect(screen.getAllByRole("rowheader").map((r) => r.textContent)).toEqual([expect.stringContaining("Call with the client")]);
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search sessions" }), { target: { value: "nothing like it" } });
-    expect(screen.getByText("No sessions match.")).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search sessions" }), { target: { value: "dragon" } });
+    expect(screen.getByText("No title has “dragon” in it.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear the search" }));
+    expect(rows()).toHaveLength(3);
   });
 
-  it("says so when there are no sessions, and when they can't be read", async () => {
-    open(async () => ({ ok: true, sessions: [] }));
-    expect(await screen.findByText("No sessions yet.")).toBeTruthy();
-    cleanup();
-    open(async () => ({ ok: false, code: "SESSION_NOT_FOUND", message: "" }));
-    expect((await screen.findByRole("alert")).textContent).not.toBe("");
+  it("shows that it is reading, then invites a first session when there are none", async () => {
+    const opened = open(async () => ({ ok: true, sessions: [] }));
+    expect(screen.getByRole("status").textContent).toBe("Reading your sessions.");
+    const empty = within(await screen.findByRole("region", { name: "No sessions yet" }));
+    expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByText(/kept on this laptop/)).toBeNull();
+    fireEvent.click(empty.getByRole("button", { name: "New session" }));
+    expect(opened).toEqual(["new"]);
+  });
+
+  it("says so when the sessions can't be read, and that they are still there", async () => {
+    open(async () => ({ ok: false, code: "SESSION_NOT_FOUND", message: "" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Your sessions are still on this laptop\.$/);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("region", { name: "No sessions yet" })).toBeNull();
   });
 });

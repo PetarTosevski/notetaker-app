@@ -442,7 +442,9 @@ export function App() {
 
       {forgotten === "asking" && live && (
         <div className="banner" role="alert">
-          Still recording? Nobody has talked for a while. The recording stops by itself after 45 quiet minutes.
+          <span className="grow">
+            <strong>Still recording?</strong> Nobody has talked for a while. The recording stops by itself after 45 quiet minutes.
+          </span>
           <button
             onClick={() => {
               watch.current?.stillHere(systemClock.now());
@@ -452,13 +454,15 @@ export function App() {
             Keep recording
           </button>
           <button className="danger" onClick={() => void send("session.stop")}>
-            Stop
+            Stop now
           </button>
         </div>
       )}
       {(forgotten === "stop-quiet" || forgotten === "stop-slept") && !live && (
         <div className="banner" role="status">
-          {forgotten === "stop-slept" ? "The recording was stopped because the laptop had been asleep." : "The recording was stopped because nobody had talked for 45 minutes."} Everything up to then is saved.
+          <span className="grow">
+            {forgotten === "stop-slept" ? "The recording was stopped because the laptop had been asleep." : "The recording was stopped because nobody had talked for 45 minutes."} Everything up to then is saved.
+          </span>
           <button className="link" onClick={() => setForgotten(undefined)}>
             Dismiss
           </button>
@@ -466,8 +470,8 @@ export function App() {
       )}
 
       {error && (
-        <div className={`banner ${error.fatal ? "fatal" : ""}`} role="alert">
-          {errorCopy(error.code, error.fatal)}
+        <div className="banner err" role="alert">
+          <span className="grow">{errorCopy(error.code, error.fatal)}</span>
           <button className="link" onClick={() => setLocalError(undefined)}>
             Dismiss
           </button>
@@ -476,7 +480,7 @@ export function App() {
 
       {onSessionPage && continuable && !live && (
         <div className="banner" role="status">
-          This recording was interrupted. You can go on recording into the same session, or use it as it is.
+          <span className="grow">This recording was interrupted. You can go on recording into the same session, or use it as it is.</span>
           <button className="primary" disabled={busy} onClick={() => void continueRecording()}>
             Continue recording
           </button>
@@ -486,7 +490,7 @@ export function App() {
       {page === "settings" ? (
         <SettingsPage settings={settings} onChange={setSettings} whisper={whisper} onWhisper={setWhisper} />
       ) : page === "history" ? (
-        <HistoryPage settings={settings} onOpen={(id) => void openStored(id)} />
+        <HistoryPage settings={settings} onOpen={(id) => void openStored(id)} onNew={live || state.status === "finalizing" ? undefined : () => setPage("start")} />
       ) : !onSessionPage ? (
         <StartPage
           form={form}
@@ -497,6 +501,7 @@ export function App() {
           whisperReady={whisper?.ready ?? false}
           onOpenSession={(id) => void openStored(id)}
           onShowHistory={() => setPage("history")}
+          onOpenSettings={() => setPage("settings")}
         />
       ) : ended ? (
         <SummaryPage state={state} settings={settings} canRetry={canRetry} onRetrySummary={() => void retrySummary()} onTranscribed={() => session && void openStored(session.id)} />
@@ -524,7 +529,7 @@ export function App() {
               aria-live="polite"
               onScroll={(e) => setFollow((f) => onScrolled(f, isAtEnd(e.currentTarget), state.segments.length))}
             >
-              {state.segments.length === 0 && partials.length === 0 && <p className="empty">{live ? "Listening…" : "Nothing was transcribed in this session."}</p>}
+              {state.segments.length === 0 && partials.length === 0 && <p className="empty">{live ? "Listening. Words show up here a few seconds after somebody talks." : "Nothing was transcribed in this session."}</p>}
               {state.segments.map((s) => {
                 const who = channelLabel(s.channel);
                 return (

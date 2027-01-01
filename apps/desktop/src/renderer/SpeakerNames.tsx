@@ -82,7 +82,7 @@ export function SpeakerNames({ sessionId, speakers, segments, keySet, onPlay, on
           {named === numbers.length ? <span className="badge ok">Everybody has a name</span> : <span className="muted">{named} of {numbers.length} named</span>}
         </div>
         <p className="muted small">{onPlay ? "Press play to hear somebody, then type the name." : "Type a name for each voice."} Every line, the summary and the export use it.</p>
-        {error && <p role="alert" className="notice warn">{error}</p>}
+        {error && <p role="alert" className="notice err">{error}</p>}
         <ul className="names" aria-labelledby="who-h">
           {numbers.map((n) => {
             const suggestion = suggestions?.find((s) => s.speaker === n);

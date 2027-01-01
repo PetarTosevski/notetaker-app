@@ -1,14 +1,17 @@
 import type { Session, SettingsView } from "@notetaker/protocol";
 import { useEffect, useState } from "react";
+import { Skeleton } from "./icons.js";
 import { countByProfile, durationMs, filterSessions, formatDuration, listSessions, statusLabel } from "./sessions.js";
 
 interface Props {
   settings: SettingsView | undefined;
   onOpen: (id: string) => void;
+  /** Go to the New session page; absent while a recording is on. */
+  onNew?: (() => void) | undefined;
 }
 
 /** Stored sessions, newest first, filterable by profile and title. */
-export function HistoryPage({ settings, onOpen }: Props) {
+export function HistoryPage({ settings, onOpen, onNew }: Props) {
   const [sessions, setSessions] = useState<Session[]>();
   const [message, setMessage] = useState<string>();
   const [query, setQuery] = useState("");
@@ -42,12 +45,42 @@ export function HistoryPage({ settings, onOpen }: Props) {
           ))}
         </div>
         {message && (
-          <p role="alert" className="notice warn">
-            {message}
-          </p>
+          <div role="alert" className="notice err">
+            {message} Your sessions are still on this laptop.
+          </div>
         )}
-        {sessions === undefined && !message && <p className="muted">Loading…</p>}
-        {sessions !== undefined && shown.length === 0 && <p className="muted">{all.length === 0 ? "No sessions yet." : "No sessions match."}</p>}
+        {sessions === undefined && !message && (
+          <div className="state" aria-busy>
+            <Skeleton lines={5} />
+            <p role="status" className="small">
+              Reading your sessions.
+            </p>
+          </div>
+        )}
+        {sessions !== undefined && all.length === 0 && (
+          <section className="state" aria-labelledby="no-sessions">
+            <h2 id="no-sessions">No sessions yet</h2>
+            <p>Everything you record or import shows up here, newest first.</p>
+            {onNew && (
+              <button className="primary" onClick={onNew}>
+                New session
+              </button>
+            )}
+          </section>
+        )}
+        {all.length > 0 && shown.length === 0 && (
+          <section className="state" aria-label="Nothing matches">
+            <p>{query.trim() ? `No title has “${query.trim()}” in it.` : "No sessions with this profile."}</p>
+            <button
+              onClick={() => {
+                setQuery("");
+                setProfile("all");
+              }}
+            >
+              {query.trim() ? "Clear the search" : "Show all sessions"}
+            </button>
+          </section>
+        )}
         {shown.length > 0 && (
           <div className="table-scroll">
             <table className="sessions">
@@ -88,7 +121,7 @@ export function HistoryPage({ settings, onOpen }: Props) {
             </table>
           </div>
         )}
-        {sessions !== undefined && (
+        {all.length > 0 && (
           <p className="muted small">
             {all.length} {all.length === 1 ? "session" : "sessions"}, kept on this laptop.
           </p>

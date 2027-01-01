@@ -15,12 +15,14 @@ interface Props {
 export function ImportPanel({ title, profile, languages, onImported }: Props) {
   const file = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<number>();
+  const [name, setName] = useState("");
   const [error, setError] = useState<string>();
   const abort = useRef<AbortController>(undefined);
 
   async function run(chosen: File) {
     setError(undefined);
     setProgress(0);
+    setName(chosen.name);
     abort.current = new AbortController();
     const name = chosen.name.replace(/\.[^.]+$/, "");
     const r = await importFile(chosen, { title: (title.trim() || name).slice(0, 200), profile, languages: parseLanguages(languages) }, setProgress, abort.current.signal);
@@ -40,9 +42,13 @@ export function ImportPanel({ title, profile, languages, onImported }: Props) {
           </button>
         </>
       ) : (
-        <div className="progress-row">
-          <progress max={1} value={progress} aria-label="Import progress" />
-          <span className="mono small">{Math.floor(progress * 100)}%</span>
+        <div className="stack working">
+          <strong>{name}</strong>
+          <div className="progress-row">
+            <progress max={1} value={progress} aria-label="Import progress" />
+            <span className="percent">{Math.floor(progress * 100)}%</span>
+          </div>
+          <p className="muted small">Copying the sound into Notetaker. The file itself is not changed.</p>
           <button type="button" onClick={() => abort.current?.abort()}>
             Cancel
           </button>
@@ -60,7 +66,7 @@ export function ImportPanel({ title, profile, languages, onImported }: Props) {
           if (chosen) void run(chosen);
         }}
       />
-      {error && <p role="alert" className="warn small">{error}</p>}
+      {error && <p role="alert" className="notice err">{error}</p>}
     </section>
   );
 }

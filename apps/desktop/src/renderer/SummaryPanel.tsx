@@ -50,7 +50,7 @@ export function SummaryPanel({ sessionId, written, keySet, onDone }: Props) {
   const problem = error ?? (status?.lastError !== undefined ? errorCopy(status.lastError) : undefined);
   return (
     <div className="stack">
-      {problem && <p role="alert" className="notice warn">{problem}</p>}
+      {problem && <p role="alert" className="notice err">{problem}</p>}
       <p className="muted small">{written?.model !== undefined ? `Written by ${written.model}. ` : ""}The transcript text goes to Claude, never the audio. Name the speakers first: the summary uses their names.</p>
       <div className="buttons">
         <button className={written ? undefined : "primary"} onClick={() => void send({ type: "summary.start", sessionId })}>

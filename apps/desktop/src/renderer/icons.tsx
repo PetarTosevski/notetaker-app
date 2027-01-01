@@ -22,6 +22,17 @@ export function StepMark({ state }: { state: "done" | "current" | "later" }) {
   );
 }
 
+/** Grey lines where content is still being read. */
+export function Skeleton({ lines = 3 }: { lines?: number }) {
+  return (
+    <div className="skeleton" aria-hidden>
+      {Array.from({ length: lines }, (_, i) => (
+        <span key={i} />
+      ))}
+    </div>
+  );
+}
+
 export function PlayIcon({ size = 18 }: { size?: number }) {
   return (
     <svg width={size} height={(size * 10) / 9} viewBox="0 0 18 20" aria-hidden="true">

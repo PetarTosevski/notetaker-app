@@ -2,6 +2,7 @@ import type { DeliveryView, SettingsView, WhisperStatus } from "@notetaker/proto
 import { useEffect, useRef, useState } from "react";
 import { connectErrorCopy, keyErrorCopy } from "./errors.js";
 import { SHORTCUTS } from "../shared/shortcuts.js";
+import { Skeleton } from "./icons.js";
 import { WhisperPanel } from "./WhisperPanel.js";
 
 interface Props {
@@ -38,14 +39,17 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [replacing, setReplacing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ section: string; text: string }>();
+  const [message, setMessage] = useState<{ section: string; text: string; failed?: boolean }>();
+  /** The section a change is on its way for. */
+  const [sending, setSending] = useState<string>();
 
   async function run(section: string, command: object, done = "") {
     setBusy(true);
+    setSending(section);
     setMessage(undefined);
     try {
       const result = await window.notetaker.settings(command);
-      if (!result.ok) return setMessage({ section, text: section === "send" ? connectErrorCopy(result.code) : keyErrorCopy(result.code) });
+      if (!result.ok) return setMessage({ section, failed: true, text: section === "send" ? connectErrorCopy(result.code) : keyErrorCopy(result.code) });
       onChange(result.settings);
       setKey("");
       setSonioxKey("");
@@ -55,14 +59,22 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
       if (done) setMessage({ section, text: done });
     } finally {
       setBusy(false);
+      setSending(undefined);
     }
   }
   const note = (section: string) =>
-    message?.section === section && (
-      <p role="status" className="muted small">
+    message?.section === section &&
+    (message.failed ? (
+      <p role="alert" className="notice err">
         {message.text}
       </p>
-    );
+    ) : (
+      <p role="status" className="notice ok">
+        {message.text}
+      </p>
+    ));
+  const failed = (section: string) => (message?.section === section && message.failed ? true : undefined);
+  const noSecrets = settings?.secretsAvailable === false;
 
   const keySet = settings?.claudeKeySet ?? false;
   const sonioxSet = settings?.sonioxKeySet ?? false;
@@ -105,7 +117,7 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
               <h2 id="h-keys">Keys</h2>
               <p className="muted">You pay Soniox and Anthropic directly, with your own keys. They are encrypted on this laptop, only sent to the service they belong to, and never shown again.</p>
             </div>
-            {settings && !settings.secretsAvailable && <p className="notice warn">This computer can't store secrets securely, so a key can't be saved.</p>}
+            {noSecrets && <p className="notice warn">This computer can't store secrets securely, so a key can't be saved. Recording and transcribing on this laptop still work.</p>}
 
             <div className="set-row">
               <div className="grow">
@@ -130,8 +142,8 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
                     void run("key", { type: "settings.setClaudeKey", key }, "Saved. Notes start with the next session.");
                   }}
                 >
-                  <input type="password" aria-label="Claude API key" placeholder="sk-ant-…" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
-                  <button className="primary" disabled={busy || key.trim() === ""} type="submit">
+                  <input type="password" aria-label="Claude API key" placeholder="sk-ant-…" autoComplete="off" disabled={noSecrets} aria-invalid={failed("key")} value={key} onChange={(e) => setKey(e.target.value)} />
+                  <button className="primary" disabled={busy || noSecrets || key.trim() === ""} type="submit">
                     Save key
                   </button>
                   {replacing && (
@@ -169,9 +181,9 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
                     void run("soniox", { type: "settings.setSonioxKey", key: sonioxKey }, "Saved. Choose Soniox when you transcribe a recording.");
                   }}
                 >
-                  <input type="password" aria-label="Soniox API key" autoComplete="off" value={sonioxKey} onChange={(e) => setSonioxKey(e.target.value)} />
-                  <button className="primary" disabled={busy || settings?.secretsAvailable === false || sonioxKey.trim() === ""} type="submit">
-                    Save key
+                  <input type="password" aria-label="Soniox API key" autoComplete="off" disabled={noSecrets} aria-invalid={failed("soniox")} value={sonioxKey} onChange={(e) => setSonioxKey(e.target.value)} />
+                  <button className="primary" disabled={busy || noSecrets || sonioxKey.trim() === ""} type="submit">
+                    {sending === "soniox" ? "Checking…" : "Save key"}
                   </button>
                   {replacingSoniox && (
                     <button type="button" onClick={() => setReplacingSoniox(false)}>
@@ -179,6 +191,11 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
                     </button>
                   )}
                 </form>
+              )}
+              {sending === "soniox" && sonioxKey !== "" && (
+                <p role="status" className="muted small">
+                  Asking Soniox if the key works.
+                </p>
               )}
               {note("soniox")}
             </div>
@@ -189,7 +206,16 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
               <h2 id="h-speech">Speech on this laptop</h2>
               <p className="muted">For transcripts without uploading anything.</p>
             </div>
-            {whisper ? <WhisperPanel status={whisper} onStatus={onWhisper} /> : <p className="muted">Loading…</p>}
+            {whisper ? (
+              <WhisperPanel status={whisper} onStatus={onWhisper} />
+            ) : (
+              <div className="stack" aria-busy>
+                <Skeleton />
+                <p role="status" className="muted small">
+                  Looking for speech models on this laptop.
+                </p>
+              </div>
+            )}
           </section>
 
           {sections.some((s) => s.id === "send") && (
@@ -231,6 +257,7 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
                       <input
                         type="password"
                         aria-label={`${a.title} connection code`}
+                        aria-invalid={failed("send")}
                         placeholder={`${a.title} connection code`}
                         autoComplete="off"
                         value={codes[a.id] ?? ""}
@@ -428,7 +455,7 @@ function PairingCode({ code, expiresAt }: { code: string; expiresAt: number }) {
           Type <strong className="code">{code}</strong> in that app. Valid for {left} seconds.
         </>
       ) : (
-        "The code expired. Press Pair an app for a new one."
+        "The pairing code expired before it was used. Press New code for another one."
       )}
     </p>
   );

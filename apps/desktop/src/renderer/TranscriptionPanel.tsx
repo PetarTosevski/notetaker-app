@@ -56,12 +56,12 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
     if (status.state === "done" && !asked) {
       return (
         <div className="tool">
-          {problem && <p role="alert" className="notice warn">{problem}</p>}
+          {problem && <p role="alert" className="notice err">{problem}</p>}
           <button onClick={() => setAsked(true)}>Transcribe again…</button>
         </div>
       );
     }
-  } else if (!status || status.state === "none" || status.state === "done") return error ? <p role="alert" className="notice warn">{error}</p> : <p className="muted">Nothing was transcribed.</p>;
+  } else if (!status || status.state === "none" || status.state === "done") return error ? <p role="alert" className="notice err">{error}</p> : <p className="muted">Nothing was transcribed.</p>;
 
   const percent = Math.floor(status.progress * 100);
   // While it runs only the name is known; "soniox" is the one that uploads.
@@ -129,7 +129,7 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
         void send({ type: "transcription.start", sessionId, languages: parseLanguages(text), glossary, again, ...(chosen && { engine: chosen.id }) });
       }}
     >
-      {problem && <p role="alert" className="notice warn">{problem}</p>}
+      {problem && <p role="alert" className="notice err">{problem}</p>}
       {again ? (
         <p>
           Makes a new transcript of the same recording. The one below stays until the new one is finished, and is kept on this laptop after that. Speakers and their names stay too; the summary has to be
@@ -179,7 +179,7 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
         </div>
       </div>
       {tooLong && (
-        <p role="alert" className="notice warn">
+        <p role="alert" className="notice err">
           The list is too long. Keep it under {GLOSSARY_MAX_CHARS} characters, with the words it gets wrong most.
         </p>
       )}

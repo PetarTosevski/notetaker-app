@@ -1,6 +1,7 @@
 import type { Session, SettingsView } from "@notetaker/protocol";
 import { useEffect, useState } from "react";
 import { ImportPanel } from "./ImportPanel.js";
+import { Skeleton } from "./icons.js";
 import { keysFor } from "../shared/shortcuts.js";
 import { durationMs, formatDuration, listSessions } from "./sessions.js";
 
@@ -27,6 +28,7 @@ interface Props {
   whisperReady: boolean;
   onOpenSession: (id: string) => void;
   onShowHistory: () => void;
+  onOpenSettings: () => void;
 }
 
 const PROFILE_HINTS: Record<string, string> = {
@@ -54,7 +56,7 @@ const WAYS = [
 ];
 
 /** The new-session form, with where the data goes beside it. */
-export function StartPage({ form, onChange, onStart, busy, settings, whisperReady, onOpenSession, onShowHistory }: Props) {
+export function StartPage({ form, onChange, onStart, busy, settings, whisperReady, onOpenSession, onShowHistory, onOpenSettings }: Props) {
   const [recent, setRecent] = useState<Session[]>();
   const sonioxReady = settings?.sonioxKeySet ?? false;
   const chosen = !form.liveTranscript ? "none" : form.liveEngine === "soniox" ? "soniox" : "local";
@@ -218,13 +220,39 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
             </dl>
           </section>
           <ImportPanel title={form.title} profile={form.profile} languages={form.languages} onImported={onOpenSession} />
-          <section className="panel">
-            <h2>Recent</h2>
-            {recent === undefined ? (
-              <p className="muted small">Loading…</p>
-            ) : recent.length === 0 ? (
-              <p className="muted small">No sessions yet.</p>
-            ) : (
+          {settings === undefined || recent === undefined ? (
+            <section className="panel stack" aria-busy>
+              <Skeleton lines={5} />
+              <p role="status" className="muted small">
+                {settings === undefined ? "Reading your settings. You can already press Start." : "Reading your sessions."}
+              </p>
+            </section>
+          ) : recent.length === 0 ? (
+            <section className="panel first-run" aria-labelledby="first-run">
+              <h2 id="first-run">Record your first session</h2>
+              <p className="muted">You can record right away. For a live transcript, notes and summaries, add your keys when you want them.</p>
+              {[
+                { name: "Soniox", use: "For transcripts", set: settings.sonioxKeySet },
+                { name: "Claude", use: "For notes and summaries", set: settings.claudeKeySet },
+              ].map((k) => (
+                <div key={k.name} className="set-row">
+                  <div className="grow">
+                    <strong>{k.name} key</strong>
+                    <p className="muted small">{k.use}</p>
+                  </div>
+                  {k.set ? (
+                    <span className="badge ok">Key saved</span>
+                  ) : (
+                    <button type="button" aria-label={`Add a ${k.name} key`} onClick={onOpenSettings}>
+                      Add
+                    </button>
+                  )}
+                </div>
+              ))}
+            </section>
+          ) : (
+            <section className="panel">
+              <h2>Recent</h2>
               <ul className="recent">
                 {recent.map((s) => {
                   const ms = durationMs(s);
@@ -241,11 +269,11 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
                   );
                 })}
               </ul>
-            )}
-            <button type="button" className="link" onClick={onShowHistory}>
-              All sessions
-            </button>
-          </section>
+              <button type="button" className="link" onClick={onShowHistory}>
+                All sessions
+              </button>
+            </section>
+          )}
         </aside>
       </div>
     </div>

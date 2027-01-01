@@ -63,7 +63,7 @@ export function SpeakersPanel({ sessionId, speakers, onDone, names }: Props) {
         }}
       >
         <h2 id="speakers-h">{done ? "Wrong number of people?" : "Who spoke when?"}</h2>
-        {problem && <p role="alert" className="notice warn">{problem}</p>}
+        {problem && <p role="alert" className="notice err">{problem}</p>}
         {!done && <p className="muted">Notetaker listens to the recording on this laptop and tells the voices apart. Say how many people talked if you know.</p>}
         <div className="field">
           <label htmlFor="people-talking">People talking</label>

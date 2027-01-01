@@ -53,7 +53,7 @@ export function SharePanel({ sessionId, sentLive, targets, hasTranscript, hasSum
         </>
       )}
       {sent && <p role="status">On its way to {sent}. Settings shows whether it arrived.</p>}
-      {error && <p role="alert" className="notice warn">{error}</p>}
+      {error && <p role="alert" className="notice err">{error}</p>}
     </section>
   );
 }

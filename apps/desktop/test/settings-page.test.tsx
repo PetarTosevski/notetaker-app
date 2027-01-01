@@ -79,9 +79,47 @@ describe("the Settings page", () => {
     expect(sent.at(-1)).toEqual({ type: "settings.setSonioxKey", key: "abc" });
   });
 
-  it("says a key can't be saved when the computer can't keep secrets", () => {
+  it("can't take a key when the computer can't keep secrets, and says why", () => {
     open(view({ secretsAvailable: false, claudeKeySet: false }));
-    expect(section("Keys").getByText(/can't store secrets securely/)).toBeTruthy();
+    const keys = section("Keys");
+    expect(keys.getByText(/can't store secrets securely.*still work/)).toBeTruthy();
+    expect(keys.getByLabelText<HTMLInputElement>("Claude API key").disabled).toBe(true);
+    expect(keys.getByLabelText<HTMLInputElement>("Soniox API key").disabled).toBe(true);
+  });
+
+  it("says it is asking Soniox about a key, and marks the field when the key is refused", async () => {
+    let answer: (r: { ok: false; code: "STT_KEY_INVALID"; message: string }) => void = () => undefined;
+    window.notetaker = stubBridge({ settings: () => new Promise((resolve) => (answer = resolve)) });
+    render(<SettingsPage settings={view()} onChange={() => undefined} whisper={whisper} onWhisper={() => undefined} />);
+    const keys = section("Keys");
+    fireEvent.change(keys.getByLabelText("Soniox API key"), { target: { value: "abc" } });
+    fireEvent.click(keys.getByRole("button", { name: "Save key" }));
+    expect(keys.getByRole("status").textContent).toBe("Asking Soniox if the key works.");
+    expect(keys.getByRole<HTMLButtonElement>("button", { name: "Checking…" }).disabled).toBe(true);
+
+    answer({ ok: false, code: "STT_KEY_INVALID", message: "" });
+    expect((await keys.findByRole("alert")).textContent).not.toBe("");
+    expect(keys.getByLabelText("Soniox API key").getAttribute("aria-invalid")).toBe("true");
+    expect(keys.queryByRole("status")).toBeNull();
+    // The other key's field is not blamed.
+    expect(keys.queryByLabelText("Claude API key")).toBeNull();
+  });
+
+  it("shows the download of a speech model as work in progress that can be cancelled", () => {
+    const sent: unknown[] = [];
+    window.notetaker = stubBridge({ whisper: async (c) => (sent.push(c), { ok: true, status: whisper }) });
+    render(<SettingsPage settings={view()} onChange={() => undefined} whisper={{ ...whisper, installing: { phase: "model", receivedBytes: 310_000_000, totalBytes: 574_000_000 } }} onWhisper={() => undefined} />);
+    const speech = section("Speech on this laptop");
+    expect(speech.getByRole<HTMLProgressElement>("progressbar", { name: "Download progress" }).value).toBe(54);
+    expect(speech.getByText("310 of 574 MB. If it stops, it continues from there.")).toBeTruthy();
+    fireEvent.click(speech.getByRole("button", { name: "Cancel" }));
+    expect(sent).toEqual([{ type: "whisper.cancel" }]);
+  });
+
+  it("says it is looking for speech models until it knows", () => {
+    window.notetaker = stubBridge();
+    render(<SettingsPage settings={view()} onChange={() => undefined} whisper={undefined} onWhisper={() => undefined} />);
+    expect(section("Speech on this laptop").getByRole("status").textContent).toBe("Looking for speech models on this laptop.");
   });
 
   it("shows what was not delivered with the app it was for, and sends it again", () => {

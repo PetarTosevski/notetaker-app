@@ -51,7 +51,7 @@ export function RepairPanel({ sessionId, keySet, onDone }: Props) {
   return (
     <div className="tool">
       {problem && (
-        <p role="alert" className="notice warn">
+        <p role="alert" className="notice err">
           {problem}
         </p>
       )}
