@@ -4,7 +4,9 @@
   "workspaces": {
     "apps/desktop": {
       // Loaded by URL at run time (audioWorklet.addModule).
-      "entry": ["src/renderer/public/capture-worklet.js"]
+      "entry": ["src/renderer/public/capture-worklet.js"],
+      // The font files, named only in url() in src/renderer/fonts.css.
+      "ignoreDependencies": ["@fontsource/ibm-plex-mono", "@fontsource/ibm-plex-sans", "@fontsource/literata"]
     },
     "packages/core": {
       // Only the contract suites (./testing) use it, so it is an optional peer.
