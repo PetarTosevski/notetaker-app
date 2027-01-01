@@ -42,3 +42,12 @@ export function lineAt<L extends { channel: Channel; startMs: number }>(lines: r
   }
   return found;
 }
+
+/** How far the recording reaches on the session's timeline: the end of its
+ *  last part, or the session's own length when the parts don't say. */
+export function recordedMs(session: Pick<Session, "startedAt" | "createdAt" | "endedAt">, parts: readonly RecordingPart[]): number {
+  const start = session.startedAt ?? session.createdAt;
+  const ends = parts.filter((p) => p.status === "ready" && p.durationMs !== undefined).map((p) => p.startedAt - start + (p.durationMs ?? 0));
+  if (ends.length > 0) return Math.max(0, ...ends);
+  return session.endedAt !== undefined ? Math.max(0, session.endedAt - start) : 0;
+}

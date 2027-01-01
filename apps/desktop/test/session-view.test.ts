@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chaptersOf, chapterTalkers, sessionSteps, talkers, wordsChanged, type StepsInput } from "../src/renderer/session-view.js";
+import { besideSummary, chaptersOf, chapterTalkers, currentStep, sessionSteps, talkers, voiceTalk, wordsChanged, type StepsInput } from "../src/renderer/session-view.js";
 
 const line = (seq: number, seconds: number) => ({ seq, startMs: seq * 10_000, endMs: seq * 10_000 + seconds * 1000 });
 // Six lines: Ана 30 s, speaker 2 15 s, speaker 3 1 s, one line without a speaker.
@@ -76,6 +76,41 @@ describe("sessionSteps", () => {
 
   it("says where a stopped step is", () => {
     expect(sessionSteps({ ...nothing, transcription: { state: "partial", progress: 0.5 } })[0]).toMatchObject({ state: "todo", note: "Stopped at 50%" });
+  });
+});
+
+describe("currentStep", () => {
+  const nothing: StepsInput = { lines: 0, people: undefined, named: 0, hasSummary: false, keySet: true, transcription: undefined, speakers: undefined, summary: undefined };
+
+  it("is the step that runs, else the first that can be started", () => {
+    const found = { lines: 12, people: 3, named: 1, speakers: { state: "done" as const, progress: 1 } };
+    expect(currentStep(sessionSteps({ ...nothing, ...found }))).toBe("names");
+    expect(currentStep(sessionSteps({ ...nothing, ...found, summary: { state: "running", progress: 0.2 } }))).toBe("summary");
+    expect(currentStep(sessionSteps(nothing))).toBeUndefined();
+  });
+});
+
+describe("besideSummary", () => {
+  const sections = [
+    { key: "topics", items: ["a"] },
+    { key: "action-items", items: ["b"] },
+    { key: "threads", items: [] },
+  ];
+
+  it("picks the profile's list when it has items", () => {
+    expect(besideSummary("meeting", sections)?.key).toBe("action-items");
+    expect(besideSummary("ttrpg-session", sections)).toBeUndefined();
+    expect(besideSummary("something-else", sections)).toBeUndefined();
+  });
+});
+
+describe("voiceTalk", () => {
+  it("adds up each speaker's talk and keeps their longest turn", () => {
+    const turn = (speaker: number, startMs: number, endMs: number) => ({ speaker, startMs, endMs });
+    const found = voiceTalk([turn(1, 0, 4_000), turn(2, 4_000, 5_000), turn(1, 5_000, 15_000), turn(1, 20_000, 22_000)]);
+    expect(found.get(1)).toEqual({ ms: 16_000, longest: turn(1, 5_000, 15_000) });
+    expect(found.get(2)?.ms).toBe(1_000);
+    expect(found.get(3)).toBeUndefined();
   });
 });
 

@@ -42,7 +42,7 @@ export function TrimPanel({ sessionId, startedAt, onPlay, onChosen }: Props) {
   }
 
   if (!options) {
-    if (error) return <p role="alert" className="warn">{error}</p>;
+    if (error) return <p role="alert" className="notice warn">{error}</p>;
     return (
       <div className="progress-row">
         <progress aria-label="Listening for dead time" />
@@ -54,8 +54,9 @@ export function TrimPanel({ sessionId, startedAt, onPlay, onChosen }: Props) {
   if (options.length === 1 && !custom) return null;
 
   return (
-    <fieldset className="trim-options">
+    <fieldset className="field trim-options">
       <legend>How much should be transcribed?</legend>
+      <div className="cards stack">
       {options.map((o, i) => (
         <label key={i} className={`card ${!custom && same(o.trim, trim) ? "selected" : ""}`}>
           <input type="radio" name="trim" checked={!custom && same(o.trim, trim)} onChange={() => void choose(o.trim)} />
@@ -79,10 +80,12 @@ export function TrimPanel({ sessionId, startedAt, onPlay, onChosen }: Props) {
         <input type="radio" name="trim" checked={custom} onChange={() => setCustom(true)} />
         <span>
           <strong>Another time</strong>
+          {!custom && <span className="muted small">Choose the start and the end yourself.</span>}
           {custom && <CustomTrim startedAt={startedAt} trim={trim} onSave={(t) => void choose(t)} />}
         </span>
       </label>
-      {error && <p role="alert" className="warn">{error}</p>}
+      </div>
+      {error && <p role="alert" className="notice warn">{error}</p>}
     </fieldset>
   );
 }

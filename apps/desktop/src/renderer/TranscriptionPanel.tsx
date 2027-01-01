@@ -1,5 +1,5 @@
 import { Glossary, GLOSSARY_MAX_CHARS, type TranscriptionStatus } from "@notetaker/protocol";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { errorCopy } from "./errors.js";
 import { formatDuration } from "./sessions.js";
 import { TrimPanel } from "./TrimPanel.js";
@@ -28,6 +28,7 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
   /** Audio in the chosen stretch, once known. */
   const [chosenMs, setChosenMs] = useState<number>();
   const [error, setError] = useState<string>();
+  const fieldId = useId();
 
   useEffect(() => {
     const off = window.notetaker.onTranscription((s) => {
@@ -54,15 +55,13 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
     if (!status || status.state === "none") return null;
     if (status.state === "done" && !asked) {
       return (
-        <div className="transcription">
-          {problem && <p role="alert" className="warn">{problem}</p>}
-          <div className="buttons">
-            <button onClick={() => setAsked(true)}>Transcribe again…</button>
-          </div>
+        <div className="tool">
+          {problem && <p role="alert" className="notice warn">{problem}</p>}
+          <button onClick={() => setAsked(true)}>Transcribe again…</button>
         </div>
       );
     }
-  } else if (!status || status.state === "none" || status.state === "done") return error ? <p role="alert">{error}</p> : <p className="muted">Nothing was transcribed.</p>;
+  } else if (!status || status.state === "none" || status.state === "done") return error ? <p role="alert" className="notice warn">{error}</p> : <p className="muted">Nothing was transcribed.</p>;
 
   const percent = Math.floor(status.progress * 100);
   // While it runs only the name is known; "soniox" is the one that uploads.
@@ -87,13 +86,13 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
               ? "Uploading and waiting for the first result."
               : "Working. The first result takes a minute or two.";
     return (
-      <div className="transcription">
-        <div className="progress-row">
-          {status.phase === "transcribe" ? <progress max={1} value={status.progress} aria-label="Transcription progress" /> : <progress aria-label="Preparing" />}
-          {status.phase === "transcribe" && <span className="mono small">{fine}%</span>}
-          <button onClick={() => void send({ type: "transcription.stop", sessionId })}>Stop</button>
+      <section className="panel progress-panel" aria-labelledby="transcribing-h">
+        <div className="progress-head">
+          <h2 id="transcribing-h">{cloud ? "Soniox is transcribing" : "This laptop is transcribing"}</h2>
+          {status.phase === "transcribe" && <span className="mono big-number">{fine}%</span>}
         </div>
-        <p role="status">
+        {status.phase === "transcribe" ? <progress max={1} value={status.progress} aria-label="Transcription progress" /> : <progress aria-label="Preparing" />}
+        <p role="status" className="lead">
           {status.doneMs !== undefined && status.totalMs !== undefined && (
             <>
               <strong>
@@ -105,8 +104,11 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
           {doing}
         </p>
         {status.inPieces && <p className="warn small">Soniox could not take the recording whole, so it goes in five-minute pieces. Speakers then have to be found on this laptop afterwards.</p>}
-        <p className="muted small">{cloud ? "Keep the laptop online and the lid open." : "Keep the laptop plugged in and the lid open."} You can stop and continue later.</p>
-      </div>
+        <div className="row">
+          <button onClick={() => void send({ type: "transcription.stop", sessionId })}>Stop</button>
+          <p className="muted small grow">{cloud ? "Keep the laptop online and the lid open." : "Keep the laptop plugged in and the lid open."} You can stop and continue later.</p>
+        </div>
+      </section>
     );
   }
 
@@ -121,13 +123,13 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
   const startsOver = status.state === "partial" && chosen !== undefined && chosen.id !== status.engine;
   return (
     <form
-      className="transcription"
+      className="setup-form"
       onSubmit={(e) => {
         e.preventDefault();
         void send({ type: "transcription.start", sessionId, languages: parseLanguages(text), glossary, again, ...(chosen && { engine: chosen.id }) });
       }}
     >
-      {problem && <p role="alert" className="warn">{problem}</p>}
+      {problem && <p role="alert" className="notice warn">{problem}</p>}
       {again ? (
         <p>
           Makes a new transcript of the same recording. The one below stays until the new one is finished, and is kept on this laptop after that. Speakers and their names stay too; the summary has to be
@@ -137,29 +139,54 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
         <TrimPanel sessionId={sessionId} startedAt={startedAt} onPlay={onPlay} onChosen={setChosenMs} />
       )}
       {engines.length > 1 && (
-        <fieldset className="engines">
-          <legend className="muted small">Transcribe with</legend>
-          {engines.map((e) => (
-            <label key={e.id} className={e.model === null ? "off" : undefined}>
-              <input type="radio" name={`engine-${sessionId}`} value={e.id} checked={chosen?.id === e.id} disabled={e.model === null} onChange={() => setPicked(e.id)} />
-              <span>
-                <strong>{e.title}</strong>{" "}
-                <span className="muted small">
-                  {e.model === null
-                    ? e.cloud
-                      ? "Add a Soniox API key in Settings to use it."
-                      : "No speech model is installed."
-                    : e.cloud
-                      ? "Fast. Uploads this recording's audio to Soniox; about $0.10 per hour."
-                      : "Private and free. Can take longer than the recording."}
+        <fieldset className="field">
+          <legend>Who should transcribe it?</legend>
+          <div className="cards">
+            {engines.map((e) => (
+              <label key={e.id} className={`card ${chosen?.id === e.id ? "selected" : ""} ${e.model === null ? "off" : ""}`}>
+                <input type="radio" name={`engine-${sessionId}`} value={e.id} checked={chosen?.id === e.id} disabled={e.model === null} onChange={() => setPicked(e.id)} />
+                <span>
+                  <strong>{e.title}</strong>
+                  <span className="muted small">
+                    {e.model === null
+                      ? e.cloud
+                        ? "Add a Soniox API key in Settings to use it."
+                        : "No speech model is installed."
+                      : e.cloud
+                        ? "Fast. Uploads this recording's audio to Soniox; about $0.10 per hour."
+                        : "Private and free. Can take longer than the recording."}
+                  </span>
                 </span>
-              </span>
-            </label>
-          ))}
+              </label>
+            ))}
+          </div>
         </fieldset>
       )}
-      <div className="transcribe-row">
-        <button type="submit" className="primary" disabled={tooLong || chosen?.model === null}>
+      <div className="field-row">
+        <div className="field">
+          <label htmlFor={`${fieldId}-lang`}>Languages</label>
+          <input id={`${fieldId}-lang`} className="mono short" value={text} placeholder="auto" aria-describedby={`${fieldId}-lang-hint`} onChange={(e) => setLanguages(e.target.value)} />
+          <span id={`${fieldId}-lang-hint`} className="muted small">
+            Main one first, for example mk. Changing it starts over.
+          </span>
+        </div>
+        <div className="field grow">
+          <label htmlFor={`${fieldId}-names`}>Names and unusual words</label>
+          <input id={`${fieldId}-names`} value={namesText} placeholder="People, places, terms" aria-invalid={tooLong} aria-describedby={`${fieldId}-names-hint`} onChange={(e) => setNames(e.target.value)} />
+          <span id={`${fieldId}-names-hint`} className="muted small">
+            Spelled the way you want them, with commas between.
+          </span>
+        </div>
+      </div>
+      {tooLong && (
+        <p role="alert" className="notice warn">
+          The list is too long. Keep it under {GLOSSARY_MAX_CHARS} characters, with the words it gets wrong most.
+        </p>
+      )}
+      {status.state === "partial" && <p className="muted small">Changed names count from here on; what is already transcribed stays.</p>}
+      {startsOver && <p className="warn small">What is transcribed so far was made the other way and will be done again.</p>}
+      <div className="start-row">
+        <button type="submit" className="primary big" disabled={tooLong || chosen?.model === null}>
           {status.state === "partial" && !startsOver ? `Continue transcribing (${percent}%)` : again ? "Transcribe again" : chosenMs === undefined ? "Transcribe" : `Transcribe ${formatDuration(chosenMs)}`}
         </button>
         {again && status.state === "done" && (
@@ -167,27 +194,12 @@ export function TranscriptionPanel({ sessionId, startedAt, onPlay, onDone, again
             Cancel
           </button>
         )}
-        <label>
-          <span className="muted small">Language</span>
-          <input className="mono" value={text} placeholder="auto" title="Main language first, for example mk. Changing it starts over." onChange={(e) => setLanguages(e.target.value)} />
-        </label>
-      </div>
-      <label className="glossary">
-        <span className="muted small">Names and unusual words, with commas between them</span>
-        <input value={namesText} placeholder="People, places, terms" aria-invalid={tooLong} onChange={(e) => setNames(e.target.value)} />
-      </label>
-      {tooLong && (
-        <p role="alert" className="warn">
-          The list is too long. Keep it under {GLOSSARY_MAX_CHARS} characters, with the words it gets wrong most.
+        <p className="muted small">
+          {elsewhere
+            ? "The recording is sent to Soniox whole and deleted there when its text is back. Soniox also tells the speakers apart, which replaces speakers and names found before. The transcript is stored on this laptop only."
+            : "Runs on this laptop, and can take longer than what it transcribes."}
         </p>
-      )}
-      {status.state === "partial" && <p className="muted small">Changed names count from here on; what is already transcribed stays.</p>}
-      {startsOver && <p className="warn small">What is transcribed so far was made the other way and will be done again.</p>}
-      <p className="muted small">
-        {elsewhere
-          ? "The recording is sent to Soniox whole and deleted there when its text is back. Soniox also tells the speakers apart, which replaces speakers and names found before. The transcript is stored on this laptop only."
-          : "Runs on this laptop, and can take longer than what it transcribes."}
-      </p>
+      </div>
     </form>
   );
 }

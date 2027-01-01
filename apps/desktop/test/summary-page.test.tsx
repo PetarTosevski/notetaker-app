@@ -59,19 +59,31 @@ describe("a session's page", () => {
     expect(screen.getByText("The party finds a silver key.")).toBeTruthy();
     expect(screen.getByText("Second paragraph.")).toBeTruthy();
 
-    fireEvent.click(tab(/Key points/));
-    expect(pane("pane-points").hidden).toBe(false);
+    fireEvent.click(tab(/Notes/));
+    expect(pane("pane-notes").hidden).toBe(false);
     expect(pane("pane-summary").hidden).toBe(true);
+    expect(within(pane("pane-notes")).getByRole("heading", { name: /Loot/ })).toBeTruthy();
 
     fireEvent.click(tab(/Transcript/));
     expect(tab(/Transcript/).getAttribute("aria-selected")).toBe("true");
     expect(shownLines()).toHaveLength(4);
   });
 
-  it("opens on the transcript when there is no summary yet, and has no key points tab", () => {
+  it("opens on the transcript when there is no summary yet, and says the notes come with it", () => {
     open({ summary: undefined });
     expect(tab(/Transcript/).getAttribute("aria-selected")).toBe("true");
-    expect(screen.queryByRole("tab", { name: /Key points|Notes/ })).toBeNull();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Summary", "Notes", "Transcript4", "Speakers", "Share"]);
+    fireEvent.click(tab(/Notes/));
+    expect(within(pane("pane-notes")).getByText(/No notes yet/)).toBeTruthy();
+  });
+
+  it("puts the list people look for first beside the summary", () => {
+    const threads = { key: "threads", title: "Open plot threads", items: [{ text: "Whose key is it?", sourceSegmentIds: ["seg_2"] }] };
+    open({ summary: { ...summary, sections: [...summary.sections, threads] } });
+    const beside = screen.getByRole("heading", { name: "Open plot threads", level: 2 }).closest("section")!;
+    expect(within(beside).getByText("Whose key is it?")).toBeTruthy();
+    fireEvent.click(within(beside).getByRole("button", { name: "Show in transcript at 00:20" }));
+    expect(tab(/Transcript/).getAttribute("aria-selected")).toBe("true");
   });
 
   it("keeps a chapter's details closed until it is opened", () => {
@@ -83,8 +95,9 @@ describe("a session's page", () => {
     chapter.open = true;
     fireEvent(chapter, new Event("toggle"));
     expect(within(chapter).getByText("The key was inside.")).toBeTruthy();
-    // No audio: nothing to play from.
-    expect(within(chapter).queryByRole("button", { name: "Play from here" })).toBeNull();
+    // No audio: the time is only a time, and there is no player.
+    expect(within(screen.getByRole("article", { name: "The chest" })).queryByRole("button", { name: /Play from/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Player" })).toBeNull();
   });
 
   it("shows one speaker's lines from a chip, and everyone again", () => {
@@ -104,13 +117,13 @@ describe("a session's page", () => {
   it("goes from a citation to the transcript, to everyone's lines, and plays the line", async () => {
     open({}, withAudio);
     // The recording's parts arrive after the first render.
-    await screen.findByRole("button", { name: "Play from the start" });
+    await screen.findByRole("group", { name: "Player" });
     fireEvent.click(tab(/Transcript/));
     fireEvent.click(within(screen.getByRole("list", { name: "Show one speaker" })).getByRole("button", { name: "Speaker 2" }));
     expect(shownLines()).toHaveLength(1);
 
-    fireEvent.click(tab(/Key points/));
-    fireEvent.click(within(pane("pane-points")).getByRole("button", { name: "Show in transcript at 00:20" }));
+    fireEvent.click(tab(/Notes/));
+    fireEvent.click(within(pane("pane-notes")).getByRole("button", { name: "Show in transcript at 00:20" }));
     expect(tab(/Transcript/).getAttribute("aria-selected")).toBe("true");
     expect(shownLines()).toHaveLength(4);
     // Half a second before the line, so its first word is heard.
@@ -119,22 +132,105 @@ describe("a session's page", () => {
 
   it("plays from a chapter's start when the session has audio", async () => {
     open({}, withAudio);
-    const chapter = screen.getByText("To the mire").closest("details")!;
-    fireEvent.click(await within(chapter).findByRole("button", { name: "Play from here" }));
+    const chapter = screen.getByRole("article", { name: "To the mire" });
+    fireEvent.click(await within(chapter).findByRole("button", { name: "Play from 00:30" }));
     expect(played).toEqual([29.5]);
-    expect(screen.getByRole("group", { name: "Recording" })).toBeTruthy();
+  });
+
+  it("has a player under every tab that plays from the start, pauses, and jumps", async () => {
+    const paused = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+    open({}, withAudio);
+    const bar = within(await screen.findByRole("group", { name: "Player" }));
+    expect(bar.getByText("/ 02:00")).toBeTruthy();
+    fireEvent.click(bar.getByRole("button", { name: "Play" }));
+    expect(played).toEqual([0]);
+
+    const audio = document.querySelector("audio")!;
+    fireEvent.play(audio);
+    Object.defineProperty(audio, "paused", { value: false, configurable: true });
+    fireEvent.click(bar.getByRole("button", { name: "Pause" }));
+    expect(paused).toHaveBeenCalledTimes(1);
+    fireEvent.pause(audio);
+    expect(bar.getByRole("button", { name: "Play" })).toBeTruthy();
+
+    fireEvent.change(bar.getByRole("slider", { name: "Position in the recording" }), { target: { value: "60000" } });
+    expect(played).toEqual([0, 59.5]);
+    fireEvent.click(tab(/Share/));
+    expect(screen.getByRole("group", { name: "Player" })).toBeTruthy();
   });
 
   it("lists the steps with what is done, and a bar for the one that runs", async () => {
     const running: TranscriptionStatus = { sessionId: "ses_1", state: "running", again: true, progress: 0.4, model: "m", languages: ["mk"] };
     open({}, { transcription: async () => ({ ok: true, status: running }) });
     const steps = within(screen.getByRole("list", { name: "Steps" }));
-    expect(await steps.findByRole("button", { name: "Transcript: running" })).toBeTruthy();
-    expect(steps.getByRole<HTMLProgressElement>("progressbar", { name: "Transcript progress" }).value).toBeCloseTo(0.4);
+    const step = await steps.findByRole("button", { name: "Transcript: running" });
+    // The step that runs is the one to look at, and says how far it is.
+    expect(step.closest("li")!.getAttribute("aria-current")).toBe("step");
+    expect(within(step.closest("li")!).getByText("40%")).toBeTruthy();
+    expect(steps.getByText("Recording").closest("li")!.textContent).toContain("2 min");
     expect(steps.getByRole("button", { name: "Speakers: done" })).toBeTruthy();
-    expect(steps.getByRole("button", { name: "Names: not done yet" })).toBeTruthy();
     expect(steps.getByText("1 of 2 named")).toBeTruthy();
     expect(steps.getByRole("button", { name: "Summary: done" })).toBeTruthy();
+
+    fireEvent.click(steps.getByRole("button", { name: "Names: not done yet" }));
+    expect(tab(/Speakers/).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("leaves the steps out once all of them are done", () => {
+    open({ speakers: { ...speakers, renames: [...speakers.renames, { speaker: 2, name: "Боро", at: 6 }] } });
+    expect(screen.queryByRole("list", { name: "Steps" })).toBeNull();
+    expect(screen.getByText("2 people")).toBeTruthy();
+  });
+
+  it("names the speakers on their own tab: hear one, type a name, see who is still missing", async () => {
+    const sent: unknown[] = [];
+    const done = { sessionId: "ses_1", state: "done" as const, progress: 1 };
+    open({}, { ...withAudio, speakers: async (c) => (sent.push(c), { ok: true, status: done }) });
+    fireEvent.click(tab(/Speakers/));
+    const who = within(pane("pane-speakers"));
+    expect(await who.findByText("1 of 2 named")).toBeTruthy();
+    expect(who.getByRole<HTMLInputElement>("textbox", { name: "Name of speaker 1" }).value).toBe("Ана");
+    expect(who.getByText("Named")).toBeTruthy();
+    expect(who.getByText("No name")).toBeTruthy();
+    // Grouping the voices again stands beside the names.
+    expect(who.getByRole("button", { name: "Group again" })).toBeTruthy();
+
+    // Speaker 1's longest turn starts the session.
+    fireEvent.click(await who.findByRole("button", { name: "Hear speaker 1" }));
+    expect(played).toEqual([0]);
+
+    fireEvent.change(who.getByRole("textbox", { name: "Name of speaker 2" }), { target: { value: "Боро" } });
+    fireEvent.click(who.getByRole("button", { name: "Save" }));
+    expect(sent.at(-1)).toEqual({ type: "speakers.rename", sessionId: "ses_1", speaker: 2, name: "Боро" });
+  });
+
+  it("offers to find the speakers before they are known", async () => {
+    const sent: unknown[] = [];
+    open({ speakers: undefined }, { speakers: async (c) => (sent.push(c), { ok: true, status: { sessionId: "ses_1", state: "ready", progress: 0 } }) });
+    fireEvent.click(tab(/Speakers/));
+    const who = within(pane("pane-speakers"));
+    fireEvent.change(await who.findByRole("spinbutton", { name: "People talking" }), { target: { value: "3" } });
+    fireEvent.click(who.getByRole("button", { name: "Find speakers" }));
+    expect(sent.at(-1)).toEqual({ type: "speakers.start", sessionId: "ses_1", expected: 3 });
+  });
+
+  it("saves copies and sends to a connected app from the Share tab", async () => {
+    const asked: unknown[] = [];
+    window.notetaker = stubBridge({
+      exportSession: async (c) => (asked.push(c), { ok: true, saved: true }),
+      share: async (c) => (asked.push(c), { ok: true }),
+    });
+    const settings = { claudeKeySet: false, profiles: [], integrations: [{ id: "dualityheart", title: "dualityheart", connectable: true, connectedTo: { name: "Witherwild" } }], deliveries: [] };
+    render(<SummaryPage state={state()} settings={settings as never} canRetry={false} onRetrySummary={() => undefined} onTranscribed={() => undefined} />);
+    fireEvent.click(tab(/Share/));
+    const share = within(pane("pane-share"));
+    fireEvent.click(share.getByRole("button", { name: "Save .md" }));
+    expect(await share.findByText("Markdown file saved.")).toBeTruthy();
+    expect(asked.at(-1)).toEqual({ sessionId: "ses_1", format: "markdown" });
+    fireEvent.click(share.getByRole("button", { name: /Send to dualityheart/ }));
+    expect(await share.findByText(/On its way to dualityheart/)).toBeTruthy();
+    expect(asked.at(-1)).toEqual({ type: "share.send", sessionId: "ses_1", integrationId: "dualityheart" });
+    expect(share.getByRole("heading", { name: "About this session" })).toBeTruthy();
   });
 
   it("shows the repaired text, marks lines with other words, and the text as heard on request", () => {

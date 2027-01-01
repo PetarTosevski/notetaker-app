@@ -64,6 +64,27 @@ export function chaptersOf<C extends Pick<Chapter, "firstSeq" | "lastSeq">>(spea
     .sort((a, b) => b.ms - a.ms);
 }
 
+/** The summary list that stands beside the summary itself: what people
+ *  look for first after a session of that kind. */
+const BESIDE: Readonly<Record<string, string>> = { meeting: "action-items", "ttrpg-session": "threads" };
+
+/** The list shown beside the summary, when the profile has one and it has items. */
+export function besideSummary<S extends { key: string; items: readonly unknown[] }>(profile: string, sections: readonly S[]): S | undefined {
+  const key = BESIDE[profile];
+  return sections.find((s) => s.key === key && s.items.length > 0);
+}
+
+/** How long each speaker talks, and their longest turn (to hear them by). */
+export function voiceTalk<T extends { speaker: number; startMs: number; endMs: number }>(turns: readonly T[]): Map<number, { ms: number; longest: T }> {
+  const found = new Map<number, { ms: number; longest: T }>();
+  for (const turn of turns) {
+    const ms = Math.max(0, turn.endMs - turn.startMs);
+    const t = found.get(turn.speaker);
+    found.set(turn.speaker, { ms: (t?.ms ?? 0) + ms, longest: t && t.longest.endMs - t.longest.startMs >= ms ? t.longest : turn });
+  }
+  return found;
+}
+
 // ------------------------------------------------------------------- steps
 
 export type StepKey = "transcript" | "speakers" | "names" | "summary";
@@ -130,6 +151,11 @@ export function sessionSteps(i: StepsInput): Step[] {
             ? { key: "summary", title: "Summary", state: "waiting", note: "Needs a Claude API key" }
             : { key: "summary", title: "Summary", state: "todo", note: "Not started" };
   return [transcript, speakers, names, summary];
+}
+
+/** The step to do now: the one that runs, else the first that can be started. */
+export function currentStep(steps: readonly Step[]): StepKey | undefined {
+  return (steps.find((s) => s.state === "running") ?? steps.find((s) => s.state === "todo"))?.key;
 }
 
 const words = (text: string) => text.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => w !== "");

@@ -29,29 +29,31 @@ export function SharePanel({ sessionId, sentLive, targets, hasTranscript, hasSum
   }
 
   return (
-    <section className="panel">
-      <h2>Share</h2>
-      {sentLive.length > 0 && <p className="muted small">Went to {sentLive.join(", ")} while it was recorded.</p>}
+    <section className="panel stack" aria-labelledby="send-h">
+      <h2 id="send-h">Send to an app</h2>
+      {sentLive.length > 0 && <p className="muted">Went to {sentLive.join(", ")} while it was recorded.</p>}
       {targets.length === 0 ? (
-        <p className="muted small">No app is connected. Connect one in Settings to send transcripts and summaries.</p>
+        <p className="muted">No app is connected. Connect one in Settings to send transcripts and summaries.</p>
       ) : !hasTranscript ? (
-        <p className="muted small">Once there is a transcript, you can send it to {targets.map((t) => t.title).join(", ")}.</p>
+        <p className="muted">Once there is a transcript, you can send it to {targets.map((t) => t.title).join(", ")}.</p>
       ) : (
-        <div className="transcription">
-          {targets.map((t) => (
-            <button key={t.id} disabled={busy} onClick={() => void send(t.id, t.title)}>
-              Send to {t.title}
-              {t.connectedTo && ` · ${t.connectedTo.name}`}
-            </button>
-          ))}
+        <>
+          <div className="buttons">
+            {targets.map((t) => (
+              <button key={t.id} className="to-app" disabled={busy} onClick={() => void send(t.id, t.title)}>
+                Send to {t.title}
+                {t.connectedTo && ` · ${t.connectedTo.name}`}
+              </button>
+            ))}
+          </div>
           <p className="muted small">
             Sends the transcript{hasSummary ? " and the summary" : " (no summary yet)"}, with the speakers' names, over the internet. Never the audio.
             {unnamed && " Name the speakers first: lines that were sent keep the names they had."}
           </p>
-        </div>
+        </>
       )}
-      {sent && <p role="status" className="small">On its way to {sent}. Settings shows whether it arrived.</p>}
-      {error && <p role="alert" className="warn small">{error}</p>}
+      {sent && <p role="status">On its way to {sent}. Settings shows whether it arrived.</p>}
+      {error && <p role="alert" className="notice warn">{error}</p>}
     </section>
   );
 }

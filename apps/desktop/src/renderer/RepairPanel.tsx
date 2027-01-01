@@ -33,30 +33,31 @@ export function RepairPanel({ sessionId, keySet, onDone }: Props) {
     else setError(errorCopy(r.code));
   }
 
-  if (!keySet) return <p className="muted small">Add a Claude API key in Settings to have mis-heard words corrected.</p>;
+  if (!keySet) return <p className="muted small tool">Add a Claude API key in Settings to have mis-heard words corrected.</p>;
   if (status?.state === "running") {
     return (
-      <div className="progress-row">
-        <progress max={1} value={status.progress} aria-label="Repair progress" />
-        <span className="mono small">{Math.floor(status.progress * 100)}%</span>
-        <button onClick={() => void send({ type: "repair.stop", sessionId })}>Stop</button>
+      <div className="tool">
+        <p role="status">Claude is repairing the transcript.</p>
+        <div className="progress-row">
+          <progress max={1} value={status.progress} aria-label="Repair progress" />
+          <span className="mono small">{Math.floor(status.progress * 100)}%</span>
+          <button onClick={() => void send({ type: "repair.stop", sessionId })}>Stop</button>
+        </div>
       </div>
     );
   }
   const problem = error ?? (status?.lastError !== undefined ? errorCopy(status.lastError) : undefined);
   const done = status?.state === "done" || status?.changed !== undefined;
   return (
-    <div className="transcription">
+    <div className="tool">
       {problem && (
-        <p role="alert" className="warn">
+        <p role="alert" className="notice warn">
           {problem}
         </p>
       )}
-      <div className="buttons">
-        <button className={done ? undefined : "primary"} onClick={() => void send({ type: "repair.start", sessionId })}>
-          {status?.state === "partial" ? `Continue repairing (${Math.floor(status.progress * 100)}% done)` : done ? "Repair again" : "Repair mis-heard words"}
-        </button>
-      </div>
+      <button onClick={() => void send({ type: "repair.start", sessionId })}>
+        {status?.state === "partial" ? `Continue repairing (${Math.floor(status.progress * 100)}% done)` : done ? "Repair again" : "Repair mis-heard words"}
+      </button>
       <p className="muted small">
         Claude reads the transcript and corrects words that were clearly mis-heard, spells names and English words right, and adds punctuation. It can get a word wrong: the text as it was heard is kept and can be shown at any time. The transcript text goes to Claude, never the audio.
       </p>

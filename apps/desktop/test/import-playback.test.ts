@@ -8,7 +8,7 @@ import { FileSessionStore } from "../src/main/file-session-store.js";
 import { ImportService } from "../src/main/import-service.js";
 import { serveRecording } from "../src/main/recording-protocol.js";
 import { RecordingStore } from "../src/main/recording-store.js";
-import { lineAt, nextPart, positionAt, sessionTime } from "../src/renderer/playback.js";
+import { lineAt, nextPart, positionAt, recordedMs, sessionTime } from "../src/renderer/playback.js";
 import { recordingUrl } from "../src/shared/bridge.js";
 import { liveWebm } from "./webm-fixture.js";
 
@@ -102,5 +102,11 @@ describe("playback positions", () => {
     const lines = [{ channel: "mic" as const, startMs: 0 }, { channel: "system" as const, startMs: 500 }, { channel: "mic" as const, startMs: 900 }];
     expect(lineAt(lines, "mic", 800)).toBe(lines[0]);
     expect(lineAt(lines, "mic", 1_000)).toBe(lines[2]);
+  });
+
+  it("knows how far the recording reaches, from its parts or else from the session", () => {
+    expect(recordedMs(session, parts)).toBe(200_000);
+    expect(recordedMs(session, [{ ...parts[0]!, status: "open" }])).toBe(0);
+    expect(recordedMs({ ...session, endedAt: 31_000 }, [])).toBe(30_000);
   });
 });

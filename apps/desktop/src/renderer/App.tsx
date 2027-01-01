@@ -388,7 +388,7 @@ export function App() {
             Settings
           </button>
         </nav>
-        {onSessionPage && (
+        {onSessionPage && !ended && (
           <>
             <span className={`session-title ${story ? "story" : ""}`}>{session.title}</span>
             {profileTitle && <span className={`badge ${story ? "gold" : ""}`}>{profileTitle}</span>}
@@ -566,16 +566,16 @@ export function App() {
         </div>
         </>
       )}
-      {onSessionPage && (
+      {onSessionPage && !ended && (
         <footer className="footer">
           <span className="local">Audio is saved on this laptop.</span>
-          {!ended && !recordOnly && (
+          {!recordOnly && (
             <>
               {session.sttEngine.startsWith("soniox") ? <span className="send">Soniox gets the audio as you speak.</span> : <span>Speech is turned into text on this laptop.</span>}
               {settings?.claudeKeySet && <span className="send">Claude gets the words for the notes.</span>}
             </>
           )}
-          <span className={sharedWith.length > 0 ? "send" : ""}>{sharedWith.length > 0 ? `${recordOnly || ended ? "Shared" : "Sending notes"} ${recordOnly || ended ? "with" : "to"} ${sharedWith.join(", ")}` : "No app receives this session"}</span>
+          <span className={sharedWith.length > 0 ? "send" : ""}>{sharedWith.length > 0 ? `${recordOnly ? "Shared with" : "Sending notes to"} ${sharedWith.join(", ")}` : "No app receives this session"}</span>
         </footer>
       )}
     </div>

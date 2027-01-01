@@ -21,7 +21,39 @@ function showSource(segmentId: string) {
   setTimeout(() => line?.classList.remove("flash"), 1200);
 }
 
-export function Sections({ sections, starts, onShowSource }: { sections: readonly NoteSection[]; starts: ReadonlyMap<string, number>; onShowSource: (segmentId: string) => void }) {
+type Cite = { starts: ReadonlyMap<string, number>; onShowSource: (segmentId: string) => void };
+
+/** Noted items, each with the moment of the transcript it rests on. */
+export function Items({ items, starts, onShowSource }: Cite & { items: NoteSection["items"] }) {
+  return (
+    <ul className="items">
+      {items.map((item, i) => {
+        const source = item.sourceSegmentIds[0];
+        const at = source === undefined ? undefined : starts.get(source);
+        return (
+          <li key={i}>
+            <span className="item">{item.text}</span>
+            {source !== undefined && at !== undefined && (
+              <button
+                className="at"
+                aria-label={`Show in transcript at ${formatOffset(at)}`}
+                onClick={() => {
+                  onShowSource(source);
+                  // After a tab switch the line has to be laid out first.
+                  requestAnimationFrame(() => showSource(source));
+                }}
+              >
+                {formatOffset(at)}
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function Sections({ sections, starts, onShowSource }: Cite & { sections: readonly NoteSection[] }) {
   const id = useId(); // several lists can be on one page
   const filled = sections.filter((s) => s.items.length > 0);
   if (filled.length === 0) return <p className="muted">Nothing noted yet.</p>;
@@ -35,30 +67,7 @@ export function Sections({ sections, starts, onShowSource }: { sections: readonl
               {s.items.length}
             </span>
           </h3>
-          <ul>
-            {s.items.map((item, i) => {
-              const source = item.sourceSegmentIds[0];
-              const at = source === undefined ? undefined : starts.get(source);
-              return (
-                <li key={i}>
-                  <span className="item">{item.text}</span>
-                  {source !== undefined && at !== undefined && (
-                    <button
-                      className="at"
-                      aria-label={`Show in transcript at ${formatOffset(at)}`}
-                      onClick={() => {
-                        onShowSource(source);
-                        // After a tab switch the line has to be laid out first.
-                        requestAnimationFrame(() => showSource(source));
-                      }}
-                    >
-                      {formatOffset(at)}
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          <Items items={s.items} starts={starts} onShowSource={onShowSource} />
         </section>
       ))}
     </>

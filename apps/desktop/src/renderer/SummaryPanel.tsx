@@ -37,24 +37,27 @@ export function SummaryPanel({ sessionId, written, keySet, onDone }: Props) {
   if (!keySet) return <p className="muted">Add a Claude API key in Settings to get a summary.</p>;
   if (status?.state === "running") {
     return (
-      <div className="progress-row">
-        <progress max={1} value={status.progress} aria-label="Summary progress" />
-        <span className="mono small">{Math.floor(status.progress * 100)}%</span>
-        <button onClick={() => void send({ type: "summary.stop", sessionId })}>Stop</button>
+      <div className="stack">
+        <p role="status">Claude is writing the summary.</p>
+        <div className="progress-row">
+          <progress max={1} value={status.progress} aria-label="Summary progress" />
+          <span className="mono small">{Math.floor(status.progress * 100)}%</span>
+          <button onClick={() => void send({ type: "summary.stop", sessionId })}>Stop</button>
+        </div>
       </div>
     );
   }
   const problem = error ?? (status?.lastError !== undefined ? errorCopy(status.lastError) : undefined);
   return (
-    <div className="transcription">
-      {problem && <p role="alert" className="warn">{problem}</p>}
+    <div className="stack">
+      {problem && <p role="alert" className="notice warn">{problem}</p>}
+      <p className="muted small">{written?.model !== undefined ? `Written by ${written.model}. ` : ""}The transcript text goes to Claude, never the audio. Name the speakers first: the summary uses their names.</p>
       <div className="buttons">
         <button className={written ? undefined : "primary"} onClick={() => void send({ type: "summary.start", sessionId })}>
           {written ? "Write it again" : "Write the summary"}
         </button>
         <button onClick={() => void send({ type: "summary.start", sessionId, quality: "best" })}>With Opus (costs about twice as much)</button>
       </div>
-      <p className="muted small">{written?.model !== undefined ? `Written by ${written.model}. ` : ""}The transcript text goes to Claude, never the audio. Name the speakers first: the summary uses their names.</p>
     </div>
   );
 }
