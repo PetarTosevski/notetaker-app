@@ -37,13 +37,14 @@ export function SummaryPanel({ sessionId, written, keySet, onDone }: Props) {
   if (!keySet) return <p className="muted">Add a Claude API key in Settings to get a summary.</p>;
   if (status?.state === "running") {
     return (
-      <div className="stack">
-        <p role="status">Claude is writing the summary.</p>
+      <div className="stack working">
+        <strong role="status">Claude is writing the summary</strong>
         <div className="progress-row">
           <progress max={1} value={status.progress} aria-label="Summary progress" />
-          <span className="mono small">{Math.floor(status.progress * 100)}%</span>
-          <button onClick={() => void send({ type: "summary.stop", sessionId })}>Stop</button>
+          <span className="percent">{Math.floor(status.progress * 100)}%</span>
         </div>
+        <p className="muted small">The transcript text goes to Claude, never the audio. The transcript itself stays as it is.</p>
+        <button onClick={() => void send({ type: "summary.stop", sessionId })}>Stop</button>
       </div>
     );
   }

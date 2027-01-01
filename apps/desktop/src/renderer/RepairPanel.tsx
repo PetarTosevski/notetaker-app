@@ -36,13 +36,14 @@ export function RepairPanel({ sessionId, keySet, onDone }: Props) {
   if (!keySet) return <p className="muted small tool">Add a Claude API key in Settings to have mis-heard words corrected.</p>;
   if (status?.state === "running") {
     return (
-      <div className="tool">
-        <p role="status">Claude is repairing the transcript.</p>
+      <div className="tool working">
+        <strong role="status">Claude is repairing words</strong>
         <div className="progress-row">
           <progress max={1} value={status.progress} aria-label="Repair progress" />
-          <span className="mono small">{Math.floor(status.progress * 100)}%</span>
-          <button onClick={() => void send({ type: "repair.stop", sessionId })}>Stop</button>
+          <span className="percent">{Math.floor(status.progress * 100)}%</span>
         </div>
+        <p className="muted small">The words as they were heard are kept. If you stop, it can continue from here later.</p>
+        <button onClick={() => void send({ type: "repair.stop", sessionId })}>Stop</button>
       </div>
     );
   }
