@@ -1,0 +1,151 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { SettingsView, WhisperStatus } from "@notetaker/protocol";
+import { SettingsPage } from "../src/renderer/SettingsPage.js";
+import { stubBridge } from "./bridge-stub.js";
+
+beforeEach(() => {
+  // jsdom lays nothing out.
+  Element.prototype.scrollIntoView = () => undefined;
+});
+afterEach(cleanup);
+
+const view = (over: Partial<SettingsView> = {}): SettingsView => ({
+  claudeKeySet: true,
+  sonioxKeySet: false,
+  secretsAvailable: true,
+  systemAudio: false,
+  micProcessing: true,
+  profiles: [],
+  integrations: [{ id: "dualityheart", title: "dualityheart", connectable: true, connectedTo: { kind: "campaign", name: "Witherwild" } }],
+  deliveries: [{ id: 7, integrationId: "dualityheart", integrationTitle: "dualityheart", sessionId: "ses_1", sessionTitle: "Session 11", kind: "summary", status: "failed", attempts: 30, nextAttemptAt: 0, createdAt: 0 }],
+  voices: [{ id: "per_1", name: "Goran", sessions: 3 }],
+  theme: "system",
+  backgroundShortcuts: { enabled: false, unavailable: [] },
+  localApi: { port: 47913, clients: [{ id: "cli_1", name: "dualityheart in Chrome", origin: "https://dualityheart.com", createdAt: 0 }] },
+  ...over,
+});
+const whisper: WhisperStatus = {
+  ready: true,
+  models: ["ggml-base.bin"],
+  canDownloadServer: true,
+  serverInstalled: true,
+  options: [
+    { id: "large-v3-turbo-q5_0", label: "Large turbo", sizeBytes: 574_000_000, installed: false, selected: false },
+    { id: "base", label: "Base", sizeBytes: 148_000_000, installed: true, selected: true },
+  ],
+  overridden: false,
+};
+
+function open(settings: SettingsView) {
+  const sent: unknown[] = [];
+  window.notetaker = stubBridge({ settings: async (c) => (sent.push(c), { ok: true, settings }), whisper: async (c) => (sent.push(c), { ok: true, status: whisper }) });
+  render(<SettingsPage settings={settings} onChange={() => undefined} whisper={whisper} onWhisper={() => undefined} />);
+  return sent;
+}
+const section = (name: string) => within(screen.getByRole("region", { name }));
+
+describe("the Settings page", () => {
+  it("has a menu of its sections, and marks the one that was chosen", () => {
+    open(view());
+    const menu = within(screen.getByRole("navigation", { name: "Settings sections" }));
+    expect(menu.getAllByRole("button").map((b) => b.textContent)).toEqual(["Keys", "Speech on this laptop", "Send sessions to", "Apps on this computer", "Remembered voices", "Look and shortcuts"]);
+    expect(menu.getByRole("button", { name: "Keys" }).getAttribute("aria-current")).toBe("true");
+    fireEvent.click(menu.getByRole("button", { name: "Remembered voices" }));
+    expect(menu.getByRole("button", { name: "Remembered voices" }).getAttribute("aria-current")).toBe("true");
+    expect(menu.getByRole("button", { name: "Keys" }).getAttribute("aria-current")).toBeNull();
+  });
+
+  it("leaves out the sections that have nothing in them", () => {
+    open(view({ integrations: [], deliveries: [], voices: [] }));
+    const menu = within(screen.getByRole("navigation", { name: "Settings sections" }));
+    expect(menu.getAllByRole("button").map((b) => b.textContent)).toEqual(["Keys", "Speech on this laptop", "Apps on this computer", "Look and shortcuts"]);
+    expect(screen.queryByRole("region", { name: "Remembered voices" })).toBeNull();
+  });
+
+  it("keeps both keys in one section: a saved one can be replaced or removed, a missing one typed in", () => {
+    const sent = open(view());
+    const keys = section("Keys");
+    expect(keys.getByText("Key saved")).toBeTruthy();
+    expect(keys.getByText("No key")).toBeTruthy();
+    // Claude has a key: no field until Replace is pressed.
+    expect(keys.queryByLabelText("Claude API key")).toBeNull();
+    fireEvent.click(keys.getByRole("button", { name: "Replace" }));
+    expect(keys.getByLabelText("Claude API key")).toBeTruthy();
+
+    fireEvent.change(keys.getByLabelText("Soniox API key"), { target: { value: "abc" } });
+    fireEvent.click(keys.getAllByRole("button", { name: "Save key" }).at(-1)!);
+    expect(sent.at(-1)).toEqual({ type: "settings.setSonioxKey", key: "abc" });
+  });
+
+  it("says a key can't be saved when the computer can't keep secrets", () => {
+    open(view({ secretsAvailable: false, claudeKeySet: false }));
+    expect(section("Keys").getByText(/can't store secrets securely/)).toBeTruthy();
+  });
+
+  it("shows what was not delivered with the app it was for, and sends it again", () => {
+    const sent = open(view());
+    const send = section("Send sessions to");
+    expect(send.getByText("Connected")).toBeTruthy();
+    expect(send.getByText("Campaign: Witherwild")).toBeTruthy();
+    expect(send.getByText("Not delivered")).toBeTruthy();
+    expect(send.getByText(/could not be reached, 30 times/)).toBeTruthy();
+    fireEvent.click(send.getByRole("button", { name: "Send again" }));
+    expect(sent.at(-1)).toEqual({ type: "settings.retryDelivery", deliveryId: 7 });
+  });
+
+  it("asks for a connection code while an app is not connected", () => {
+    const sent = open(view({ integrations: [{ id: "dualityheart", title: "dualityheart", connectable: true, connectedTo: null }], deliveries: [] }));
+    const send = section("Send sessions to");
+    expect(send.getByText("Not connected")).toBeTruthy();
+    expect(send.getByText("Everything was delivered.")).toBeTruthy();
+    fireEvent.change(send.getByLabelText("dualityheart connection code"), { target: { value: "code-1" } });
+    fireEvent.click(send.getByRole("button", { name: "Connect" }));
+    expect(sent.at(-1)).toEqual({ type: "settings.connectIntegration", integrationId: "dualityheart", code: "code-1" });
+  });
+
+  it("lists paired apps and remembered voices, each with its own way out", () => {
+    const sent = open(view());
+    const apps = section("Apps on this computer");
+    expect(apps.getByText("dualityheart in Chrome")).toBeTruthy();
+    fireEvent.click(apps.getByRole("button", { name: "Pair an app" }));
+    expect(sent.at(-1)).toEqual({ type: "settings.createPairingCode" });
+    fireEvent.click(section("Remembered voices").getByRole("button", { name: "Forget Goran" }));
+    expect(sent.at(-1)).toEqual({ type: "settings.forgetVoice", personId: "per_1" });
+  });
+
+  it("shows the pairing code where the app is paired, and says when the local API is off", () => {
+    const settings = view();
+    open({ ...settings, localApi: { ...settings.localApi, pairing: { code: "482913", expiresAt: performance.timeOrigin + performance.now() + 90_000 } } });
+    const apps = section("Apps on this computer");
+    expect(apps.getByText("482913")).toBeTruthy();
+    expect(apps.getByRole("button", { name: "New code" })).toBeTruthy();
+    cleanup();
+    open(view({ localApi: { port: null, clients: [] } }));
+    expect(section("Apps on this computer").getByText(/local API isn't running/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Pair an app" })).toBeNull();
+  });
+
+  it("offers the speech models as cards, says which is in use, and downloads another", () => {
+    const sent = open(view());
+    const speech = section("Speech on this laptop");
+    expect(speech.getByRole<HTMLInputElement>("radio", { name: /Base, 148 MB/ }).checked).toBe(true);
+    expect(speech.getByText("In use", { selector: ".badge" })).toBeTruthy();
+    fireEvent.click(speech.getByRole("radio", { name: /Large turbo, 574 MB/ }));
+    fireEvent.click(speech.getByRole("button", { name: /Download and use/ }));
+    expect(sent.at(-1)).toEqual({ type: "whisper.install", model: "large-v3-turbo-q5_0" });
+  });
+
+  it("changes the theme and the background shortcuts", async () => {
+    const sent = open(view());
+    const look = section("Look and shortcuts");
+    fireEvent.click(within(look.getByRole("group", { name: "Theme" })).getByRole("button", { name: "Dark" }));
+    expect(sent.at(-1)).toEqual({ type: "settings.setTheme", theme: "dark" });
+    // Nothing else can be changed while a change is on its way.
+    const keys = look.getByRole<HTMLButtonElement>("switch", { name: "Shortcuts in the background" });
+    await waitFor(() => expect(keys.disabled).toBe(false));
+    fireEvent.click(keys);
+    expect(sent.at(-1)).toEqual({ type: "settings.setBackgroundShortcuts", enabled: true });
+  });
+});

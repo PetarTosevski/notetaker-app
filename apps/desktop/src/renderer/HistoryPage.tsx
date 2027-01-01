@@ -26,34 +26,37 @@ export function HistoryPage({ settings, onOpen }: Props) {
 
   return (
     <div className="page">
-      <div className="page-grid history-grid">
-        <nav className="filters" aria-label="Filter sessions">
+      <div className="history">
+        <div className="history-head">
+          <h1>History</h1>
+          <input type="search" aria-label="Search sessions" placeholder="Search titles" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        <div className="filters" role="group" aria-label="Filter sessions">
           <button aria-pressed={profile === "all"} onClick={() => setProfile("all")}>
-            All sessions <span className="count">{all.length}</span>
+            All <span className="count">{all.length}</span>
           </button>
           {profiles.map((p) => (
             <button key={p.id} aria-pressed={profile === p.id} onClick={() => setProfile(p.id)}>
               {p.title} <span className="count">{counts.get(p.id) ?? 0}</span>
             </button>
           ))}
-        </nav>
-
-        <div className="doc">
-          <div className="history-head">
-            <h1>History</h1>
-            <input type="search" aria-label="Search sessions" placeholder="Search sessions" value={query} onChange={(e) => setQuery(e.target.value)} />
-          </div>
-          {message && <p role="alert">{message}</p>}
-          {sessions === undefined && !message && <p className="muted">Loading…</p>}
-          {sessions !== undefined && shown.length === 0 && <p className="muted">{all.length === 0 ? "No sessions yet." : "No sessions match."}</p>}
-          {shown.length > 0 && (
+        </div>
+        {message && (
+          <p role="alert" className="notice warn">
+            {message}
+          </p>
+        )}
+        {sessions === undefined && !message && <p className="muted">Loading…</p>}
+        {sessions !== undefined && shown.length === 0 && <p className="muted">{all.length === 0 ? "No sessions yet." : "No sessions match."}</p>}
+        {shown.length > 0 && (
+          <div className="table-scroll">
             <table className="sessions">
               <thead>
                 <tr>
-                  <th scope="col">Title</th>
-                  <th scope="col">Date</th>
-                  <th scope="col">Duration</th>
+                  <th scope="col">Session</th>
                   <th scope="col">Profile</th>
+                  <th scope="col">Date</th>
+                  <th scope="col">Length</th>
                   <th scope="col">Status</th>
                 </tr>
               </thead>
@@ -61,17 +64,20 @@ export function HistoryPage({ settings, onOpen }: Props) {
                 {shown.map((s) => {
                   const status = statusLabel(s);
                   const ms = durationMs(s);
+                  const story = s.profile === "ttrpg-session";
                   return (
                     <tr key={s.id}>
-                      <td>
-                        <button className="link title-link" onClick={() => onOpen(s.id)}>
+                      <th scope="row">
+                        <button className={`title-link ${story ? "story" : ""}`} onClick={() => onOpen(s.id)}>
                           {s.title || "Untitled session"}
                         </button>
-                        {status.tone === "warn" && <span className="muted small">The app closed mid-session. The transcript is saved up to that point.</span>}
+                        {status.tone === "warn" && <div className="muted small">The app closed mid-session. The transcript is saved up to that point.</div>}
+                      </th>
+                      <td>
+                        <span className={`badge ${story ? "gold" : ""}`}>{titleOf(s.profile)}</span>
                       </td>
-                      <td>{new Date(s.startedAt ?? s.createdAt).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</td>
-                      <td className="mono">{ms === undefined ? "–" : formatDuration(ms)}</td>
-                      <td>{titleOf(s.profile)}</td>
+                      <td className="nowrap">{new Date(s.startedAt ?? s.createdAt).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</td>
+                      <td className="nowrap">{ms === undefined ? "–" : formatDuration(ms)}</td>
                       <td>
                         <span className={`badge ${status.tone}`}>{status.label}</span>
                       </td>
@@ -80,11 +86,13 @@ export function HistoryPage({ settings, onOpen }: Props) {
                 })}
               </tbody>
             </table>
-          )}
+          </div>
+        )}
+        {sessions !== undefined && (
           <p className="muted small">
-            Sessions are stored on this laptop. {all.length} {all.length === 1 ? "session" : "sessions"}.
+            {all.length} {all.length === 1 ? "session" : "sessions"}, kept on this laptop.
           </p>
-        </div>
+        )}
       </div>
     </div>
   );

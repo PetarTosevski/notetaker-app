@@ -1,5 +1,5 @@
 import type { DeliveryView, SettingsView, WhisperStatus } from "@notetaker/protocol";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { connectErrorCopy, keyErrorCopy } from "./errors.js";
 import { SHORTCUTS } from "../shared/shortcuts.js";
 import { WhisperPanel } from "./WhisperPanel.js";
@@ -19,7 +19,17 @@ const KIND: Record<DeliveryView["kind"], string> = {
   "session.end": "session ended",
 };
 
-/** Settings as a page. The Claude API key goes to the main process and is
+const SECTIONS = [
+  { id: "keys", title: "Keys" },
+  { id: "speech", title: "Speech on this laptop" },
+  { id: "send", title: "Send sessions to" },
+  { id: "apps", title: "Apps on this computer" },
+  { id: "voices", title: "Remembered voices" },
+  { id: "look", title: "Look and shortcuts" },
+] as const;
+type SectionId = (typeof SECTIONS)[number]["id"];
+
+/** Settings as a page, with a menu of its sections. The Claude API key goes to the main process and is
  *  never read back (rule S1); the page only learns whether one is set. */
 export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) {
   const [key, setKey] = useState("");
@@ -59,304 +69,345 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
   const api = settings?.localApi;
   const deliveries = settings?.deliveries ?? [];
   const connectable = (settings?.integrations ?? []).filter((a) => a.connectable);
+  const voices = settings?.voices ?? [];
+  const sections = SECTIONS.filter((s) => (s.id !== "send" || connectable.length > 0 || deliveries.length > 0) && (s.id !== "voices" || voices.length > 0));
+
+  const page = useRef<HTMLDivElement>(null);
+  const [current, setCurrent] = useState<SectionId>("keys");
+  /** The menu marks the section that is at the top of the page. */
+  function onScroll() {
+    const top = (page.current?.getBoundingClientRect().top ?? 0) + 120;
+    const passed = sections.filter((s) => (document.getElementById(`s-${s.id}`)?.getBoundingClientRect().top ?? Infinity) <= top);
+    setCurrent(passed.at(-1)?.id ?? sections[0]?.id ?? "keys");
+  }
+  function show(id: SectionId) {
+    document.getElementById(`s-${id}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+    setCurrent(id);
+  }
 
   return (
-    <div className="page">
+    <div className="page" ref={page} onScroll={onScroll}>
       <div className="settings">
-        <h1>Settings</h1>
-
-        <section className="panel" aria-labelledby="s-key">
-          <h2 id="s-key">Claude API key</h2>
-          <p className="muted">Notes and summaries are written by Claude, using your own key. It is stored encrypted on this laptop and only sent to Anthropic.</p>
-          {settings && !settings.secretsAvailable && <p className="warn">This computer can't store secrets securely, so a key can't be saved.</p>}
-          <div className="row">
-            <div className="grow">
-              <strong>Personal API key</strong> <span className={`badge ${keySet ? "ok" : ""}`}>{keySet ? "Key set" : "Not set"}</span>
-              {keySet && <div className="muted small">Never shown again. Replace it to change it.</div>}
-            </div>
-            {keySet && !replacing && (
-              <div className="buttons">
-                <button disabled={busy} onClick={() => setReplacing(true)}>
-                  Replace
-                </button>
-                <button className="danger" disabled={busy} onClick={() => void run("key", { type: "settings.clearClaudeKey" }, "Key removed. Notes are off.")}>
-                  Remove
-                </button>
-              </div>
-            )}
-          </div>
-          {(!keySet || replacing) && (
-            <form
-              className="inline-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void run("key", { type: "settings.setClaudeKey", key }, "Saved. Notes start with the next session.");
-              }}
-            >
-              <input type="password" aria-label="Claude API key" placeholder="sk-ant-…" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
-              <button className="primary" disabled={busy || key.trim() === ""} type="submit">
-                Save key
+        <div className="settings-menu">
+          <h1>Settings</h1>
+          <nav aria-label="Settings sections">
+            {sections.map((s) => (
+              <button key={s.id} aria-current={current === s.id ? "true" : undefined} onClick={() => show(s.id)}>
+                {s.title}
               </button>
-              {replacing && (
-                <button type="button" onClick={() => setReplacing(false)}>
-                  Cancel
-                </button>
-              )}
-            </form>
-          )}
-          {note("key")}
-        </section>
+            ))}
+          </nav>
+        </div>
 
-        <section className="panel" aria-labelledby="s-speech">
-          <h2 id="s-speech">Speech recognition</h2>
-          <p className="muted">Runs on this laptop. Audio is not uploaded.</p>
-          {whisper ? <WhisperPanel status={whisper} onStatus={onWhisper} /> : <p className="muted">Loading…</p>}
-        </section>
-
-        <section className="panel" aria-labelledby="s-soniox">
-          <h2 id="s-soniox">Soniox (optional)</h2>
-          <p className="muted">
-            A paid service that can transcribe a recording instead of this laptop, in minutes. You choose it per recording, and only then is that recording's audio uploaded to Soniox. Uses your own
-            key from console.soniox.com, stored encrypted on this laptop.
-          </p>
-          <div className="row">
-            <div className="grow">
-              <strong>Soniox API key</strong> <span className={`badge ${sonioxSet ? "ok" : ""}`}>{sonioxSet ? "Key set" : "Not set"}</span>
-              {sonioxSet && <div className="muted small">Never shown again. Replace it to change it.</div>}
+        <div className="settings-body">
+          <section className="panel" id="s-keys" aria-labelledby="h-keys">
+            <div className="panel-intro">
+              <h2 id="h-keys">Keys</h2>
+              <p className="muted">You pay Soniox and Anthropic directly, with your own keys. They are encrypted on this laptop, only sent to the service they belong to, and never shown again.</p>
             </div>
-            {sonioxSet && !replacingSoniox && (
-              <div className="buttons">
-                <button disabled={busy} onClick={() => setReplacingSoniox(true)}>
-                  Replace
-                </button>
-                <button className="danger" disabled={busy} onClick={() => void run("soniox", { type: "settings.clearSonioxKey" }, "Key removed. Recordings are transcribed on this laptop.")}>
-                  Remove
-                </button>
-              </div>
-            )}
-          </div>
-          {(!sonioxSet || replacingSoniox) && (
-            <form
-              className="inline-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void run("soniox", { type: "settings.setSonioxKey", key: sonioxKey }, "Saved. Choose Soniox when you transcribe a recording.");
-              }}
-            >
-              <input type="password" aria-label="Soniox API key" autoComplete="off" value={sonioxKey} onChange={(e) => setSonioxKey(e.target.value)} />
-              <button className="primary" disabled={busy || settings?.secretsAvailable === false || sonioxKey.trim() === ""} type="submit">
-                Save key
-              </button>
-              {replacingSoniox && (
-                <button type="button" onClick={() => setReplacingSoniox(false)}>
-                  Cancel
-                </button>
-              )}
-            </form>
-          )}
-          {note("soniox")}
-        </section>
+            {settings && !settings.secretsAvailable && <p className="notice warn">This computer can't store secrets securely, so a key can't be saved.</p>}
 
-        {connectable.length > 0 && (
-          <section className="panel" aria-labelledby="s-send">
-            <h2 id="s-send">Send sessions to</h2>
-            <p className="muted">
-              Apps on the internet that receive the sessions you share with them: transcript, live notes and the summary, never audio. Paste the connection code
-              the app shows you. It is stored encrypted on this laptop.
-            </p>
-            {connectable.map((a) =>
-              a.connectedTo ? (
-                <div className="row" key={a.id}>
-                  <div className="grow">
-                    <strong>{a.title}</strong> <span className="badge ok">Connected</span>
-                    <div className="muted small">
-                      {a.connectedTo.kind[0]?.toUpperCase()}
-                      {a.connectedTo.kind.slice(1)}: {a.connectedTo.name}
-                    </div>
-                  </div>
-                  <button
-                    className="danger"
-                    disabled={busy}
-                    onClick={() => void run("send", { type: "settings.disconnectIntegration", integrationId: a.id }, `${a.title} disconnected. New sessions stay private.`)}
-                  >
-                    Disconnect
+            <div className="set-row">
+              <div className="grow">
+                <strong>Claude</strong> <span className={`badge ${keySet ? "ok" : ""}`}>{keySet ? "Key saved" : "No key"}</span>
+                <p className="muted small">Writes notes and summaries, and repairs mis-heard words. Gets transcript text, never audio.</p>
+              </div>
+              {keySet && !replacing && (
+                <div className="buttons">
+                  <button disabled={busy} onClick={() => setReplacing(true)}>
+                    Replace
+                  </button>
+                  <button className="danger" disabled={busy} onClick={() => void run("key", { type: "settings.clearClaudeKey" }, "Key removed. Notes are off.")}>
+                    Remove
                   </button>
                 </div>
-              ) : (
+              )}
+              {(!keySet || replacing) && (
                 <form
-                  key={a.id}
                   className="inline-form"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void run("send", { type: "settings.connectIntegration", integrationId: a.id, code: codes[a.id] ?? "" }, `Connected to ${a.title}.`);
+                    void run("key", { type: "settings.setClaudeKey", key }, "Saved. Notes start with the next session.");
                   }}
                 >
-                  <input
-                    type="password"
-                    aria-label={`${a.title} connection code`}
-                    placeholder={`${a.title} connection code`}
-                    autoComplete="off"
-                    value={codes[a.id] ?? ""}
-                    onChange={(e) => setCodes({ ...codes, [a.id]: e.target.value })}
-                  />
-                  <button className="primary" disabled={busy || (codes[a.id] ?? "").trim() === ""} type="submit">
-                    Connect
+                  <input type="password" aria-label="Claude API key" placeholder="sk-ant-…" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+                  <button className="primary" disabled={busy || key.trim() === ""} type="submit">
+                    Save key
                   </button>
+                  {replacing && (
+                    <button type="button" onClick={() => setReplacing(false)}>
+                      Cancel
+                    </button>
+                  )}
                 </form>
-              ),
-            )}
-            {note("send")}
-          </section>
-        )}
+              )}
+              {note("key")}
+            </div>
 
-        <section className="panel" aria-labelledby="s-apps">
-          <h2 id="s-apps">Connected apps</h2>
-          {api?.port == null ? (
-            <p className="muted">The local API isn't running (another program may be using its port).</p>
-          ) : (
-            <>
-              <p className="muted">
-                Apps on this computer, like dualityheart in your browser, can start and stop recording and read sessions after you pair them. They only receive the
-                sessions you share with them. Listening on 127.0.0.1:{api.port}.
-              </p>
-              {api.clients.length === 0 ? (
-                <p className="muted small">No apps are paired.</p>
-              ) : (
-                <ul className="clients">
-                  {api.clients.map((c) => (
-                    <li key={c.id}>
-                      <span>
-                        <strong>{c.name}</strong> <span className="muted small">{c.origin ?? "local program"}</span>
-                      </span>
-                      <button className="danger" disabled={busy} onClick={() => void run("apps", { type: "settings.revokeApiClient", clientId: c.id }, `${c.name} disconnected.`)}>
-                        Disconnect
+            <div className="set-row">
+              <div className="grow">
+                <strong>Soniox</strong> <span className={`badge ${sonioxSet ? "ok" : ""}`}>{sonioxSet ? "Key saved" : "No key"}</span>
+                <p className="muted small">
+                  Optional. A paid service that turns speech into text, live or from a recording, in minutes. Gets the audio only when you choose it. The key comes from console.soniox.com.
+                </p>
+              </div>
+              {sonioxSet && !replacingSoniox && (
+                <div className="buttons">
+                  <button disabled={busy} onClick={() => setReplacingSoniox(true)}>
+                    Replace
+                  </button>
+                  <button className="danger" disabled={busy} onClick={() => void run("soniox", { type: "settings.clearSonioxKey" }, "Key removed. Recordings are transcribed on this laptop.")}>
+                    Remove
+                  </button>
+                </div>
+              )}
+              {(!sonioxSet || replacingSoniox) && (
+                <form
+                  className="inline-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void run("soniox", { type: "settings.setSonioxKey", key: sonioxKey }, "Saved. Choose Soniox when you transcribe a recording.");
+                  }}
+                >
+                  <input type="password" aria-label="Soniox API key" autoComplete="off" value={sonioxKey} onChange={(e) => setSonioxKey(e.target.value)} />
+                  <button className="primary" disabled={busy || settings?.secretsAvailable === false || sonioxKey.trim() === ""} type="submit">
+                    Save key
+                  </button>
+                  {replacingSoniox && (
+                    <button type="button" onClick={() => setReplacingSoniox(false)}>
+                      Cancel
+                    </button>
+                  )}
+                </form>
+              )}
+              {note("soniox")}
+            </div>
+          </section>
+
+          <section className="panel" id="s-speech" aria-labelledby="h-speech">
+            <div className="panel-intro">
+              <h2 id="h-speech">Speech on this laptop</h2>
+              <p className="muted">For transcripts without uploading anything.</p>
+            </div>
+            {whisper ? <WhisperPanel status={whisper} onStatus={onWhisper} /> : <p className="muted">Loading…</p>}
+          </section>
+
+          {sections.some((s) => s.id === "send") && (
+            <section className="panel" id="s-send" aria-labelledby="h-send">
+              <div className="panel-intro">
+                <h2 id="h-send">Send sessions to</h2>
+                <p className="muted">
+                  Apps on the internet that receive the sessions you share with them: transcript, live notes and the summary, never audio. Paste the connection code the app shows you. It is stored
+                  encrypted on this laptop.
+                </p>
+              </div>
+              {connectable.map((a) => (
+                <div className="set-row" key={a.id}>
+                  <div className="grow">
+                    <strong>{a.title}</strong> <span className={`badge ${a.connectedTo ? "ok" : ""}`}>{a.connectedTo ? "Connected" : "Not connected"}</span>
+                    {a.connectedTo && (
+                      <p className="muted small">
+                        {a.connectedTo.kind[0]?.toUpperCase()}
+                        {a.connectedTo.kind.slice(1)}: {a.connectedTo.name}
+                      </p>
+                    )}
+                  </div>
+                  {a.connectedTo ? (
+                    <button
+                      className="danger"
+                      disabled={busy}
+                      onClick={() => void run("send", { type: "settings.disconnectIntegration", integrationId: a.id }, `${a.title} disconnected. New sessions stay private.`)}
+                    >
+                      Disconnect
+                    </button>
+                  ) : (
+                    <form
+                      className="inline-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void run("send", { type: "settings.connectIntegration", integrationId: a.id, code: codes[a.id] ?? "" }, `Connected to ${a.title}.`);
+                      }}
+                    >
+                      <input
+                        type="password"
+                        aria-label={`${a.title} connection code`}
+                        placeholder={`${a.title} connection code`}
+                        autoComplete="off"
+                        value={codes[a.id] ?? ""}
+                        onChange={(e) => setCodes({ ...codes, [a.id]: e.target.value })}
+                      />
+                      <button className="primary" disabled={busy || (codes[a.id] ?? "").trim() === ""} type="submit">
+                        Connect
                       </button>
+                    </form>
+                  )}
+                </div>
+              ))}
+              {note("send")}
+
+              <div className="set-row">
+                <div className="grow">
+                  <h3 id="h-delivery">Delivery status</h3>
+                  <p className="muted small">{deliveries.length === 0 ? "Everything was delivered." : "Updates that haven't gone through yet. Delivered ones leave this list."}</p>
+                </div>
+              </div>
+              {deliveries.length > 0 && (
+                <ul className="rows" aria-labelledby="h-delivery">
+                  {deliveries.map((d) => (
+                    <li key={d.id} className="set-row">
+                      <div className="grow">
+                        <strong>
+                          {d.sessionTitle || "Untitled session"}, {KIND[d.kind]}
+                        </strong>{" "}
+                        <span className={`badge ${d.status === "failed" ? "err" : d.status === "retrying" ? "warn" : ""}`}>
+                          {d.status === "failed" ? "Not delivered" : d.status === "retrying" ? "Retrying" : "Waiting"}
+                        </span>
+                        <p className="muted small">
+                          <span className="send">{d.integrationTitle}</span>
+                          {d.status === "retrying" && `: attempt ${d.attempts}, next at ${new Date(d.nextAttemptAt).toLocaleTimeString()}`}
+                          {d.status === "failed" && ` could not be reached, ${d.attempts} ${d.attempts === 1 ? "time" : "times"}. Nothing is lost.`}
+                        </p>
+                      </div>
+                      {d.status === "failed" && (
+                        <button disabled={busy} onClick={() => void run("delivery", { type: "settings.retryDelivery", deliveryId: d.id }, "Sending again.")}>
+                          Send again
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
               )}
-              <div className="row">
-                <button className="primary" disabled={busy} onClick={() => void run("apps", { type: "settings.createPairingCode" })}>
-                  Pair an app
-                </button>
-                <span className="muted small">Shows a 6-digit code that is valid for 2 minutes.</span>
-              </div>
-              {api.pairing && <PairingCode {...api.pairing} />}
-            </>
+              {note("delivery")}
+            </section>
           )}
-          {note("apps")}
-        </section>
 
-        <section className="panel" aria-labelledby="s-delivery">
-          <h2 id="s-delivery">Delivery status</h2>
-          <p className="muted">Updates for connected apps that haven't gone through yet. Delivered ones leave this list.</p>
-          {deliveries.length === 0 ? (
-            <p className="muted small">Everything was delivered.</p>
-          ) : (
-            <ul className="deliveries">
-              {deliveries.map((d) => (
-                <li key={d.id}>
+          <section className="panel" id="s-apps" aria-labelledby="h-apps">
+            <div className="panel-intro">
+              <h2 id="h-apps">Apps on this computer</h2>
+              {api?.port == null ? (
+                <p className="muted">The local API isn't running (another program may be using its port).</p>
+              ) : (
+                <p className="muted">
+                  Apps on this computer, like dualityheart in your browser, can start and stop recording and read sessions after you pair them. They only receive the sessions you share with them.
+                  Listening on 127.0.0.1:{api.port}.
+                </p>
+              )}
+            </div>
+            {api?.port != null && (
+              <>
+                {api.clients.length > 0 && (
+                  <ul className="rows" aria-label="Paired apps">
+                    {api.clients.map((c) => (
+                      <li key={c.id} className="set-row">
+                        <div className="grow">
+                          <strong>{c.name}</strong>
+                          <p className="muted small">
+                            {c.origin ?? "Local program"}, paired on {new Date(c.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+                          </p>
+                        </div>
+                        <button className="danger" disabled={busy} onClick={() => void run("apps", { type: "settings.revokeApiClient", clientId: c.id }, `${c.name} disconnected.`)}>
+                          Disconnect
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="set-row">
                   <div className="grow">
-                    <strong>
-                      {d.sessionTitle || "Untitled session"} · {KIND[d.kind]}
-                    </strong>
-                    <div className="muted small send">
-                      {d.integrationTitle}
-                      {d.status === "retrying" && ` · attempt ${d.attempts}, next at ${new Date(d.nextAttemptAt).toLocaleTimeString()}`}
-                      {d.status === "failed" && ` · gave up after ${d.attempts} ${d.attempts === 1 ? "attempt" : "attempts"}`}
-                    </div>
+                    <strong>{api.clients.length === 0 ? "No apps are paired" : "Pair another app"}</strong>
+                    {api.pairing ? <PairingCode {...api.pairing} /> : <p className="muted small">Shows a 6-digit code that is valid for 2 minutes.</p>}
                   </div>
-                  <span className={`badge ${d.status === "failed" ? "err" : d.status === "retrying" ? "warn" : ""}`}>
-                    {d.status === "failed" ? "Failed" : d.status === "retrying" ? "Retrying" : "Waiting"}
-                  </span>
-                  {d.status === "failed" && (
-                    <button disabled={busy} onClick={() => void run("delivery", { type: "settings.retryDelivery", deliveryId: d.id }, "Sending again.")}>
-                      Send again
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-          {note("delivery")}
-        </section>
-
-        {settings && settings.voices.length > 0 && (
-          <section className="panel" aria-labelledby="s-voices">
-            <h2 id="s-voices">Remembered voices</h2>
-            <p className="muted">Used to suggest names in new sessions. They are kept only on this laptop. Forgetting somebody deletes their voice.</p>
-            <ul className="clients">
-              {settings.voices.map((v) => (
-                <li key={v.id}>
-                  <span>
-                    {v.name}{" "}
-                    <span className="muted small">
-                      {v.sessions} {v.sessions === 1 ? "session" : "sessions"}
-                    </span>
-                  </span>
-                  <button
-                    onClick={() =>
-                      void window.notetaker.settings({ type: "settings.forgetVoice", personId: v.id }).then((r) => {
-                        if (r.ok) onChange(r.settings);
-                      })
-                    }
-                  >
-                    Forget
+                  <button className={api.pairing ? undefined : "primary"} disabled={busy} onClick={() => void run("apps", { type: "settings.createPairingCode" })}>
+                    {api.pairing ? "New code" : "Pair an app"}
                   </button>
-                </li>
-              ))}
-            </ul>
+                </div>
+              </>
+            )}
+            {note("apps")}
           </section>
-        )}
 
-        <section className="panel" aria-labelledby="s-look">
-          <h2 id="s-look">Appearance and shortcuts</h2>
-          <div className="row">
-            <div className="grow">
-              <strong>Theme</strong>
-              <div className="muted small">System follows Windows.</div>
-            </div>
-            <div role="group" aria-label="Theme" className="segmented">
-              {(["system", "light", "dark"] as const).map((t) => (
-                <button key={t} aria-pressed={(settings?.theme ?? "system") === t} disabled={busy} onClick={() => void run("look", { type: "settings.setTheme", theme: t })}>
-                  {t === "system" ? "System" : t === "light" ? "Light" : "Dark"}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="row">
-            <div className="grow">
-              <strong id="bg-keys">Shortcuts in the background</strong>
-              <div className="muted small">Off by default. When on, these keys work while Notetaker is in the background and stop working in every other app, for example Ctrl+Shift+P in VS Code or Firefox.</div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              className="switch"
-              aria-labelledby="bg-keys"
-              aria-checked={settings?.backgroundShortcuts.enabled ?? false}
-              disabled={busy}
-              onClick={() => void run("look", { type: "settings.setBackgroundShortcuts", enabled: !(settings?.backgroundShortcuts.enabled ?? false) })}
-            >
-              <span />
-            </button>
-          </div>
-          {settings && settings.backgroundShortcuts.unavailable.length > 0 && (
-            <p className="warn small">Another program already uses {settings.backgroundShortcuts.unavailable.join(", ")}, so in the background those keys stay with it.</p>
-          )}
-          <dl className="shortcuts">
-            {SHORTCUTS.map((s) => (
-              <div key={s.action}>
-                <dt>{s.label}</dt>
-                <dd>
-                  <kbd>{s.keys}</kbd>
-                </dd>
+          {voices.length > 0 && (
+            <section className="panel" id="s-voices" aria-labelledby="h-voices">
+              <div className="panel-intro">
+                <h2 id="h-voices">Remembered voices</h2>
+                <p className="muted">Used to suggest names in new sessions. They are kept only on this laptop. Forgetting somebody deletes their voice.</p>
               </div>
-            ))}
-          </dl>
-          <p className="muted small">Shortcuts always work while the Notetaker window is focused.</p>
-          {note("look")}
-        </section>
+              <ul className="rows" aria-labelledby="h-voices">
+                {voices.map((v) => (
+                  <li key={v.id} className="set-row">
+                    <div className="grow">
+                      <strong>{v.name}</strong>
+                      <p className="muted small">
+                        {v.sessions} {v.sessions === 1 ? "session" : "sessions"}
+                      </p>
+                    </div>
+                    <button
+                      aria-label={`Forget ${v.name}`}
+                      onClick={() =>
+                        void window.notetaker.settings({ type: "settings.forgetVoice", personId: v.id }).then((r) => {
+                          if (r.ok) onChange(r.settings);
+                        })
+                      }
+                    >
+                      Forget
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section className="panel" id="s-look" aria-labelledby="h-look">
+            <div className="panel-intro">
+              <h2 id="h-look">Look and shortcuts</h2>
+            </div>
+            <div className="set-row plain">
+              <div className="grow">
+                <strong>Theme</strong>
+                <p className="muted small">System follows Windows.</p>
+              </div>
+              <div role="group" aria-label="Theme" className="segmented">
+                {(["system", "light", "dark"] as const).map((t) => (
+                  <button key={t} aria-pressed={(settings?.theme ?? "system") === t} disabled={busy} onClick={() => void run("look", { type: "settings.setTheme", theme: t })}>
+                    {t === "system" ? "System" : t === "light" ? "Light" : "Dark"}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="switch-line">
+              <button
+                type="button"
+                role="switch"
+                className="switch"
+                aria-labelledby="bg-keys"
+                aria-checked={settings?.backgroundShortcuts.enabled ?? false}
+                disabled={busy}
+                onClick={() => void run("look", { type: "settings.setBackgroundShortcuts", enabled: !(settings?.backgroundShortcuts.enabled ?? false) })}
+              >
+                <span />
+              </button>
+              <div>
+                <strong id="bg-keys">Shortcuts in the background</strong>
+                <p className="muted small">Off by default. When on, these keys work while Notetaker is in the background and stop working in every other app, for example Ctrl+Shift+P in VS Code or Firefox.</p>
+              </div>
+            </div>
+            {settings && settings.backgroundShortcuts.unavailable.length > 0 && (
+              <p className="notice warn">Another program already uses {settings.backgroundShortcuts.unavailable.join(", ")}, so in the background those keys stay with it.</p>
+            )}
+            <dl className="shortcuts">
+              {SHORTCUTS.map((s) => (
+                <div key={s.action}>
+                  <dt>{s.label}</dt>
+                  <dd>
+                    <kbd>{s.keys}</kbd>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p className="muted small">Shortcuts always work while the Notetaker window is focused.</p>
+            {note("look")}
+          </section>
+        </div>
       </div>
     </div>
   );
@@ -371,10 +422,10 @@ function PairingCode({ code, expiresAt }: { code: string; expiresAt: number }) {
   }, []);
   const left = Math.max(0, Math.round((expiresAt - now) / 1000));
   return (
-    <p className="pairing" role="status">
+    <p className="pairing muted small" role="status">
       {left > 0 ? (
         <>
-          Enter <strong className="code">{code}</strong> in the app you're connecting. Valid for {left} s.
+          Type <strong className="code">{code}</strong> in that app. Valid for {left} seconds.
         </>
       ) : (
         "The code expired. Press Pair an app for a new one."
