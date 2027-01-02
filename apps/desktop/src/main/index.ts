@@ -3,8 +3,8 @@
  * whisper-server and the controller, and owns the window and IPC.
  */
 import { execFile } from "node:child_process";
-import { existsSync, openAsBlob } from "node:fs";
-import { availableParallelism } from "node:os";
+import { existsSync, openAsBlob, readFileSync } from "node:fs";
+import { availableParallelism, homedir } from "node:os";
 import { promisify } from "node:util";
 import { access, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -18,6 +18,7 @@ import { createClaudeRecordingSummarizer, createClaudeSummarizer } from "@noteta
 import { DUALITYHEART_ID, DualityheartIntegration, HttpPushClient, parseConnectionCode } from "@notetaker/integration-dualityheart";
 import { IPC, RECORDING_SCHEME, type PartsResult, type RecordingResult, type ShareResult, type TrimResult } from "../shared/bridge.js";
 import { SentBook, sentViews } from "./sent-book.js";
+import { DEV_KEYS_FILE, devKeys } from "./dev-keys.js";
 import { FOLDER_EXPORT_ID, FolderExportIntegration } from "./folder-export.js";
 import { SHORTCUTS } from "../shared/shortcuts.js";
 import { DesktopController } from "./controller.js";
@@ -117,6 +118,15 @@ function broadcast(event: NotetakerEvent): void {
   }
 }
 
+/** The text of ~/.config/notetaker-dev.env, when there is one (development only). */
+function readDevKeysFile(): string | undefined {
+  try {
+    return readFileSync(join(homedir(), ...DEV_KEYS_FILE), "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
 /** Secrets live encrypted in <userData>/secrets.json (rule S1). Created
  *  lazily: userData and safeStorage are usable once the app is ready. */
 let secretStore: SecretStore | undefined;
@@ -135,7 +145,7 @@ function secrets(): SecretStore {
       },
     },
     (message) => console.warn(message),
-    app.isPackaged ? undefined : process.env.ANTHROPIC_API_KEY,
+    app.isPackaged ? {} : devKeys(process.env, readDevKeysFile(), (message) => console.warn(message)),
   );
   return secretStore;
 }

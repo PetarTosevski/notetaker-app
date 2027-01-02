@@ -332,7 +332,11 @@ $env:NOTETAKER_SAVE_AUDIO = "1"; pnpm --filter @notetaker/desktop dev
 ```
 
 Without a keychain (WSL, CI), unpackaged builds fall back to the
-`ANTHROPIC_API_KEY` environment variable. `ANTHROPIC_BASE_URL` points the
+`ANTHROPIC_API_KEY` and `SONIOX_API_KEY` environment variables, and then to
+the same names in `~/.config/notetaker-dev.env` (one `NAME=value` per line;
+keep it readable by you only: `chmod 600`). The file is outside the repo and
+outside the app's data folder, so it survives rebuilds and throwaway data
+folders. Packaged builds never read either. `ANTHROPIC_BASE_URL` points the
 SDK at a stand-in server for testing.
 
 ## Shortcuts

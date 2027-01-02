@@ -1,5 +1,6 @@
 import { IntegrationId, PushConnection, PushConnectionInfo } from "@notetaker/protocol";
 import { z } from "zod";
+import type { DevKeys } from "./dev-keys.js";
 
 /** What a push integration is connected to (shown in Settings, not secret). */
 export type PushTarget = PushConnectionInfo["target"];
@@ -47,9 +48,10 @@ export class SecretStore {
     private readonly encryptor: Encryptor,
     private readonly files: SecretFiles,
     private readonly warn: (message: string) => void = () => undefined,
-    /** Development only: a key from the environment, used when none is
-     *  stored (WSL and CI have no OS keychain). Never set in packaged builds. */
-    private readonly devClaudeKey?: string,
+    /** Development only: keys from the environment or the dev file, used
+     *  when none is stored (WSL and CI have no OS keychain). Never set in
+     *  packaged builds. */
+    private readonly dev: DevKeys = {},
   ) {}
 
   available(): Promise<boolean> {
@@ -57,12 +59,12 @@ export class SecretStore {
   }
 
   async hasClaudeKey(): Promise<boolean> {
-    return (await this.load()).claudeApiKey !== undefined || this.devClaudeKey !== undefined;
+    return (await this.load()).claudeApiKey !== undefined || this.dev.claudeKey !== undefined;
   }
 
   async claudeKey(): Promise<string | undefined> {
     const stored = (await this.load()).claudeApiKey;
-    if (stored === undefined || !(await this.available())) return this.devClaudeKey;
+    if (stored === undefined || !(await this.available())) return this.dev.claudeKey;
     const plain = await this.decrypt(stored, "the Claude key");
     // The OS rotated its key: store the secret again under the new one.
     if (plain?.reEncrypt) await this.setClaudeKey(plain.value);
@@ -84,12 +86,12 @@ export class SecretStore {
   }
 
   async hasSonioxKey(): Promise<boolean> {
-    return (await this.load()).sonioxApiKey !== undefined;
+    return (await this.load()).sonioxApiKey !== undefined || this.dev.sonioxKey !== undefined;
   }
 
   async sonioxKey(): Promise<string | undefined> {
     const stored = (await this.load()).sonioxApiKey;
-    if (stored === undefined || !(await this.available())) return undefined;
+    if (stored === undefined || !(await this.available())) return this.dev.sonioxKey;
     const plain = await this.decrypt(stored, "the Soniox key");
     if (plain?.reEncrypt) await this.setSonioxKey(plain.value);
     return plain?.value;

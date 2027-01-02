@@ -102,9 +102,25 @@ describe("SecretStore", () => {
     expect(stored).toBe(`v2:${KEY}`);
   });
 
-  it("falls back to a development key when none is stored", async () => {
-    const store = new SecretStore(fakeEncryptor(false), memoryFiles(), undefined, "sk-ant-dev");
+  it("falls back to the development keys when none is stored", async () => {
+    const store = new SecretStore(fakeEncryptor(false), memoryFiles(), undefined, { claudeKey: "sk-ant-dev", sonioxKey: "soniox-dev" });
     expect(await store.hasClaudeKey()).toBe(true);
     expect(await store.claudeKey()).toBe("sk-ant-dev");
+    expect(await store.hasSonioxKey()).toBe(true);
+    expect(await store.sonioxKey()).toBe("soniox-dev");
+  });
+
+  it("prefers a stored key to a development key", async () => {
+    const store = new SecretStore(fakeEncryptor(), memoryFiles(), undefined, { claudeKey: "sk-ant-dev", sonioxKey: "soniox-dev" });
+    await store.setSonioxKey("soniox-stored-0123456789");
+    await store.setClaudeKey(KEY);
+    expect(await store.sonioxKey()).toBe("soniox-stored-0123456789");
+    expect(await store.claudeKey()).toBe(KEY);
+  });
+
+  it("has no Soniox key without a stored or a development one", async () => {
+    const store = new SecretStore(fakeEncryptor(false), memoryFiles(), undefined, { claudeKey: "sk-ant-dev" });
+    expect(await store.hasSonioxKey()).toBe(false);
+    expect(await store.sonioxKey()).toBeUndefined();
   });
 });
