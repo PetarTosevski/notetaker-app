@@ -4,10 +4,10 @@ import type { HttpPushClient } from "./http-push.js";
 
 export const DUALITYHEART_ID = "dualityheart";
 
-/** The Overseer keeps this much of an overview and cuts the rest. */
+/** The Scribe (dualityheart's notes tab, "Overseer" in its code) keeps this much of an overview and cuts the rest. */
 const OVERVIEW_MAX = 4_000;
 
-/** The Overseer shows an overview and lists: a recording's keynote opens the
+/** The Scribe shows an overview and lists: a recording's keynote opens the
  *  overview, and its chapters come first among the lists. */
 export function overseerSummary(summary: Summary): Summary {
   const full = [summary.keynote, summary.overview].filter((t) => t !== undefined && t !== "").join("\n\n");
@@ -28,7 +28,7 @@ export interface DualityheartDeps {
 /**
  * Pushes every delivery of a shared session to dualityheart's Convex HTTP
  * actions (HTTP push v1). The token is campaign-scoped, so the receiving side
- * decides where the session lands (the campaign's "Overseer" notes tab).
+ * decides where the session lands (the campaign's "The Scribe" notes tab).
  * Idempotency is the receiver's job (it keys on `Idempotency-Key`); the
  * outbox retries until it acknowledges.
  */

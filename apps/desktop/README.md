@@ -81,7 +81,7 @@ one-time code to enter in that app; **Disconnect** revokes it. See
 `packages/sdk` for the client.
 
 **Sending sessions to dualityheart:** in dualityheart, open the campaign's
-Overseer notes tab and create a notetaker connection; copy the code
+The Scribe notes tab and create a notetaker connection; copy the code
 (`dh1.…`) into **Settings → Send sessions to** and press Connect. The app
 checks it with dualityheart (which names the campaign) and stores it
 encrypted, like the Claude key, so it needs a keychain (not WSL). From then
@@ -308,7 +308,7 @@ chapters. **Steps** at the side shows what was done to the session
 ## Sending a finished session
 
 **Send to dualityheart** on a session's page sends its transcript, with the
-speakers' names, and its summary to the connected campaign's Overseer tab;
+speakers' names, and its summary to the connected campaign's The Scribe tab;
 never the audio. It happens only when you press it. Sending again, after
 naming speakers or transcribing again, replaces the lines and the summary
 there.

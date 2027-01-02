@@ -191,7 +191,7 @@ describe("connection code", () => {
 describe("overseerSummary", () => {
   const summary = { sessionId: "s", keynote: "Key.", overview: "Story.", sections: [{ key: "loot", title: "Loot", items: [] }, { key: "npcs", title: "NPCs", items: [{ text: "Goran", sourceSegmentIds: [] }] }], createdAt: 1 };
   const chapter = { title: "The mill", firstSeq: 0, lastSeq: 1, startMs: 65_000, endMs: 70_000, brief: "They arrive.", details: [] };
-  it("puts the keynote and the chapters where the Overseer shows them", () => {
+  it("puts the keynote and the chapters where The Scribe shows them", () => {
     const s = overseerSummary({ ...summary, chapters: [chapter] });
     expect(s.overview).toBe("Key.\n\nStory.");
     expect(s.sections.map((x) => [x.key, x.items[0]?.text])).toEqual([["chapters", "01:05 The mill: They arrive."], ["npcs", "Goran"]]);

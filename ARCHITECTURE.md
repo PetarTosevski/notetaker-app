@@ -373,11 +373,12 @@ Two complementary surfaces, both defined in `packages/protocol`:
   memorable quotes, alongside the verbatim transcript.
 - **Where the data lands (user decision 2026-11-30):** transcript segments go
   in dualityheart's notes table (the Notes board: journals, journal pages,
-  journal entries), under a separate notes tab named **Overseer**, which also
+  journal entries), under a separate notes tab named **The Scribe** (called Overseer until 2027-01-02; dualityheart's code
+  and `?tab=overseer` keep the old word), which also
   links each session's summary. The token is campaign-scoped, so the
   dualityheart side picks the page for a notetaker session (one per
   `session.id`).
-- **Connecting:** the GM opens the Overseer tab in dualityheart, creates a
+- **Connecting:** the GM opens The Scribe tab in dualityheart, creates a
   connection and copies a **connection code**: `dh1.` + base64url of
   `{url, token}` (`url` = the deployment's `.convex.site` origin; https, or
   http on loopback for a local backend). dualityheart stores only the token's
