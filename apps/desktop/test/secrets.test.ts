@@ -37,7 +37,7 @@ describe("SecretStore", () => {
     expect(JSON.parse(files.contents ?? "")).toEqual({ schemaVersion: 1 });
   });
 
-  it("keeps a Soniox key next to the Claude key, each on its own", async () => {
+  it("keeps a Soniox key next to the Anthropic key, each on its own", async () => {
     const files = memoryFiles();
     const store = new SecretStore(fakeEncryptor(), files);
     await store.setClaudeKey(KEY);

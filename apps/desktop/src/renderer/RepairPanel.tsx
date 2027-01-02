@@ -33,7 +33,7 @@ export function RepairPanel({ sessionId, keySet, onDone }: Props) {
     else setError(errorCopy(r.code));
   }
 
-  if (!keySet) return <p className="muted small tool">Add a Claude API key in Settings to have mis-heard words corrected.</p>;
+  if (!keySet) return <p className="muted small tool">Add an Anthropic API key in Settings to have mis-heard words corrected.</p>;
   if (status?.state === "running") {
     return (
       <div className="tool working">

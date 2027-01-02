@@ -135,7 +135,7 @@ describe("SpeakerService", () => {
     expect(await service.handle(recognize)).toMatchObject({ ok: true, matches: [] });
   });
 
-  it("suggests nothing without a Claude key", async () => {
+  it("suggests nothing without an Anthropic key", async () => {
     const { service } = await setup(new TwoPeople());
     await service.handle(start);
     await service.idle();

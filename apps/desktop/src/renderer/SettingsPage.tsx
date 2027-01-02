@@ -32,7 +32,7 @@ const SECTIONS = [
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"];
 
-/** Settings as a page, with a menu of its sections. The Claude API key goes to the main process and is
+/** Settings as a page, with a menu of its sections. The Anthropic API key goes to the main process and is
  *  never read back (rule S1); the page only learns whether one is set. */
 export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) {
   const [key, setKey] = useState("");
@@ -128,7 +128,7 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
 
             <div className="set-row">
               <div className="grow">
-                <strong>Claude</strong> <span className={`badge ${keySet ? "ok" : ""}`}>{keySet ? "Key saved" : "No key"}</span>
+                <strong>Anthropic</strong> <span className={`badge ${keySet ? "ok" : ""}`}>{keySet ? "Key saved" : "No key"}</span>
                 <p className="muted small">Writes notes and summaries, and repairs mis-heard words. Gets transcript text, never audio.</p>
               </div>
               {keySet && !replacing && (
@@ -149,7 +149,7 @@ export function SettingsPage({ settings, onChange, whisper, onWhisper }: Props) 
                     void run("key", { type: "settings.setClaudeKey", key }, "Saved. Notes start with the next session.");
                   }}
                 >
-                  <input type="password" aria-label="Claude API key" placeholder="sk-ant-…" autoComplete="off" disabled={noSecrets} aria-invalid={failed("key")} value={key} onChange={(e) => setKey(e.target.value)} />
+                  <input type="password" aria-label="Anthropic API key" placeholder="sk-ant-…" autoComplete="off" disabled={noSecrets} aria-invalid={failed("key")} value={key} onChange={(e) => setKey(e.target.value)} />
                   <button className="primary" disabled={busy || noSecrets || key.trim() === ""} type="submit">
                     Save key
                   </button>

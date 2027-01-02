@@ -95,7 +95,7 @@ export function NotesPanel({ state, notesOn, onOpenSettings, onRetrySummary, can
           <p className="muted">
             Notes are off.{" "}
             <button className="link" onClick={onOpenSettings}>
-              Add a Claude API key
+              Add an Anthropic API key
             </button>{" "}
             to get notes during the session and a summary at the end.
           </p>

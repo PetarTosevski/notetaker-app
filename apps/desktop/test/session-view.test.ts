@@ -63,7 +63,7 @@ describe("sessionSteps", () => {
   it("offers speakers and the summary once there is text", () => {
     const withText = { lines: 12, transcription: { state: "done" as const, progress: 1 }, speakers: { state: "ready" as const, progress: 0 } };
     expect(states(withText)).toEqual(["done", "todo", "waiting", "todo"]);
-    expect(sessionSteps({ ...nothing, ...withText, keySet: false })[3]).toMatchObject({ state: "waiting", note: "Needs a Claude API key" });
+    expect(sessionSteps({ ...nothing, ...withText, keySet: false })[3]).toMatchObject({ state: "waiting", note: "Needs an Anthropic API key" });
     // A live session has text but no recording to listen to.
     expect(states({ lines: 12 })).toEqual(["done", "waiting", "waiting", "todo"]);
   });

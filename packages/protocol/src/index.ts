@@ -971,8 +971,8 @@ export type ApiClientView = z.infer<typeof ApiClientView>;
 
 // ------------------------------------------------------------------ settings
 
-/** A Claude API key as typed by the user (never sent back out). */
-export const ClaudeApiKey = z.string().trim().regex(/^sk-ant-[A-Za-z0-9_-]{20,200}$/, "Claude API key");
+/** An Anthropic API key as typed by the user (never sent back out). */
+export const ClaudeApiKey = z.string().trim().regex(/^sk-ant-[A-Za-z0-9_-]{20,200}$/, "Anthropic API key");
 
 /** A Soniox API key as typed by the user (never sent back out). Soniox
  *  doesn't document its shape, so this only asks for what an HTTP header

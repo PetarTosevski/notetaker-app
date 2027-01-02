@@ -34,7 +34,7 @@ export function SummaryPanel({ sessionId, written, keySet, onDone }: Props) {
     else setError(errorCopy(r.code));
   }
 
-  if (!keySet) return <p className="muted">Add a Claude API key in Settings to get a summary.</p>;
+  if (!keySet) return <p className="muted">Add an Anthropic API key in Settings to get a summary.</p>;
   if (status?.state === "running") {
     return (
       <div className="stack working">

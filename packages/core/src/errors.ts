@@ -52,8 +52,8 @@ export const captureMessages = {
 } as const satisfies Record<string, string>;
 
 export const summaryMessages = {
-  SUMMARY_UNAVAILABLE: "Notes are off: no Claude API key is set.",
-  SUMMARY_KEY_INVALID: "The Claude API key was rejected.",
+  SUMMARY_UNAVAILABLE: "Notes are off: no Anthropic API key is set.",
+  SUMMARY_KEY_INVALID: "The Anthropic API key was rejected.",
   SUMMARY_FAILED: "The notes couldn't be updated. They'll be retried.",
   SUMMARY_BUSY: "Another summary is being written.",
   SUMMARY_PROFILE_UNKNOWN: "That summary profile doesn't exist.",

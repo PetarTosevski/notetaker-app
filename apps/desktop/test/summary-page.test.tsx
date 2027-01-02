@@ -384,7 +384,7 @@ describe("a session's page", () => {
   it("offers the repair with a key, and says what it needs without one", async () => {
     const asked: unknown[] = [];
     open({}, { repair: async (c) => (asked.push(c), { ok: true, status: { sessionId: "ses_1", state: "ready", progress: 0 } }) });
-    expect(screen.getByText(/Add a Claude API key in Settings to have mis-heard words corrected/)).toBeTruthy();
+    expect(screen.getByText(/Add an Anthropic API key in Settings to have mis-heard words corrected/)).toBeTruthy();
     expect(screen.queryByRole("checkbox", { name: "Show the text as it was heard" })).toBeNull();
     cleanup();
 

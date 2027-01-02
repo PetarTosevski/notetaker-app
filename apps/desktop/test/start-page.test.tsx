@@ -84,7 +84,7 @@ describe("StartPage: before there is anything to show", () => {
     const first = within(await screen.findByRole("region", { name: "Record your first session" }));
     // Claude has a key already; only Soniox is offered.
     expect(first.getByText("Key saved")).toBeTruthy();
-    expect(first.queryByRole("button", { name: "Add a Claude key" })).toBeNull();
+    expect(first.queryByRole("button", { name: "Add an Anthropic key" })).toBeNull();
     fireEvent.click(first.getByRole("button", { name: "Add a Soniox key" }));
     expect(went).toEqual(["settings"]);
   });

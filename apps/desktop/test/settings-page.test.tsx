@@ -102,9 +102,9 @@ describe("the Settings page", () => {
     expect(keys.getByText("Key saved")).toBeTruthy();
     expect(keys.getByText("No key")).toBeTruthy();
     // Claude has a key: no field until Replace is pressed.
-    expect(keys.queryByLabelText("Claude API key")).toBeNull();
+    expect(keys.queryByLabelText("Anthropic API key")).toBeNull();
     fireEvent.click(keys.getByRole("button", { name: "Replace" }));
-    expect(keys.getByLabelText("Claude API key")).toBeTruthy();
+    expect(keys.getByLabelText("Anthropic API key")).toBeTruthy();
 
     fireEvent.change(keys.getByLabelText("Soniox API key"), { target: { value: "abc" } });
     fireEvent.click(keys.getAllByRole("button", { name: "Save key" }).at(-1)!);
@@ -115,7 +115,7 @@ describe("the Settings page", () => {
     open(view({ secretsAvailable: false, claudeKeySet: false }));
     const keys = section("Keys");
     expect(keys.getByText(/can't store secrets securely.*still work/)).toBeTruthy();
-    expect(keys.getByLabelText<HTMLInputElement>("Claude API key").disabled).toBe(true);
+    expect(keys.getByLabelText<HTMLInputElement>("Anthropic API key").disabled).toBe(true);
     expect(keys.getByLabelText<HTMLInputElement>("Soniox API key").disabled).toBe(true);
   });
 
@@ -134,7 +134,7 @@ describe("the Settings page", () => {
     expect(keys.getByLabelText("Soniox API key").getAttribute("aria-invalid")).toBe("true");
     expect(keys.queryByRole("status")).toBeNull();
     // The other key's field is not blamed.
-    expect(keys.queryByLabelText("Claude API key")).toBeNull();
+    expect(keys.queryByLabelText("Anthropic API key")).toBeNull();
   });
 
   it("shows the download of a speech model as work in progress that can be cancelled", () => {
@@ -222,12 +222,12 @@ describe("the Settings page", () => {
     expect(sent.at(-1)).toEqual({ type: "settings.setBackgroundShortcuts", enabled: true });
   });
 
-  it("saves, replaces and removes the Claude key, and says what happened", async () => {
+  it("saves, replaces and removes the Anthropic key, and says what happened", async () => {
     const sent = open(view({ claudeKeySet: false }));
     const keys = section("Keys");
     const save = keys.getAllByRole<HTMLButtonElement>("button", { name: "Save key" })[0]!;
     expect(save.disabled).toBe(true);
-    fireEvent.change(keys.getByLabelText("Claude API key"), { target: { value: "sk-ant-1" } });
+    fireEvent.change(keys.getByLabelText("Anthropic API key"), { target: { value: "sk-ant-1" } });
     fireEvent.click(save);
     expect(sent.at(-1)).toEqual({ type: "settings.setClaudeKey", key: "sk-ant-1" });
     expect((await keys.findByRole("status")).textContent).toBe("Saved. Notes start with the next session.");
@@ -240,7 +240,7 @@ describe("the Settings page", () => {
     expect(saved.queryByLabelText("Soniox API key")).toBeNull();
     fireEvent.click(saved.getAllByRole("button", { name: "Replace" })[0]!);
     fireEvent.click(saved.getByRole("button", { name: "Cancel" }));
-    expect(saved.queryByLabelText("Claude API key")).toBeNull();
+    expect(saved.queryByLabelText("Anthropic API key")).toBeNull();
     fireEvent.click(saved.getAllByRole("button", { name: "Remove" })[0]!);
     expect(again.at(-1)).toEqual({ type: "settings.clearClaudeKey" });
     await saved.findByText("Key removed. Notes are off.");

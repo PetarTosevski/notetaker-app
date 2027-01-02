@@ -156,7 +156,7 @@ export function sessionSteps(i: StepsInput): Step[] {
         : !hasText
           ? { key: "summary", title: "Summary", state: "waiting", note: "After the transcript" }
           : !i.keySet
-            ? { key: "summary", title: "Summary", state: "waiting", note: "Needs a Claude API key" }
+            ? { key: "summary", title: "Summary", state: "waiting", note: "Needs an Anthropic API key" }
             : { key: "summary", title: "Summary", state: "todo", note: "Not started" };
   return [transcript, speakers, names, summary];
 }

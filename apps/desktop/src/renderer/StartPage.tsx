@@ -110,7 +110,7 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
       ? { what: "Notes", who: "Later", away: false, note: "Written once there is a transcript." }
       : settings?.claudeKeySet
         ? { what: "Notes", who: "Claude", away: true, note: "Gets the transcript text, with your API key." }
-        : { what: "Notes", who: "Off", away: false, note: "Add a Claude key in Settings." },
+        : { what: "Notes", who: "Off", away: false, note: "Add an Anthropic key in Settings." },
     sharedTitles.length > 0
       ? { what: "Other apps", who: sharedTitles.join(", "), away: true, note: "Gets the transcript, notes and summary. Never the audio." }
       : { what: "Other apps", who: "None", away: false },
@@ -290,7 +290,7 @@ export function StartPage({ form, onChange, onStart, busy, settings, whisperRead
               <p className="muted">You can record right away. For a live transcript, notes and summaries, add your keys when you want them.</p>
               {[
                 { name: "Soniox", use: "For transcripts", set: settings.sonioxKeySet },
-                { name: "Claude", use: "For notes and summaries", set: settings.claudeKeySet },
+                { name: "Anthropic", use: "For notes and summaries", set: settings.claudeKeySet },
               ].map((k) => (
                 <div key={k.name} className="set-row">
                   <div className="grow">
